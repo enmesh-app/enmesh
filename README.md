@@ -1,6 +1,6 @@
 # Enmesh
 
-Open-source (Apache-2.0), self-hosted SaaS 3D parts library, archive browser, geometry-aware deduplicator, and print workshop hub.
+Open-source (Apache-2.0), self-hosted SaaS 3D parts library, archive browser, geometry-aware deduplicator, and print workshop hub — **[enmesh.app](https://enmesh.app)** · **[github.com/enmesh-app](https://github.com/enmesh-app)**.
 
 ## Suite Architecture
 

@@ -196,9 +196,10 @@ Enmesh Studio's existing Printbuddy handoff (`POST /api/jobs/{job_id}/printbuddy
   - **Printbuddy** *(v1 Bidirectional Fleet Partner → v2/v3 Fleet Convergence)* — Connected bidirectionally in v1 (verified push + queue/viewer deep-link AND Printbuddy-side browse/pull/print-history sync).
 
 ### 7.2 GitHub Org, Repositories & Packaging
-- **GitHub Organization:** Dedicated org (available handles checked: `getenmesh`, `enmesh-3d`, `enmesh-dev`; note `enmesh` is already taken on GitHub).
-- **Flagship Repository:** `<org>/enmesh` (pnpm + Cargo monorepo, `@enmesh/*` workspace packages, `ghcr.io/<org>/enmesh-app` and `ghcr.io/<org>/enmesh-worker`).
-- **Companion Repositories:** Transfer `cpritchett/enmesh-studio` into `<org>/enmesh-studio` when ready.
+- **GitHub Organization:** [`enmesh-app`](https://github.com/enmesh-app)
+- **Domain:** [`enmesh.app`](https://enmesh.app) (`studio.enmesh.app`, `docs.enmesh.app`, `cloud.enmesh.app`)
+- **Flagship Repository:** [`enmesh-app/enmesh`](https://github.com/enmesh-app/enmesh) (pnpm + Cargo monorepo, `@enmesh/*` workspace packages, `ghcr.io/enmesh-app/enmesh` and `ghcr.io/enmesh-app/worker`).
+- **Companion Repositories:** Transfer `cpritchett/enmesh-studio` into `enmesh-app/enmesh-studio` when ready.
 
 ```mermaid
 flowchart TB
