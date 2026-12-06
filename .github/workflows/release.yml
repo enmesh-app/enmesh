@@ -31,9 +31,88 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  publish-images:
-    name: Publish ${{ matrix.image }} to GHCR
+  build-images:
+    name: Build ${{ matrix.image }} (${{ matrix.platform }})
     needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: enmesh-app
+            dockerfile: deploy/Dockerfile.app
+            platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-latest
+          - image: enmesh-app
+            dockerfile: deploy/Dockerfile.app
+            platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - image: enmesh-geometry-worker
+            dockerfile: deploy/Dockerfile.worker
+            platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-latest
+          - image: enmesh-geometry-worker
+            dockerfile: deploy/Dockerfile.worker
+            platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/enmesh-app/${{ matrix.image }}
+
+      - name: Build and push native platform image by digest
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=ghcr.io/enmesh-app/${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Export platform digest
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${IMAGE_DIGEST#sha256:}"
+
+      - name: Upload platform digest artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.image }}-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge-images:
+    name: Publish ${{ matrix.image }} multi-arch manifest & attestation
+    needs: [release-please, build-images]
     if: needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -41,22 +120,20 @@ jobs:
       packages: write
       id-token: write
       attestations: write
+      artifact-metadata: write
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - image: enmesh-app
-            dockerfile: deploy/Dockerfile.app
-          - image: enmesh-geometry-worker
-            dockerfile: deploy/Dockerfile.worker
+        image:
+          - enmesh-app
+          - enmesh-geometry-worker
     steps:
-      - name: Checkout release tag
-        uses: actions/checkout@v7
+      - name: Download platform digests
+        uses: actions/download-artifact@v4
         with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
+          path: /tmp/digests
+          pattern: digests-${{ matrix.image }}-*
+          merge-multiple: true
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -80,20 +157,23 @@ jobs:
             type=raw,value=latest
             type=sha,prefix=sha-
 
-      - name: Build and push multi-arch image
-        id: push
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+      - name: Create and push multi-arch manifest list
+        id: merge
+        working-directory: /tmp/digests
+        env:
+          IMAGE_REPO: ghcr.io/enmesh-app/${{ matrix.image }}
+          TAGS_JSON: ${{ steps.meta.outputs.json }}
+        run: |
+          mapfile -t TAG_ARGS < <(jq -cr '.tags[] | ("-t", .)' <<< "$TAGS_JSON")
+          mapfile -t DIGEST_ARGS < <(for f in *; do printf '%s@sha256:%s\n' "$IMAGE_REPO" "$f"; done)
+          docker buildx imagetools create "${TAG_ARGS[@]}" "${DIGEST_ARGS[@]}"
+          FIRST_TAG=$(jq -r '.tags[0]' <<< "$TAGS_JSON")
+          MANIFEST_DIGEST=$(docker buildx imagetools inspect "$FIRST_TAG" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          echo "digest=$MANIFEST_DIGEST" >> "$GITHUB_OUTPUT"
 
       - name: Generate build provenance attestation
         uses: actions/attest-build-provenance@v4
         with:
           subject-name: ghcr.io/enmesh-app/${{ matrix.image }}
-          subject-digest: ${{ steps.push.outputs.digest }}
+          subject-digest: ${{ steps.merge.outputs.digest }}
           push-to-registry: true
