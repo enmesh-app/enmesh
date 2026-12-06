@@ -45,6 +45,20 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Checkout Enmesh Studio docs
+        uses: actions/checkout@v7
+        with:
+          repository: enmesh-app/enmesh-studio
+          ref: main
+          path: .suite-sources/enmesh-studio
+          sparse-checkout: |
+            docs
+            desktop/README.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
@@ -64,6 +78,8 @@ jobs:
         run: pnpm build
 
       - name: Typecheck workspace
+        env:
+          ENMESH_STUDIO_DIR: ${{ github.workspace }}/.suite-sources/enmesh-studio
         run: pnpm typecheck
 
       - name: Run unit tests
