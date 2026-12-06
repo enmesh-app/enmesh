@@ -7,7 +7,7 @@ Configure external connections under `Settings` -> `Integrations` and issue scop
 
 ## 1. Enmesh Studio to Enmesh Hub
 
-- Native revision ingest (`POST /api/v1/ingest/revisions`, [issue #33](https://github.com/enmesh-app/enmesh/issues/33)): Scheduled for Milestone 1.5. Accepts multi-file CAD bundles (`model.FCStd`, `model.stl`, `program.py`, measurements, checks, G-code) with `Idempotency-Key`.
+- Native revision ingest (`POST /api/v1/ingest/revisions`, [issue #33](https://github.com/enmesh-app/enmesh/issues/33)): Scheduled for Milestone 1.5. Accepts multi-file CAD bundles (`model.sc`, `model.step`, `model.stl`, `program.json`, measurements, checks, G-code) with `Idempotency-Key`.
 - Manyfold v0 shim (scheduled in Milestone 1.5, [issue #34](https://github.com/enmesh-app/enmesh/issues/34)): Lets Enmesh Studio (`workbench/manyfold.py`) upload directly to Enmesh Hub via `STUDIO_MANYFOLD_ORIGIN`.
 
 ## 2. Enmesh Hub to Printbuddy (Push Handoff)
