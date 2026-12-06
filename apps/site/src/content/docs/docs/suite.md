@@ -19,6 +19,6 @@ Outside the Enmesh suite, Enmesh Hub supports standard integrations with desktop
 
 ## Design philosophy
 
-- **Apache-2.0 across the flagship platform:** Permissive open source with commercial-SaaS polish.
+- **MIT across the entire suite:** Simple, permissive open source across Enmesh Hub, Enmesh Capture, and Enmesh Studio.
 - **No lock-in:** Your original files stay untouched on your NAS or S3 bucket; metadata lives in standard PostgreSQL 17 tables.
 - **Works solo or multi-tenant:** Zero friction for one maker at home, full PostgreSQL RLS tenant isolation and OIDC/SSO for teams and studios.

@@ -9,7 +9,7 @@
 
 | Decision | Locked Choice |
 | :--- | :--- |
-| **License & Ethos** | **Apache-2.0** — pure permissive OSS ("free as in freedom and beer"), engineered with commercial-SaaS polish and optional managed hosting readiness. |
+| **License & Ethos** | **MIT** — pure permissive OSS ("free as in freedom and beer"), engineered with commercial-SaaS polish and optional managed hosting readiness. |
 | **Tenancy & UX** | **Dual-mode from Day 1:** Strict multi-tenant `organization_id` / `workspace_id` isolation (PostgreSQL RLS), paired with a zero-friction solo homelab/NAS experience. |
 | **Deployment Topology** | **3-container Docker Compose** (`app`, `geometry-worker`, `postgres` w/ `pgvector`) — **no Redis**. Job queues & worker coordination run on PostgreSQL (`SKIP LOCKED` + `LISTEN/NOTIFY`), scaling horizontally to K8s/cloud for SaaS. |
 | **Authentication** | **Better Auth** supporting OIDC/SSO & trusted reverse-proxy headers (Authentik, Authelia, Cloudflare Access) out of the box, plus email/password, Passkeys, and Org RBAC. If no SSO is configured, a **first-run setup wizard** creates the initial Instance Admin. |
@@ -37,7 +37,7 @@ enmesh/
 │   ├── docker-compose.yml    # 3-container homelab stack (app + geometry-worker + postgres/pgvector)
 │   ├── Dockerfile.app        # Serves static Vite SPA + API from one container in self-hosted mode
 │   └── Dockerfile.worker     # Rust binary + headless F3D (OSMesa/EGL) + libarchive + 7z/unrar
-├── LICENSE                   # Apache-2.0
+├── LICENSE                   # MIT
 └── pnpm-workspace.yaml
 ```
 
@@ -110,7 +110,7 @@ Core tenant-scoped tables (all carrying `org_id` + RLS policy):
 ## 5. Phased Implementation Roadmap
 
 ### Milestone 1 — Foundation, Dual Storage, Catalog & 3D Viewer
-- Scaffold `pnpm + Cargo` monorepo, Apache-2.0 license, 3-container Docker Compose (`app`, `geometry-worker`, `postgres/pgvector`), Drizzle schema + RLS.
+- Scaffold `pnpm + Cargo` monorepo, MIT license, 3-container Docker Compose (`app`, `geometry-worker`, `postgres/pgvector`), Drizzle schema + RLS.
 - Better Auth + OIDC/proxy-header auth + first-run Instance Admin wizard + Org/Workspace switcher.
 - Dual storage adapters (`s3` + `local_ro` NAS scanner + Managed Inbox) + Postgres job queue + SSE live progress.
 - `STL`, `3MF` (multi-plate metadata), `OBJ`, `GLB`, `PLY` + companion media + in-place `ZIP` browsing.

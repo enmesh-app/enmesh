@@ -5,7 +5,7 @@
 - **Is there an OSS alternative with full Meshory feature parity?** **No.** However, the self-hosted OSS ecosystem has grown significantly beyond Manyfold—most notably **PrintStash** (`xiao-villamor/PrintStash`) and **GyroidVault** (`TeeCodeDev/GyroidVault`), plus **Printventory** (`TechJeeper/Printventory`).
 - **Closest existing OSS match:** **PrintStash** (Python + TypeScript, AGPL-3.0) already covers ~65–70% of Meshory's catalog/format/import/AI features in a web app, plus deeper G-code/printer workflows—but it is **single-tenant**, lacks **in-place archive browsing (ZIP/RAR/7Z)**, lacks **geometry-shape near-duplicate detection**, and is **AGPL-3.0**.
 - **Fork Manyfold vs. Build Greenfield:** **Do not fork Manyfold** for a self-hosted SaaS. Its AGPL-3.0 license, Rails/Bootstrap SSR + ActivityPub architecture, disk-path-coupled model schema, and coarse global library visibility fight against both SaaS multi-tenancy and Meshory's core UX (virtual Model Sets, in-place archives, geometry deduplication, print queues).
-- **Decision:** Build greenfield under **Apache-2.0** (see [architecture.md](architecture.md)).
+- **Decision:** Build greenfield under **MIT** (see [architecture.md](architecture.md)).
 
 ---
 

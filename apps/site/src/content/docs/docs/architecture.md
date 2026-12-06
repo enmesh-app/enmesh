@@ -3,7 +3,7 @@ title: System Architecture
 description: Monorepo layout, PostgreSQL-only job queue, multi-tenant RLS isolation, and the Rust geometry pipeline.
 ---
 
-Enmesh is structured as a single `pnpm + Cargo` monorepo under **Apache-2.0**.
+Enmesh is structured as a single `pnpm + Cargo` monorepo under the **MIT** license.
 
 ## Monorepo layout
 

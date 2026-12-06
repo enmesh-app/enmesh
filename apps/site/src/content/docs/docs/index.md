@@ -1,9 +1,9 @@
 ---
 title: Introduction to Enmesh
-description: Open-source (Apache-2.0), self-hosted SaaS 3D parts library, in-place archive browser, Rust geometry worker, and print workshop hub.
+description: Open-source (MIT), self-hosted SaaS 3D parts library, in-place archive browser, Rust geometry worker, and print workshop hub.
 ---
 
-**Enmesh** is an Apache-2.0 open-source, self-hosted 3D parts hub designed for makers, print farms, and studios who want commercial-SaaS polish without cloud lock-in or copyleft restrictions.
+**Enmesh** is an MIT-licensed open-source, self-hosted 3D parts hub designed for makers, print farms, and studios who want commercial-SaaS polish without cloud lock-in or copyleft restrictions.
 
 ![Enmesh Hub catalog showing rendered 3D thumbnails, ZIP contact sheet preview, millimeter dimensions, and workspace usage rights](/screenshots/catalog.png)
 
