@@ -143,10 +143,11 @@ describe("TypeSafe confidence-aware license triage", () => {
 
     const req = buildLicenseTriageRequest(doc, candidates, "jev-latest");
     expect(Object.keys(req.questions)).toContain("license_spdx");
-    expect(Object.keys(req.questions)).toContain("grant_url");
+    expect(Object.keys(req.questions)).toContain("has_grant_url");
+    expect(Object.keys(req.questions)).not.toContain("grant_url");
   });
 
-  it("auto-flags clear CC-BY-NC-4.0 personal restrictions and preserves verbatim grant URL", () => {
+  it("auto-flags clear CC-BY-NC-4.0 personal restrictions and preserves verbatim single grant URL", () => {
     const candidates = extractLicenseCandidates(
       "Personal use only: https://creativecommons.org/licenses/by-nc/4.0/",
     );
@@ -164,12 +165,6 @@ describe("TypeSafe confidence-aware license triage", () => {
         forbids_file_redistribution: { type: "noul", noul: 0.88 },
         requires_attribution: { type: "noul", noul: 0.92 },
         has_grant_url: { type: "noul", noul: 0.93 },
-        grant_url: {
-          type: "choice",
-          choice: "https://creativecommons.org/licenses/by-nc/4.0/",
-          confidence: 0.98,
-          probabilities: { "https://creativecommons.org/licenses/by-nc/4.0/": 0.98 },
-        },
       },
       candidates,
     );
@@ -181,6 +176,49 @@ describe("TypeSafe confidence-aware license triage", () => {
     expect(decision.licenseGrantUrl).toBe("https://creativecommons.org/licenses/by-nc/4.0/");
     expect(decision.needsReview).toBe(false);
     expect(decision.reason).toBe("exact_restriction");
+  });
+
+  it("includes grant_url Choice when two or more candidate URLs appear", async () => {
+    const doc =
+      "Slice in OrcaSlicer (https://github.com/OrcaSlicer/OrcaSlicer). Commercial terms at https://patreon.com/examplemaker/terms.";
+    const candidates = extractLicenseCandidates(doc);
+    expect(candidates.urls).toHaveLength(2);
+    const req = buildLicenseTriageRequest(doc, candidates, "jev-latest");
+    expect(Object.keys(req.questions)).toContain("has_grant_url");
+    expect(Object.keys(req.questions)).toContain("grant_url");
+
+    const mockFetch = vi.fn(async () =>
+      jsonResponse({
+        model: "jev-1.14.0",
+        answers: {
+          has_license_terms: { type: "noul", noul: 0.95 },
+          license_spdx: {
+            type: "choice",
+            choice: "ENMESH-COMMERCIAL-MERCHANT",
+            confidence: 0.93,
+            probabilities: spdxProbMap({ "ENMESH-COMMERCIAL-MERCHANT": 0.93 }),
+          },
+          allows_commercial_prints: { type: "noul", noul: 0.9 },
+          requires_merchant_tier: { type: "noul", noul: 0.95 },
+          forbids_file_redistribution: { type: "noul", noul: 0.85 },
+          requires_attribution: { type: "noul", noul: 0.8 },
+          has_grant_url: { type: "noul", noul: 0.94 },
+          grant_url: {
+            type: "choice",
+            choice: "https://patreon.com/examplemaker/terms",
+            confidence: 0.96,
+            probabilities: {
+              "https://github.com/OrcaSlicer/OrcaSlicer": 0.02,
+              "https://patreon.com/examplemaker/terms": 0.98,
+            },
+          },
+        },
+      }),
+    );
+
+    const { triage } = await triageLicenseDocument(ACTIVE_CFG, doc, mockFetch);
+    expect(triage.licenseGrantUrl).toBe("https://patreon.com/examplemaker/terms");
+    expect(triage.needsReview).toBe(true);
   });
 
   it("rolls up split non-commercial probability mass to personal_only with UNKNOWN SPDX", () => {
@@ -229,12 +267,6 @@ describe("TypeSafe confidence-aware license triage", () => {
           forbids_file_redistribution: { type: "noul", noul: 0.91 },
           requires_attribution: { type: "noul", noul: 0.89 },
           has_grant_url: { type: "noul", noul: 0.91 },
-          grant_url: {
-            type: "choice",
-            choice: "https://patreon.com/makerclub",
-            confidence: 0.95,
-            probabilities: { "https://patreon.com/makerclub": 0.95 },
-          },
         },
       }),
     );
@@ -248,6 +280,7 @@ describe("TypeSafe confidence-aware license triage", () => {
     expect(triage.usageRights).toBe("licensed");
     expect(triage.licenseSpdx).toBe("ENMESH-COMMERCIAL-MERCHANT");
     expect(triage.requiresMerchantTier).toBe(true);
+    expect(triage.licenseGrantUrl).toBe("https://patreon.com/makerclub");
     expect(triage.needsReview).toBe(true);
     expect(triage.reason).toBe("commercial_requires_confirmation");
   });
