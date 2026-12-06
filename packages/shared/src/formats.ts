@@ -9,6 +9,10 @@ export type SupportedFormat =
   | "ply"
   | "step"
   | "stp"
+  | "iges"
+  | "igs"
+  | "sc"
+  | "fcstd"
   | "fbx"
   | "3dm"
   | "f3d"
@@ -27,6 +31,8 @@ export type SupportedFormat =
   | "pdf"
   | "md"
   | "txt"
+  | "json"
+  | "py"
   | "mp4"
   | "unknown";
 
@@ -40,6 +46,10 @@ const FORMAT_CATEGORIES: Record<SupportedFormat, FileCategory> = {
   fbx: "mesh",
   step: "cad",
   stp: "cad",
+  iges: "cad",
+  igs: "cad",
+  sc: "cad",
+  fcstd: "cad",
   "3dm": "cad",
   f3d: "cad",
   f3z: "cad",
@@ -58,6 +68,8 @@ const FORMAT_CATEGORIES: Record<SupportedFormat, FileCategory> = {
   pdf: "document",
   md: "document",
   txt: "document",
+  json: "document",
+  py: "document",
   unknown: "other",
 };
 

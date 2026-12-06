@@ -21,11 +21,14 @@ const LANE_DEFAULT_PRIORITY: Record<JobLane, number> = {
   analysis: 500,
 };
 
-export async function enqueueJob(opts: EnqueueJobOptions) {
+export async function insertJobRow(
+  tx: Pick<typeof db, "insert">,
+  opts: EnqueueJobOptions,
+) {
   const lane = opts.lane ?? "ingest";
   const priority = opts.priority ?? LANE_DEFAULT_PRIORITY[lane];
 
-  const [created] = await db
+  const [created] = await tx
     .insert(jobs)
     .values({
       orgId: opts.orgId,
@@ -36,6 +39,12 @@ export async function enqueueJob(opts: EnqueueJobOptions) {
       status: "queued",
     })
     .returning();
+
+  return created;
+}
+
+export async function enqueueJob(opts: EnqueueJobOptions) {
+  const created = await insertJobRow(db, opts);
 
   if (created) {
     await publishLiveEvent({

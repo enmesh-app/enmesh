@@ -1966,11 +1966,15 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
   const [copied, setCopied] = useState(false);
 
   const createKey = useMutation({
-    mutationFn: () =>
-      api.createApiKey(
-        name,
-        scopePreset === "read_only" ? ["read"] : ["read", "write"],
-      ),
+    mutationFn: () => {
+      const scopes =
+        scopePreset === "read_only"
+          ? ["read"]
+          : scopePreset === "studio_upload"
+            ? ["upload", "write"]
+            : ["read", "write", "upload"];
+      return api.createApiKey(name, scopes);
+    },
     onSuccess: (created) => {
       setName("");
       setRevealedKey(created.key);
@@ -2055,7 +2059,8 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectItem value="read_write">Read &amp; Write (Capture / Studio)</SelectItem>
+                    <SelectItem value="read_write">Read, Write &amp; Upload (Capture / Studio)</SelectItem>
+                    <SelectItem value="studio_upload">Studio Upload (Manyfold &amp; Ingest)</SelectItem>
                     <SelectItem value="read_only">Read Only (Printbuddy Browse)</SelectItem>
                   </SelectGroup>
                 </SelectContent>

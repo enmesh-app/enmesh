@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  ManyfoldCreateModelSchema,
+  StudioRevisionIngestJsonSchema,
   buildSlicerUri,
   classifyFileFormat,
   detectFileFormat,
@@ -29,7 +31,43 @@ describe("@enmesh/shared", () => {
     expect(detectFileFormat("pack.tar.gz")).toBe("tgz");
     expect(classifyFileFormat("stl")).toBe("mesh");
     expect(classifyFileFormat("step")).toBe("cad");
+    expect(detectFileFormat("model.sc")).toBe("sc");
+    expect(classifyFileFormat("sc")).toBe("cad");
+    expect(detectFileFormat("legacy.FCStd")).toBe("fcstd");
+    expect(classifyFileFormat("fcstd")).toBe("cad");
+    expect(detectFileFormat("part.IGES")).toBe("iges");
+    expect(classifyFileFormat("iges")).toBe("cad");
+    expect(detectFileFormat("program.json")).toBe("json");
+    expect(classifyFileFormat("json")).toBe("document");
+    expect(detectFileFormat("program.py")).toBe("py");
+    expect(classifyFileFormat("py")).toBe("document");
     expect(classifyFileFormat("zip")).toBe("archive");
+  });
+
+  it("validates Studio revision ingest and Manyfold create model payloads", () => {
+    const ingest = StudioRevisionIngestJsonSchema.parse({
+      projectId: "proj-01",
+      projectName: "Gridfinity Cup",
+      revisionId: "rev-02",
+      parentRevisionId: "rev-01",
+      cadEngine: "solidcraft",
+      files: [
+        { filename: "model.sc", contentBase64: "c2M=", role: "cad_source" },
+        { filename: "model.step", contentBase64: "c3RlcA==", role: "cad_interchange" },
+        { filename: "model.stl", contentBase64: "c3Rs", role: "preview_mesh" },
+      ],
+    });
+    expect(ingest.cadEngine).toBe("solidcraft");
+    expect(ingest.files).toHaveLength(3);
+
+    const manyfold = ManyfoldCreateModelSchema.parse({
+      name: "Bracket v3",
+      files: [
+        { id: "https://hub.example/upload/abc123", name: "model.sc" },
+        { id: "https://hub.example/upload/def456", name: "model.stl" },
+      ],
+    });
+    expect(manyfold.files).toHaveLength(2);
   });
 
   it("evaluates commercial license permissions from explicit flag or SPDX", () => {

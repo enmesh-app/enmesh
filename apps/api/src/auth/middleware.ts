@@ -20,6 +20,25 @@ export interface AuthPrincipal {
   authMethod: "session" | "proxy_header" | "api_key";
   orgId: string;
   orgRole: "owner" | "admin" | "member" | "viewer";
+  apiKeyScopes?: string[];
+}
+
+export function hasRequiredScopes(
+  principal: AuthPrincipal,
+  required: string[],
+  mode: "all" | "any" = "all",
+): boolean {
+  if (principal.authMethod !== "api_key") {
+    return principal.orgRole !== "viewer";
+  }
+  const scopes = principal.apiKeyScopes ?? [];
+  if (scopes.includes("*")) {
+    return true;
+  }
+  if (mode === "any") {
+    return required.some((scope) => scopes.includes(scope));
+  }
+  return required.every((scope) => scopes.includes(scope));
 }
 
 export interface AppVariables {
@@ -139,6 +158,7 @@ export async function requireAuth(c: Context<{ Variables: AppVariables }>, next:
       authMethod: "api_key",
       orgId: keyRow.orgId,
       orgRole: "admin",
+      apiKeyScopes: Array.isArray(keyRow.scopes) ? keyRow.scopes : [],
     });
     return next();
   }
