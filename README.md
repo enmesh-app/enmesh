@@ -39,7 +39,7 @@
 | :---: | :--- | :--- | :--- |
 | <img src="docs/assets/logos/enmesh-hub.svg" alt="Enmesh Hub" width="28" height="28" /> | **Enmesh Hub** *(this repo)* | Self-hosted 3D parts library, archive VFS, Rust geometry engine, Three.js viewer, Rights & Licensing, and Integration Hub | **Milestone 1 Live** |
 | <img src="docs/assets/logos/enmesh-capture.svg" alt="Enmesh Capture" width="28" height="28" /> | **Enmesh Capture** (`apps/extension`) | Browser extension (Chrome, Edge, Brave, Firefox) for capturing models, creator attributions, and Patreon/Tribes packs | Scaffolded *(Milestone 3)* |
-| <img src="docs/assets/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | **Enmesh Studio** | Companion FreeCAD + OrcaSlicer conversational CAD workbench pushing revisions and sliced G-code to Enmesh Hub | Companion App |
+| <img src="docs/assets/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | **[Enmesh Studio](https://github.com/enmesh-app/enmesh-studio)** | Companion FreeCAD + OrcaSlicer conversational CAD workbench pushing revisions and sliced G-code to Enmesh Hub | Companion App |
 
 Enmesh Hub also includes third-party integrations for desktop slicers (OrcaSlicer, Bambu Studio, PrusaSlicer, Cura) and external workshop tools such as Printbuddy and Spoolman over open HTTP APIs.
 
