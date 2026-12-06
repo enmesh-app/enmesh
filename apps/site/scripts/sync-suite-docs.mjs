@@ -42,21 +42,21 @@ const STUDIO_PAGES = [
     slug: "integrations",
     title: "Desktop Editing & Integrations",
     description:
-      "Round-trip revisions with FreeCAD Desktop and hand off models and slices to Enmesh Hub, Manyfold, and Printbuddy.",
+      "Round-trip revisions with desktop .sc exchange and hand off models and slices to Enmesh Hub, Manyfold, and Printbuddy.",
   },
   {
     source: "docs/cad-worker.md",
     slug: "cad-worker",
-    title: "Isolated CAD Worker",
+    title: "SolidCraft CAD Worker",
     description:
-      "Build and operate the disposable Linux container supervisor for headless FreeCAD modeling, inspection, and mesh export.",
+      "Configure headless SolidCraft CLI execution, JSON command checks, STL ray probes, and hosted MCP mode.",
   },
   {
     source: "docs/conversational-cad.md",
     slug: "conversational-cad",
     title: "Conversational CAD Architecture",
     description:
-      "Design architecture for conversational FreeCAD authoring, single-solid revisions, and native modeling API execution.",
+      "Design architecture for conversational SolidCraft authoring, single-solid revisions, and JSON command scripts.",
   },
   {
     source: "docs/design-workspace.md",
@@ -75,9 +75,9 @@ const STUDIO_PAGES = [
   {
     source: "desktop/README.md",
     slug: "desktop-companion",
-    title: "FreeCAD Desktop Companion",
+    title: "Desktop Companion",
     description:
-      "Install and configure the EnmeshDesktop FreeCAD workbench for live round-trip revision editing.",
+      "Configure shared .sc desktop exchange directories for live round-trip revision editing.",
   },
 ];
 

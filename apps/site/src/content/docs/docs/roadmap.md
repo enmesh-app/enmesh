@@ -25,7 +25,7 @@ Track live status, priorities, and issues across the suite on the [Enmesh Suite 
 ## Milestone 2: Full Archives, CAD Formats, 7-Stage Dedup, and Measurements
 
 - Extend Archive VFS to `RAR`, `7Z`, `TAR/TGZ`, and S3 HTTP Range `ZIP` inspection.
-- Add headless F3D and OpenCASCADE (`STEP` assemblies and colors, `FBX`), `rhino3dm` (`3DM`), and Fusion (`.f3d`, `.f3z`) support.
+- Add native Rust SolidCraft (`STEP`, `IGES`), `FBX`, `rhino3dm` (`3DM`), and Fusion (`.f3d`, `.f3z`) support.
 - Finish 7-stage duplicate detection (`pgvector` 128-dim PCA/D2 shape vectors and side-by-side 3D diff queue).
 - Interactive 3D measurements with undo/redo, timestamped screenshots, Smart Collections, and bulk metadata edits.
 

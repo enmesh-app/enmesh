@@ -9,7 +9,7 @@ Enmesh is a modular 3D printing suite where each component stays focused and con
 
 | | Component | Role | Status |
 | :---: | :--- | :--- | :--- |
-| <img src="/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | [Enmesh Studio](/docs/studio/) (`enmesh-app/enmesh-studio`) | Conversational FreeCAD and OrcaSlicer workbench pushing parametric CAD revisions and sliced G-code to Enmesh Hub | Active |
+| <img src="/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | [Enmesh Studio](/docs/studio/) (`enmesh-app/enmesh-studio`) | Conversational SolidCraft (`solidcore`) and OrcaSlicer workbench pushing parametric CAD revisions and sliced G-code to Enmesh Hub | Active |
 | <img src="/logos/enmesh-hub.svg" alt="Enmesh Hub" width="28" height="28" /> | [Enmesh Hub](/docs/getting-started/) (`enmesh-app/enmesh`) | Self-hosted 3D parts library, archive VFS, Rust geometry engine, Three.js viewer, Rights tracking, and Integration Hub | Milestone 1 Live |
 | <img src="/logos/enmesh-capture.svg" alt="Enmesh Capture" width="28" height="28" /> | [Enmesh Capture](/docs/capture/) (`apps/extension`) | Manifest V3 browser extension capturing web downloads, attributions, and Patreon or Tribes packs into Managed Inbox | Scaffolded (Milestone 3) |
 

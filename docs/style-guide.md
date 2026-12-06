@@ -53,5 +53,5 @@ Enmesh pairs high data density with clean, low-noise industrial surfaces.
 - Run `ste_lint.py` on edited Markdown docs to remove rule violations before opening a pull request.
 - Talk to makers about real workflows rather than infrastructure checklists on marketing pages.
 - Distinguish the three rights dimensions (`Owned`, `Commercial License Held`, `Personal Use Only`, `Third-Party Exclusive`, `Unverified`) rather than using vague labels.
-- Refer to external tools (OrcaSlicer, Bambu Studio, PrusaSlicer, Cura, FreeCAD, Manyfold, Printbuddy, Spoolman) as independent projects integrated over CLI or open HTTP APIs. Never call them partners.
+- Refer to external tools (SolidCraft, OrcaSlicer, Bambu Studio, PrusaSlicer, Cura, FreeCAD, Manyfold, Printbuddy, Spoolman) as independent projects integrated over CLI or open HTTP APIs. Never call them partners.
 - Follow [CONTRIBUTING.md](../CONTRIBUTING.md#conventional-commits) for commit messages and PR titles.

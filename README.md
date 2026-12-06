@@ -33,7 +33,7 @@ A self-hosted 3D parts hub, in-place archive browser, and print workshop suite.
 | :---: | :--- | :--- | :--- |
 | <img src="docs/assets/logos/enmesh-hub.svg" alt="Enmesh Hub" width="28" height="28" /> | Enmesh Hub (this repo) | Self-hosted 3D parts library, archive VFS, Rust geometry engine, Three.js viewer, and Integration Hub | Milestone 1 Live |
 | <img src="docs/assets/logos/enmesh-capture.svg" alt="Enmesh Capture" width="28" height="28" /> | Enmesh Capture (`apps/extension`) | Browser extension for saving models, creator attributions, and Patreon or Tribes packs | Scaffolded (Milestone 3) |
-| <img src="docs/assets/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | [Enmesh Studio](https://github.com/enmesh-app/enmesh-studio) | Conversational FreeCAD and OrcaSlicer CAD workbench pushing revisions and G-code to Enmesh Hub | Active Companion App |
+| <img src="docs/assets/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | [Enmesh Studio](https://github.com/enmesh-app/enmesh-studio) | Conversational SolidCraft (`solidcore`) and OrcaSlicer CAD workbench pushing revisions and G-code to Enmesh Hub | Active Companion App |
 
 Enmesh Hub connects with OrcaSlicer, Bambu Studio, PrusaSlicer, and Cura over URI schemes. It also connects with Printbuddy and Spoolman over HTTP APIs.
 

@@ -13,7 +13,7 @@ const suiteCards = [
     ctaClass: "text-sky-400 hover:text-sky-300",
     statusClass: "text-[#8392aa]",
     description:
-      "Describe functional parts in plain English, refine editable FreeCAD geometry in the browser or desktop, and generate auditable OrcaSlicer G-code.",
+      "Describe functional parts in plain English, refine editable SolidCraft geometry with STEP export, and generate auditable OrcaSlicer G-code.",
     href: "/docs/studio/",
     cta: "Studio docs →",
   },
@@ -90,8 +90,8 @@ const studioSteps = [
   },
   {
     step: "02",
-    label: "Editable FreeCAD revision",
-    detail: "rev_04.FCStd · 42.0 × 24.0 × 18.5 mm · single solid verified · Open in FreeCAD Desktop anytime",
+    label: "Editable SolidCraft revision",
+    detail: "rev_04.sc + rev_04.step · 42.0 × 24.0 × 18.5 mm · single solid verified · Download STEP anytime",
   },
   {
     step: "03",
@@ -101,7 +101,7 @@ const studioSteps = [
   {
     step: "04",
     label: "Hand off to Enmesh Hub",
-    detail: "Push editable .FCStd + .stl + G-code straight into your workshop library or print queue",
+    detail: "Push editable .sc, .step, .stl & G-code straight into your workshop library or print queue",
   },
 ];
 ---
@@ -115,7 +115,7 @@ const studioSteps = [
     <title>Enmesh — Self-Hosted 3D Printing Workshop Suite</title>
     <meta
       name="description"
-      content="Your entire 3D printing workshop, self-hosted. Conversational FreeCAD design in Studio, visual 3D library curation in Hub, and one-click web capture."
+      content="Your entire 3D printing workshop, self-hosted. Conversational SolidCraft CAD design in Studio, visual 3D library curation in Hub, and one-click web capture."
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -273,19 +273,18 @@ const studioSteps = [
                 Describe a part, inspect the solid, and slice with OrcaSlicer.
               </h2>
               <p class="text-sm leading-relaxed text-[#9aa5b8]">
-                Build real editable FreeCAD models from natural language—or import an existing
-                <code class="text-xs text-sky-300">.FCStd</code> file—click <strong>Open in FreeCAD</strong> whenever
-                you want desktop control, and generate SHA-256 verified slice reports from your
+                Build real editable CAD parts from natural language—or import an existing
+                <code class="text-xs text-sky-300">.sc</code> or <code class="text-xs text-sky-300">.step</code> file—inspect exact dimensions and rendered views, and generate SHA-256 verified slice reports from your
                 local OrcaSlicer preset catalog.
               </p>
               <ul class="flex flex-col gap-2.5 text-sm text-[#cdd5e3]">
                 <li class="flex items-start gap-2.5">
                   <span class="mt-1.5 size-1.5 rounded-full bg-sky-400 shrink-0"></span>
-                  <span>Isolated CAD worker builds editable single-solid revisions with measured previews.</span>
+                  <span>Declarative SolidCraft commands build editable single-solid revisions with STEP export.</span>
                 </li>
                 <li class="flex items-start gap-2.5">
                   <span class="mt-1.5 size-1.5 rounded-full bg-sky-400 shrink-0"></span>
-                  <span>Saving in FreeCAD Desktop automatically imports a child revision back into your thread.</span>
+                  <span>Optional desktop exchange imports child revisions automatically when saved locally.</span>
                 </li>
                 <li class="flex items-start gap-2.5">
                   <span class="mt-1.5 size-1.5 rounded-full bg-sky-400 shrink-0"></span>
@@ -317,7 +316,7 @@ const studioSteps = [
                   </span>
                 </div>
                 <span class="rounded border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] text-sky-300">
-                  FreeCAD + OrcaSlicer
+                  SolidCraft + OrcaSlicer
                 </span>
               </div>
               <div class="divide-y divide-[#1e2533] p-5">
@@ -433,7 +432,7 @@ const studioSteps = [
                 </span>
               </div>
               <p class="text-xs leading-relaxed text-[#9aa5b8]">
-                Enmesh integrates with independent external tools—including FreeCAD, OrcaSlicer,
+                Enmesh integrates with independent external tools—including SolidCraft, OrcaSlicer,
                 Bambu Studio, PrusaSlicer, Cura, Manyfold, Printbuddy, and Spoolman—over local CLIs,
                 protocol URIs, and scoped API keys. Enmesh is an independent project and is not
                 affiliated with or endorsed by those projects.
