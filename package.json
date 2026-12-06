@@ -21,7 +21,7 @@
     "build": "pnpm --filter @enmesh/shared build && pnpm --filter @enmesh/ui build && pnpm --filter @enmesh/api build && pnpm --filter @enmesh/web build",
     "build:site": "pnpm --filter @enmesh/site build",
     "build:worker": "cargo build --release --manifest-path workers/geometry-rs/Cargo.toml",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm --filter @enmesh/shared build && pnpm --filter @enmesh/ui build && pnpm -r typecheck",
     "test": "pnpm -r test",
     "test:worker": "cargo test --manifest-path workers/geometry-rs/Cargo.toml",
     "db:generate": "pnpm --filter @enmesh/api db:generate",

@@ -60,14 +60,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build packages and apps
+        run: pnpm build
+
       - name: Typecheck workspace
         run: pnpm typecheck
 
       - name: Run unit tests
         run: pnpm test
-
-      - name: Build packages and apps
-        run: pnpm build
 
   rust-worker:
     name: Rust Geometry Worker Tests
