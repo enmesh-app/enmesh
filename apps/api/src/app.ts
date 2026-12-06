@@ -9,7 +9,7 @@ import { auth } from "./auth/better-auth.js";
 import { config } from "./config.js";
 import { pool } from "./db/index.js";
 import { catalogRoutes } from "./routes/catalog.js";
-import { fileRoutes } from "./routes/files.js";
+import { filePublicDownloadRoutes, fileRoutes } from "./routes/files.js";
 import { ingestRoutes } from "./routes/ingest.js";
 import { manyfoldRoutes } from "./routes/manyfold.js";
 import { modelSetRoutes } from "./routes/model-sets.js";
@@ -69,6 +69,9 @@ export function createApp(): Hono {
 
   // First-run Instance Admin Setup Wizard
   app.route("/api/v1/setup", setupRoutes);
+
+  // Public signed single-use slicer download route (must be mounted before /api/v1 wildcard requireAuth)
+  app.route("/api/v1/files", filePublicDownloadRoutes);
 
   // Authenticated tenant-scoped API routes
   app.route("/api/v1", orgRoutes);

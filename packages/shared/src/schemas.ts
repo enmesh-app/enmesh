@@ -243,6 +243,7 @@ export const CreateIntegrationSchema = z.object({
   kind: IntegrationKindSchema,
   name: z.string().min(1).max(120),
   baseUrl: z.string().url().max(500),
+  publicOrigin: z.string().url().max(500).optional().or(z.literal("")),
   apiKey: z.string().max(500).optional(),
   enabled: z.boolean().default(true),
   defaultFolderId: z.string().max(120).optional(),
@@ -354,3 +355,49 @@ export const ManyfoldCreateModelSchema = z.object({
   files: z.array(ManyfoldUploadFileRefSchema).min(1).max(32),
 });
 export type ManyfoldCreateModelInput = z.infer<typeof ManyfoldCreateModelSchema>;
+
+// =============================================================================
+// Signed Slicer Download Tokens (#35) & Printbuddy Handoff (#36)
+// =============================================================================
+
+export const SlicerIdSchema = z.enum(["orcaslicer", "bambustudio", "prusaslicer", "cura"]);
+
+export const CreateSlicerTokenSchema = z.object({
+  slicer: SlicerIdSchema.optional(),
+  format: z.enum(["original", "3mf"]).optional(),
+  ttlSeconds: z.number().int().min(30).max(900).default(300),
+});
+export type CreateSlicerTokenInput = z.infer<typeof CreateSlicerTokenSchema>;
+
+export const SlicerTokenResponseSchema = z.object({
+  token: z.string(),
+  expiresAt: z.string(),
+  downloadPath: z.string(),
+  downloadUrl: z.string(),
+  filename: z.string(),
+  format: z.enum(["original", "3mf"]),
+  slicerUri: z.string().nullable(),
+});
+export type SlicerTokenResponse = z.infer<typeof SlicerTokenResponseSchema>;
+
+export const PrintbuddyHandoffRequestSchema = z.object({
+  integrationId: z.string().uuid().optional(),
+  addToQueue: z.boolean().default(false),
+  reconcileOnly: z.boolean().default(false),
+  folderId: z.string().max(120).optional(),
+});
+export type PrintbuddyHandoffRequest = z.infer<typeof PrintbuddyHandoffRequestSchema>;
+
+export const PrintbuddyHandoffResponseSchema = z.object({
+  ok: z.literal(true),
+  libraryFileId: z.union([z.number().int().positive(), z.string().min(1)]),
+  filename: z.string(),
+  sha256: z.string(),
+  sizeBytes: z.number().int().nonnegative(),
+  reconciled: z.boolean(),
+  queued: z.boolean(),
+  viewerUrl: z.string(),
+  integrationId: z.string().uuid(),
+  integrationName: z.string(),
+});
+export type PrintbuddyHandoffResponse = z.infer<typeof PrintbuddyHandoffResponseSchema>;

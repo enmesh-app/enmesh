@@ -616,3 +616,28 @@ export const jobs = pgTable(
     index("jobs_org_idx").on(t.orgId, t.createdAt),
   ],
 );
+
+export const slicerDownloadTokens = pgTable(
+  "slicer_download_tokens",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    fileEntryId: uuid("file_entry_id")
+      .notNull()
+      .references(() => fileEntries.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    requestedFormat: text("requested_format"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("slicer_download_tokens_org_file_idx").on(t.orgId, t.fileEntryId),
+    index("slicer_download_tokens_expires_idx").on(t.expiresAt),
+  ],
+);

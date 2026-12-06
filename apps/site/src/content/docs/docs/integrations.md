@@ -7,19 +7,23 @@ Configure external connections under `Settings` -> `Integrations` and issue scop
 
 ## 1. Enmesh Studio to Enmesh Hub
 
-- Native revision ingest (`POST /api/v1/ingest/revisions`, [issue #33](https://github.com/enmesh-app/enmesh/issues/33)): Scheduled for Milestone 1.5. Accepts multi-file CAD bundles (`model.sc`, `model.step`, `model.stl`, `program.json`, measurements, checks, G-code) with `Idempotency-Key`.
-- Manyfold v0 shim (scheduled in Milestone 1.5, [issue #34](https://github.com/enmesh-app/enmesh/issues/34)): Lets Enmesh Studio (`workbench/manyfold.py`) upload directly to Enmesh Hub via `STUDIO_MANYFOLD_ORIGIN`.
+- Native revision ingest (`POST /api/v1/ingest/revisions`, [issue #33](https://github.com/enmesh-app/enmesh/issues/33)): Live in Milestone 1.5. Accepts multi-file CAD bundles (`model.sc`, `model.step`, `model.stl`, `program.json`, measurements, checks, G-code) with `Idempotency-Key: enmesh-rev:{project_id}:{revision_id}`.
+- Manyfold v0 compatibility shim ([issue #34](https://github.com/enmesh-app/enmesh/issues/34)): Live in Milestone 1.5 (`/upload`, `/models`). Lets Enmesh Studio (`workbench/manyfold.py`) upload directly to Enmesh Hub with `upload` and `write` scoped tokens.
 
-## 2. Enmesh Hub to Printbuddy (Push Handoff)
+## 2. Desktop Slicer Handoffs
 
-The Hub push handoff (`POST /api/v1/files/:id/handoff/printbuddy`, Milestone 1.5, [issue #36](https://github.com/enmesh-app/enmesh/issues/36)) uses the safety state machine from Enmesh Studio (`workbench/printbuddy.py`):
+Desktop slicers fetch files outside your browser session. Enmesh Hub mints single-use 5-minute download tokens (`POST /api/v1/files/:id/slicer-token`, [issue #35](https://github.com/enmesh-app/enmesh/issues/35)) and serves `GET /api/v1/files/:id/dl/:token/:filename`. Bambu Studio and OrcaSlicer handoffs can request `?format=3mf` to wrap `.stl` meshes into `.3mf` on the fly without touching disk.
+
+## 3. Enmesh Hub to Printbuddy (Push Handoff)
+
+The Hub push handoff (`POST /api/v1/files/:id/handoff/printbuddy`, [issue #36](https://github.com/enmesh-app/enmesh/issues/36)) uses the safety state machine from Enmesh Studio (`workbench/printbuddy.py`):
 
 - Origin and redirect safety: Accepts only `https://` origins (or `127.0.0.1` and `localhost` loopback) with HTTP redirects disabled.
-- Timeout reconciliation: Because Printbuddy `POST /api/v1/library/files` is non-idempotent, retries after 5xx or network timeout run in `reconcile_only` mode against `/api/v1/library/files?folder_id=...` before issuing another upload.
-- Readback match: Downloads `GET /api/v1/library/files/{id}/download` and asserts exact byte length and SHA-256 before reporting success.
+- Timeout reconciliation: Before re-uploading after 5xx or network timeout, retries query `/api/v1/library/files?folder_id=...` and compare bytes.
+- Readback match: Downloads `GET /api/v1/library/files/{id}/download` and checks exact byte length and SHA-256 before reporting success.
 - Queue and viewer links: Optionally calls `POST /api/v1/library/files/add-to-queue` for `.gcode`, `.gcode.3mf`, or `.bgcode` files and links to `{public_origin}/gcode-viewer?library_file={id}`.
 
-## 3. Printbuddy to Enmesh Hub (Browse and Print History)
+## 4. Printbuddy to Enmesh Hub (Browse and Print History)
 
 These endpoints are live in Milestone 1 and authenticate with workspace `enm_...` API keys (`X-API-Key` or `Authorization: Bearer`):
 

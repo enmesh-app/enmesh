@@ -8,7 +8,10 @@ import type {
   ExtractedMeta,
   IntegrationKind,
   LiveEvent,
+  PrintbuddyHandoffResponse,
   SetupInitRequest,
+  SlicerId,
+  SlicerTokenResponse,
   StorageSourceKind,
   UpdateCreatorInput,
   UpdateIntegrationInput,
@@ -347,6 +350,27 @@ export const api = {
     apiFetch<FileEntryDto>(`/api/v1/files/${id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
+    }),
+  createSlicerToken: (
+    id: string,
+    options: { slicer?: SlicerId; format?: "original" | "3mf"; ttlSeconds?: number } = {},
+  ) =>
+    apiFetch<SlicerTokenResponse>(`/api/v1/files/${id}/slicer-token`, {
+      method: "POST",
+      body: JSON.stringify(options),
+    }),
+  handoffToPrintbuddy: (
+    id: string,
+    options: {
+      integrationId?: string;
+      addToQueue?: boolean;
+      reconcileOnly?: boolean;
+      folderId?: string;
+    } = {},
+  ) =>
+    apiFetch<PrintbuddyHandoffResponse>(`/api/v1/files/${id}/handoff/printbuddy`, {
+      method: "POST",
+      body: JSON.stringify(options),
     }),
 
   listModelSets: (params: { q?: string; rights?: string }) => {

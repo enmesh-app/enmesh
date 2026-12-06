@@ -1,11 +1,17 @@
+import crypto from "node:crypto";
+import path from "node:path";
 import { Readable } from "node:stream";
 import { Hono } from "hono";
-import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
 import {
+  CreateSlicerTokenSchema,
+  PrintbuddyHandoffRequestSchema,
   UsageRightsStatusSchema,
+  buildSlicerUri,
   inferUsageRights,
   isCommercialAllowed,
   parseSearchQuery,
+  slicerPrefers3mf,
 } from "@enmesh/shared";
 import { z } from "zod";
 import {
@@ -13,14 +19,248 @@ import {
   TypeSafeApiError,
   rerankFileCandidates,
 } from "../ai/typesafe.js";
-import { requireAuth, type AppVariables } from "../auth/middleware.js";
+import {
+  hasRequiredScopes,
+  requireAuth,
+  type AppVariables,
+} from "../auth/middleware.js";
 import { config } from "../config.js";
-import { fileEntries, storageSources, withOrgTx } from "../db/index.js";
+import {
+  fileEntries,
+  integrationConnections,
+  slicerDownloadTokens,
+  storageSources,
+  withOrgTx,
+} from "../db/index.js";
+import {
+  PrintbuddyAmbiguousUploadError,
+  PrintbuddyError,
+  PrintbuddyPendingError,
+  PrintbuddyRejectedError,
+  handoffFileToPrintbuddy,
+} from "../integrations/printbuddy.js";
 import {
   createDerivativesDriver,
   createStorageDriver,
   openZipMemberFromBuffer,
 } from "../storage/index.js";
+import { MAX_STL_BYTES, StlConversionError, convertStlTo3mf } from "../storage/stl-to-3mf.js";
+import { resolvePublicOrigin } from "./ingest-helpers.js";
+
+const UuidSchema = z.string().uuid();
+
+function signSlicerToken(
+  orgId: string,
+  fileEntryId: string,
+  requestedFormat: string | null,
+  nonce: string,
+): string {
+  return crypto
+    .createHmac("sha256", config.betterAuthSecret)
+    .update(`${orgId}:${fileEntryId}:${requestedFormat ?? ""}:${nonce}`)
+    .digest("base64url");
+}
+
+function parseAndVerifySlicerToken(
+  rawToken: string,
+  fileEntryId: string,
+): { orgId: string; requestedFormat: "3mf" | null } | null {
+  const parts = rawToken.split(".");
+  if (parts.length !== 4 || !parts[0] || !parts[1] || !parts[2] || !parts[3]) {
+    return null;
+  }
+  const [orgId, formatCode, nonce, providedSig] = parts;
+  if (!UuidSchema.safeParse(orgId).success) {
+    return null;
+  }
+  if (formatCode !== "3mf" && formatCode !== "orig") {
+    return null;
+  }
+  const requestedFormat = formatCode === "3mf" ? "3mf" : null;
+  const expectedSig = signSlicerToken(orgId, fileEntryId, requestedFormat, nonce);
+  const a = Buffer.from(providedSig, "utf8");
+  const b = Buffer.from(expectedSig, "utf8");
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return null;
+  }
+  return { orgId, requestedFormat };
+}
+
+async function collectStreamToBuffer(stream: Readable, maxBytes: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of stream) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      stream.destroy();
+      throw new Error(`Streamed file exceeds ${maxBytes} byte limit`);
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks);
+}
+
+function replaceExtension(filename: string, nextExt: string): string {
+  const base = path.basename(filename);
+  const dot = base.lastIndexOf(".");
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  return `${stem}${nextExt}`;
+}
+
+export const filePublicDownloadRoutes = new Hono();
+
+/**
+ * Signed single-use download route for desktop slicers (Issue #35).
+ * Mounted above wildcard `/api/v1` auth middleware so desktop slicers can fetch
+ * without session cookies. Streams raw files or single ZIP archive members
+ * without disk extraction, and optionally wraps STL inputs into 3MF (`?format=3mf`).
+ */
+filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
+  const fileId = c.req.param("id");
+  const rawToken = c.req.param("token");
+  const urlFilename = c.req.param("filename") ?? "model";
+
+  if (!UuidSchema.safeParse(fileId).success || !rawToken) {
+    return c.json({ error: "Invalid or expired download link" }, 404);
+  }
+
+  const verified = parseAndVerifySlicerToken(rawToken, fileId);
+  if (!verified) {
+    return c.json({ error: "Invalid or expired download link" }, 404);
+  }
+
+  const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+  const isHead = c.req.method === "HEAD";
+  const resolved = await withOrgTx(verified.orgId, async (tx) => {
+    const now = new Date();
+    const tokenRow = isHead
+      ? (
+          await tx
+            .select()
+            .from(slicerDownloadTokens)
+            .where(
+              and(
+                eq(slicerDownloadTokens.tokenHash, tokenHash),
+                eq(slicerDownloadTokens.orgId, verified.orgId),
+                eq(slicerDownloadTokens.fileEntryId, fileId),
+                isNull(slicerDownloadTokens.consumedAt),
+                gt(slicerDownloadTokens.expiresAt, now),
+              ),
+            )
+            .limit(1)
+        )[0]
+      : (
+          await tx
+            .update(slicerDownloadTokens)
+            .set({ consumedAt: now })
+            .where(
+              and(
+                eq(slicerDownloadTokens.tokenHash, tokenHash),
+                eq(slicerDownloadTokens.orgId, verified.orgId),
+                eq(slicerDownloadTokens.fileEntryId, fileId),
+                isNull(slicerDownloadTokens.consumedAt),
+                gt(slicerDownloadTokens.expiresAt, now),
+              ),
+            )
+            .returning()
+        )[0];
+
+    if (!tokenRow) return null;
+
+    const [entry] = await tx
+      .select()
+      .from(fileEntries)
+      .where(and(eq(fileEntries.id, fileId), eq(fileEntries.orgId, verified.orgId)))
+      .limit(1);
+    if (!entry) return null;
+
+    const [source] = await tx
+      .select()
+      .from(storageSources)
+      .where(
+        and(
+          eq(storageSources.id, entry.storageSourceId),
+          eq(storageSources.orgId, verified.orgId),
+        ),
+      )
+      .limit(1);
+    if (!source) return null;
+
+    return { tokenRow, entry, source };
+  });
+
+  if (!resolved) {
+    return c.json({ error: "Invalid or expired download link" }, 404);
+  }
+
+  const { tokenRow, entry, source } = resolved;
+  const queryFormat = c.req.query("format")?.toLowerCase();
+  const wants3mf =
+    (tokenRow.requestedFormat === "3mf" || queryFormat === "3mf") && entry.format === "stl";
+  const safeName = path
+    .basename(wants3mf ? replaceExtension(entry.filename, ".3mf") : urlFilename || entry.filename)
+    .replace(/[^\w.\- ()+]/g, "_");
+
+  if (isHead) {
+    return new Response(null, {
+      status: 200,
+      headers: {
+        "Content-Type": wants3mf ? "model/3mf" : "application/octet-stream",
+        "Content-Disposition": `attachment; filename="${encodeURIComponent(safeName)}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  const driver = createStorageDriver(source);
+  try {
+    let nodeStream: Readable;
+    if (entry.parentArchiveId && entry.innerPath) {
+      const archiveBytes = await driver.readBytes(entry.relativePath);
+      nodeStream = await openZipMemberFromBuffer(archiveBytes, entry.innerPath);
+    } else {
+      nodeStream = await driver.readStream(entry.relativePath);
+    }
+
+    if (wants3mf) {
+      const stlBytes = await collectStreamToBuffer(nodeStream, MAX_STL_BYTES);
+      const modelStem = replaceExtension(entry.filename, "");
+      const threemfBytes = convertStlTo3mf(stlBytes, modelStem);
+      return new Response(new Uint8Array(threemfBytes), {
+        status: 200,
+        headers: {
+          "Content-Type": "model/3mf",
+          "Content-Length": String(threemfBytes.length),
+          "Content-Disposition": `attachment; filename="${encodeURIComponent(safeName)}"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    const webStream = Readable.toWeb(nodeStream) as ReadableStream;
+    const contentType =
+      entry.format === "3mf"
+        ? "model/3mf"
+        : entry.format === "stl"
+          ? "model/stl"
+          : "application/octet-stream";
+
+    return new Response(webStream, {
+      status: 200,
+      headers: {
+        "Content-Type": contentType,
+        "Content-Disposition": `attachment; filename="${encodeURIComponent(safeName)}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (err) {
+    if (err instanceof StlConversionError) {
+      return c.json({ error: err.message }, 422);
+    }
+    return c.json({ error: "Failed to read file bytes", details: (err as Error).message }, 404);
+  }
+});
 
 export const fileRoutes = new Hono<{ Variables: AppVariables }>();
 
@@ -377,5 +617,271 @@ fileRoutes.get("/:id/thumbnail", async (c) => {
     });
   } catch {
     return c.json({ error: "Thumbnail file missing on disk" }, 404);
+  }
+});
+
+/**
+ * Mints a short-lived, single-use signed download URL scoped to `(org_id, file_id)`
+ * so desktop slicers (`orcaslicer://`, `bambustudio://`, `prusaslicer://`, `cura://`)
+ * can fetch files without session cookies.
+ */
+fileRoutes.post("/:id/slicer-token", async (c) => {
+  const { orgId, userId } = c.get("principal");
+  const fileId = c.req.param("id");
+  if (!UuidSchema.safeParse(fileId).success) {
+    return c.json({ error: "File entry not found" }, 404);
+  }
+
+  const rawBody = await c.req.json().catch(() => ({}));
+  const parsed = CreateSlicerTokenSchema.safeParse(rawBody ?? {});
+  if (!parsed.success) {
+    return c.json({ error: "Invalid slicer token request", details: parsed.error.flatten() }, 400);
+  }
+  const input = parsed.data;
+
+  const entry = await withOrgTx(orgId, async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(fileEntries)
+      .where(and(eq(fileEntries.id, fileId), eq(fileEntries.orgId, orgId)))
+      .limit(1);
+    return row ?? null;
+  });
+
+  if (!entry) {
+    return c.json({ error: "File entry not found" }, 404);
+  }
+  if (entry.category === "archive") {
+    return c.json({ error: "Open an individual model entry inside the archive" }, 400);
+  }
+
+  const outputFormat: "original" | "3mf" =
+    input.format === "3mf" ||
+    (!input.format && input.slicer && slicerPrefers3mf(input.slicer, entry.format))
+      ? "3mf"
+      : "original";
+
+  const requestedFormatDb = outputFormat === "3mf" ? "3mf" : null;
+  const formatCode = requestedFormatDb ?? "orig";
+  const nonce = crypto.randomBytes(24).toString("base64url");
+  const signature = signSlicerToken(orgId, entry.id, requestedFormatDb, nonce);
+  const rawToken = `${orgId}.${formatCode}.${nonce}.${signature}`;
+  const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+  const expiresAt = new Date(Date.now() + input.ttlSeconds * 1000);
+
+  await withOrgTx(orgId, (tx) =>
+    tx.insert(slicerDownloadTokens).values({
+      orgId,
+      fileEntryId: entry.id,
+      userId,
+      tokenHash,
+      requestedFormat: requestedFormatDb,
+      expiresAt,
+    }),
+  );
+
+  const wrapAs3mf = outputFormat === "3mf" && entry.format === "stl";
+  const downloadFilename = (wrapAs3mf ? replaceExtension(entry.filename, ".3mf") : path.basename(entry.filename))
+    .replace(/[^\w.\- ()+]/g, "_");
+  const downloadPath = `/api/v1/files/${entry.id}/dl/${rawToken}/${encodeURIComponent(downloadFilename)}${wrapAs3mf ? "?format=3mf" : ""}`;
+  const downloadUrl = `${resolvePublicOrigin(c)}${downloadPath}`;
+  const slicerUri = input.slicer ? buildSlicerUri(input.slicer, downloadUrl) : null;
+
+  return c.json(
+    {
+      token: rawToken,
+      expiresAt: expiresAt.toISOString(),
+      downloadPath,
+      downloadUrl,
+      filename: downloadFilename,
+      format: outputFormat,
+      slicerUri,
+    },
+    201,
+  );
+});
+
+/**
+ * Verified Enmesh Hub -> Printbuddy push handoff (Issue #36).
+ * Enforces HTTPS or loopback origin, disables redirects, verifies SHA-256 readback,
+ * reconciles on retries, and optionally queues `.gcode`/`.gcode.3mf`/`.bgcode` files.
+ */
+fileRoutes.post("/:id/handoff/printbuddy", async (c) => {
+  const principal = c.get("principal");
+  if (!hasRequiredScopes(principal, ["write"], "any")) {
+    return c.json({ error: "API key requires 'write' scope" }, 403);
+  }
+
+  const fileId = c.req.param("id");
+  if (!UuidSchema.safeParse(fileId).success) {
+    return c.json({ error: "File entry not found" }, 404);
+  }
+
+  const rawBody = await c.req.json().catch(() => ({}));
+  const parsed = PrintbuddyHandoffRequestSchema.safeParse(rawBody ?? {});
+  if (!parsed.success) {
+    return c.json({ error: "Invalid Printbuddy handoff payload", details: parsed.error.flatten() }, 400);
+  }
+  const input = parsed.data;
+  const { orgId } = principal;
+
+  const resolved = await withOrgTx(orgId, async (tx) => {
+    const [entry] = await tx
+      .select()
+      .from(fileEntries)
+      .where(and(eq(fileEntries.id, fileId), eq(fileEntries.orgId, orgId)))
+      .limit(1);
+    if (!entry) return { kind: "missing_file" as const };
+
+    const [source] = await tx
+      .select()
+      .from(storageSources)
+      .where(and(eq(storageSources.id, entry.storageSourceId), eq(storageSources.orgId, orgId)))
+      .limit(1);
+    if (!source) return { kind: "missing_file" as const };
+
+    const [integration] = input.integrationId
+      ? await tx
+          .select()
+          .from(integrationConnections)
+          .where(
+            and(
+              eq(integrationConnections.id, input.integrationId),
+              eq(integrationConnections.orgId, orgId),
+              eq(integrationConnections.kind, "printbuddy"),
+            ),
+          )
+          .limit(1)
+      : await tx
+          .select()
+          .from(integrationConnections)
+          .where(
+            and(
+              eq(integrationConnections.orgId, orgId),
+              eq(integrationConnections.kind, "printbuddy"),
+              eq(integrationConnections.enabled, true),
+            ),
+          )
+          .orderBy(asc(integrationConnections.createdAt))
+          .limit(1);
+
+    if (!integration) {
+      return { kind: "missing_integration" as const };
+    }
+
+    return { kind: "ok" as const, entry, source, integration };
+  });
+
+  if (resolved.kind === "missing_file") {
+    return c.json({ error: "File entry not found" }, 404);
+  }
+  if (resolved.kind === "missing_integration") {
+    return c.json({ error: "No enabled Printbuddy integration configured for this workspace" }, 404);
+  }
+
+  const { entry, source, integration } = resolved;
+  if (entry.category === "archive") {
+    return c.json({ error: "Select an individual file inside the archive before sending to Printbuddy" }, 400);
+  }
+
+  const driver = createStorageDriver(source);
+  let bytes: Buffer;
+  try {
+    if (entry.parentArchiveId && entry.innerPath) {
+      const archiveBytes = await driver.readBytes(entry.relativePath);
+      const memberStream = await openZipMemberFromBuffer(archiveBytes, entry.innerPath);
+      bytes = await collectStreamToBuffer(memberStream, MAX_STL_BYTES);
+    } else {
+      bytes = await driver.readBytes(entry.relativePath);
+    }
+  } catch (err) {
+    return c.json({ error: "Failed to read file bytes", details: (err as Error).message }, 404);
+  }
+
+  const connCfg = (integration.configJson ?? {}) as Record<string, unknown>;
+  const apiKey = typeof connCfg.apiKey === "string" ? connCfg.apiKey : undefined;
+  const publicOrigin = typeof connCfg.publicOrigin === "string" ? connCfg.publicOrigin : undefined;
+  const defaultFolderId =
+    input.folderId ??
+    (typeof connCfg.defaultFolderId === "string" && connCfg.defaultFolderId.trim()
+      ? connCfg.defaultFolderId.trim()
+      : undefined);
+
+  const fileSha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+  const pendingKey = `${entry.id}:${fileSha256}`;
+  const existingPendingMap =
+    connCfg.pendingHandoffs && typeof connCfg.pendingHandoffs === "object"
+      ? (connCfg.pendingHandoffs as Record<string, unknown>)
+      : {};
+  const hasPendingAttempt = Boolean(existingPendingMap[pendingKey]);
+
+  const updatePendingFlag = async (pending: boolean) => {
+    await withOrgTx(orgId, async (tx) => {
+      const [latest] = await tx
+        .select({ configJson: integrationConnections.configJson })
+        .from(integrationConnections)
+        .where(and(eq(integrationConnections.id, integration.id), eq(integrationConnections.orgId, orgId)))
+        .limit(1);
+      if (!latest) return;
+      const latestCfg = { ...(latest.configJson ?? {}) };
+      const nextPending =
+        latestCfg.pendingHandoffs && typeof latestCfg.pendingHandoffs === "object"
+          ? { ...(latestCfg.pendingHandoffs as Record<string, unknown>) }
+          : {};
+      if (pending) {
+        nextPending[pendingKey] = {
+          filename: entry.filename,
+          createdAt: new Date().toISOString(),
+        };
+      } else {
+        delete nextPending[pendingKey];
+      }
+      await tx
+        .update(integrationConnections)
+        .set({ configJson: { ...latestCfg, pendingHandoffs: nextPending } })
+        .where(and(eq(integrationConnections.id, integration.id), eq(integrationConnections.orgId, orgId)));
+    });
+  };
+
+  try {
+    const result = await handoffFileToPrintbuddy({
+      baseUrl: integration.baseUrl,
+      publicOrigin,
+      apiKey,
+      folderId: defaultFolderId,
+      filename: entry.filename,
+      bytes,
+      addToQueue: input.addToQueue,
+      reconcileOnly: input.reconcileOnly || hasPendingAttempt,
+    });
+
+    if (hasPendingAttempt) {
+      await updatePendingFlag(false);
+    }
+
+    return c.json(
+      {
+        ok: true as const,
+        ...result,
+        integrationId: integration.id,
+        integrationName: integration.name,
+      },
+      result.reconciled ? 200 : 201,
+    );
+  } catch (err) {
+    if (err instanceof PrintbuddyAmbiguousUploadError) {
+      await updatePendingFlag(true);
+      return c.json({ error: err.message, pendingReconciliation: true }, 409);
+    }
+    if (err instanceof PrintbuddyPendingError) {
+      return c.json({ error: err.message, pendingReconciliation: true }, 409);
+    }
+    if (err instanceof PrintbuddyRejectedError) {
+      return c.json({ error: err.message }, 422);
+    }
+    if (err instanceof PrintbuddyError) {
+      return c.json({ error: err.message }, 502);
+    }
+    throw err;
   }
 });
