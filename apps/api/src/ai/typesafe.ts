@@ -1,0 +1,535 @@
+import { LICENSE_TAXONOMY, type UsageRightsStatus } from "@enmesh/shared";
+
+export const RERANK_SHORTLIST_LIMIT = 30;
+export const LICENSE_SPDX_CONFIDENCE_MIN = 0.9;
+export const LICENSE_GROUP_MASS_MIN = 0.85;
+export const LICENSE_PRESENT_MIN = 0.7;
+export const COMMERCIAL_BLOCK_MAX = 0.15;
+export const GRANT_URL_MIN = 0.7;
+
+const MAX_URL_CANDIDATES = 10;
+const MAX_DOCUMENT_CHARS = 12_000;
+
+export class TypeSafeApiError extends Error {
+  readonly statusCode?: number;
+
+  constructor(message: string, statusCode?: number) {
+    super(message);
+    this.name = "TypeSafeApiError";
+    this.statusCode = statusCode;
+  }
+}
+
+export interface TypeSafeConfig {
+  apiKey?: string;
+  baseUrl: string;
+  model: string;
+  rerankEnabled: boolean;
+  licenseTriageEnabled: boolean;
+}
+
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+interface SystemOneQuestion {
+  type: "noul" | "choice";
+  instructions: unknown;
+  criteria?: Record<string, string>;
+}
+
+export interface SystemOneRequestBody {
+  model: string;
+  state: Record<string, unknown>;
+  questions: Record<string, SystemOneQuestion>;
+}
+
+interface RawNoulAnswer {
+  type: "noul";
+  noul: number;
+}
+
+interface RawChoiceAnswer {
+  type: "choice";
+  choice: string;
+  confidence: number;
+  probabilities: Record<string, number>;
+}
+
+export type RawAnswer = RawNoulAnswer | RawChoiceAnswer;
+
+export interface SystemOneResponseBody {
+  model?: string;
+  answers: Record<string, RawAnswer>;
+}
+
+function validateBaseUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new TypeSafeApiError("TYPESAFE_BASE_URL is not a valid URL.");
+  }
+  const isLoopback =
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
+  if (
+    (parsed.protocol !== "https:" && !isLoopback) ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (parsed.pathname !== "/" && parsed.pathname !== "") ||
+    parsed.search !== "" ||
+    parsed.hash !== ""
+  ) {
+    throw new TypeSafeApiError("TYPESAFE_BASE_URL must be an HTTPS or loopback origin.");
+  }
+  return trimmed;
+}
+
+function readNoul(answers: Record<string, unknown>, key: string): number {
+  const entry = answers[key];
+  if (!entry || typeof entry !== "object") {
+    throw new TypeSafeApiError(`TypeSafe response missed Noul answer '${key}'.`);
+  }
+  const record = entry as Record<string, unknown>;
+  if (
+    record.type !== "noul" ||
+    typeof record.noul !== "number" ||
+    !Number.isFinite(record.noul) ||
+    record.noul < 0 ||
+    record.noul > 1
+  ) {
+    throw new TypeSafeApiError(`TypeSafe Noul '${key}' returned an invalid probability.`);
+  }
+  return record.noul;
+}
+
+function readChoice(
+  answers: Record<string, unknown>,
+  key: string,
+  allowed: readonly string[],
+): RawChoiceAnswer {
+  const entry = answers[key];
+  if (!entry || typeof entry !== "object") {
+    throw new TypeSafeApiError(`TypeSafe response missed Choice answer '${key}'.`);
+  }
+  const record = entry as Record<string, unknown>;
+  if (
+    record.type !== "choice" ||
+    typeof record.choice !== "string" ||
+    !allowed.includes(record.choice) ||
+    typeof record.confidence !== "number" ||
+    !Number.isFinite(record.confidence) ||
+    record.confidence < 0 ||
+    record.confidence > 1 ||
+    !record.probabilities ||
+    typeof record.probabilities !== "object"
+  ) {
+    throw new TypeSafeApiError(`TypeSafe Choice '${key}' returned invalid answer data.`);
+  }
+  const probs: Record<string, number> = {};
+  for (const [opt, rawVal] of Object.entries(record.probabilities as Record<string, unknown>)) {
+    if (typeof rawVal !== "number" || !Number.isFinite(rawVal) || rawVal < 0 || rawVal > 1) {
+      throw new TypeSafeApiError(`TypeSafe Choice '${key}' returned an invalid distribution.`);
+    }
+    probs[opt] = rawVal;
+  }
+  if (typeof probs[record.choice] !== "number") {
+    throw new TypeSafeApiError(`TypeSafe Choice '${key}' missed the winning probability.`);
+  }
+  return {
+    type: "choice",
+    choice: record.choice,
+    confidence: record.confidence,
+    probabilities: probs,
+  };
+}
+
+export async function callSystemOne(
+  cfg: TypeSafeConfig,
+  body: SystemOneRequestBody,
+  fetchImpl: FetchLike = fetch,
+): Promise<SystemOneResponseBody> {
+  const apiKey = cfg.apiKey?.trim();
+  if (!apiKey) {
+    throw new TypeSafeApiError("Set TYPESAFE_API_KEY on the server before calling TypeSafe.");
+  }
+  const origin = validateBaseUrl(cfg.baseUrl);
+  let res: Response;
+  try {
+    res = await fetchImpl(`${origin}/v1/systemone`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "network error";
+    throw new TypeSafeApiError(`TypeSafe request failed: ${message}`);
+  }
+
+  if (!res.ok) {
+    throw new TypeSafeApiError(`TypeSafe rejected the request (HTTP ${res.status}).`, res.status);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = await res.json();
+  } catch {
+    throw new TypeSafeApiError("TypeSafe returned unreadable JSON.");
+  }
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    !(parsed as Record<string, unknown>).answers ||
+    typeof (parsed as Record<string, unknown>).answers !== "object"
+  ) {
+    throw new TypeSafeApiError("TypeSafe returned a malformed response body.");
+  }
+  return parsed as SystemOneResponseBody;
+}
+
+export interface RerankCandidate {
+  id: string;
+  filename: string;
+  relativePath: string;
+  innerPath: string | null;
+  format: string;
+  plateCount?: number | null;
+  usageRights?: string | null;
+  licenseSpdx?: string | null;
+}
+
+export interface RerankResult<T extends RerankCandidate> {
+  items: T[];
+  scores: Array<{ id: string; score: number }>;
+  requestPayload: SystemOneRequestBody | null;
+}
+
+export function buildFileRerankRequest(
+  queryTerms: readonly string[],
+  candidates: readonly RerankCandidate[],
+  model: string,
+): SystemOneRequestBody {
+  const shortlist = candidates.slice(0, RERANK_SHORTLIST_LIMIT);
+  const questions: Record<string, SystemOneQuestion> = {};
+
+  shortlist.forEach((candidate, idx) => {
+    questions[`c_${idx}`] = {
+      type: "noul",
+      instructions: {
+        question: "Does this 3D library file match the maker search query?",
+        candidate: {
+          filename: candidate.filename,
+          relative_path: candidate.relativePath,
+          inner_path: candidate.innerPath,
+          format: candidate.format,
+          plate_count: candidate.plateCount ?? null,
+          usage_rights: candidate.usageRights ?? null,
+          license_spdx: candidate.licenseSpdx ?? null,
+        },
+      },
+      criteria: {
+        true: "The file name, folder path, format, or model context directly fits the query terms.",
+        false: "The file only shares an incidental substring or belongs to a different kind of part.",
+      },
+    };
+  });
+
+  return {
+    model,
+    state: { query: queryTerms.join(" ").trim() },
+    questions,
+  };
+}
+
+export async function rerankFileCandidates<T extends RerankCandidate>(
+  cfg: TypeSafeConfig,
+  queryTerms: readonly string[],
+  candidates: readonly T[],
+  fetchImpl: FetchLike = fetch,
+): Promise<RerankResult<T>> {
+  const shortlist = candidates.slice(0, RERANK_SHORTLIST_LIMIT);
+  if (shortlist.length === 0) {
+    return { items: [], scores: [], requestPayload: null };
+  }
+
+  const requestPayload = buildFileRerankRequest(queryTerms, shortlist, cfg.model);
+  const response = await callSystemOne(cfg, requestPayload, fetchImpl);
+  const answers = response.answers as Record<string, unknown>;
+
+  const scored = shortlist.map((item, idx) => ({
+    item,
+    idx,
+    score: readNoul(answers, `c_${idx}`),
+  }));
+
+  scored.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx));
+
+  return {
+    items: scored.map((entry) => entry.item),
+    scores: scored.map((entry) => ({ id: entry.item.id, score: entry.score })),
+    requestPayload,
+  };
+}
+
+export interface ExtractedLicenseCandidates {
+  urls: string[];
+  spdxMentions: string[];
+  dateSpans: string[];
+}
+
+export function extractLicenseCandidates(rawText: string): ExtractedLicenseCandidates {
+  const urlMatches = rawText.match(/https?:\/\/[^\s"'<>)\]]+/gi) ?? [];
+  const spdxMatches =
+    rawText.match(
+      /\b(?:CC0(?:[\s-]?1\.0)?|CC[\s-]?BY(?:[\s-]?NC)?(?:[\s-]?SA|[\s-]?ND)?(?:[\s-]?4\.0|[\s-]?3\.0)?|MIT|GPL[\w.-]*|PROPRIETARY[\w-]*|PATREON|TRIBES|MERCHANT\s+TIER|COMMERCIAL)\b/gi,
+    ) ?? [];
+  const dateMatches =
+    rawText.match(
+      /\b(?:\d{4}-\d{2}-\d{2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}|\d{1,2}\/\d{1,2}\/\d{4})\b/gi,
+    ) ?? [];
+
+  const dedupe = (items: string[], caseInsensitive = false): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of items) {
+      const cleaned = raw.replace(/[.,;:!?]+$/, "").trim();
+      const key = caseInsensitive ? cleaned.toLowerCase() : cleaned;
+      if (cleaned && !seen.has(key)) {
+        seen.add(key);
+        out.push(cleaned);
+      }
+    }
+    return out;
+  };
+
+  return {
+    urls: dedupe(urlMatches).slice(0, MAX_URL_CANDIDATES),
+    spdxMentions: dedupe(spdxMatches, true),
+    dateSpans: dedupe(dateMatches, true),
+  };
+}
+
+export function buildLicenseTriageRequest(
+  rawText: string,
+  candidates: ExtractedLicenseCandidates,
+  model: string,
+): SystemOneRequestBody {
+  const spdxCriteria: Record<string, string> = {};
+  for (const item of LICENSE_TAXONOMY) {
+    spdxCriteria[item.spdx] = `${item.label}: ${item.summary}`;
+  }
+
+  const state: Record<string, unknown> = {
+    document_text: rawText.slice(0, MAX_DOCUMENT_CHARS),
+    candidate_spdx_mentions: candidates.spdxMentions.slice(0, 12),
+    candidate_dates: candidates.dateSpans.slice(0, 12),
+  };
+
+  const questions: Record<string, SystemOneQuestion> = {
+    has_license_terms: {
+      type: "noul",
+      instructions: "Does `document_text` state license terms, usage rights, or print restrictions?",
+      criteria: {
+        true: "Mentions a license name, commercial sale rules, attribution rules, or personal-use limits.",
+        false: "Contains only print instructions, hardware notes, or assembly text with no license terms.",
+      },
+    },
+    license_spdx: {
+      type: "choice",
+      instructions: "Which license definition matches `document_text` best?",
+      criteria: spdxCriteria,
+    },
+    allows_commercial_prints: {
+      type: "noul",
+      instructions: "Does `document_text` allow selling physical 3D prints made from the files?",
+      criteria: {
+        true: "Permits selling physical prints openly or under an active creator merchant tier.",
+        false: "Prohibits commercial sales or limits use to personal prints only.",
+      },
+    },
+    requires_merchant_tier: {
+      type: "noul",
+      instructions:
+        "Does commercial print permission in `document_text` depend on an active Patreon, Tribes, or merchant subscription?",
+      criteria: {
+        true: "States that selling prints requires an active paid creator tier or membership.",
+        false: "Either allows commercial prints openly or bans commercial prints completely.",
+      },
+    },
+    forbids_file_redistribution: {
+      type: "noul",
+      instructions: "Does `document_text` forbid sharing, reselling, or redistributing digital files?",
+      criteria: {
+        true: "States that STL, 3MF, or archive files may not be shared or resold.",
+        false: "Does not forbid file redistribution or allows open sharing.",
+      },
+    },
+    requires_attribution: {
+      type: "noul",
+      instructions: "Does `document_text` require crediting or attributing the original creator?",
+      criteria: {
+        true: "Asks users or sellers to credit the author or link back to the original creator.",
+        false: "States no attribution requirement or waives credit.",
+      },
+    },
+  };
+
+  if (candidates.urls.length > 0) {
+    const cappedUrls = candidates.urls.slice(0, MAX_URL_CANDIDATES);
+    state.candidate_urls = cappedUrls;
+    const urlCriteria: Record<string, string> = {};
+    for (const url of cappedUrls) {
+      urlCriteria[url] = `Verbatim license or merchant grant URL found in the document: ${url}`;
+    }
+    questions.has_grant_url = {
+      type: "noul",
+      instructions: "Is one of `candidate_urls` a license deed, commercial terms page, or creator merchant tier URL?",
+      criteria: {
+        true: "At least one candidate URL points to license terms or merchant authorization.",
+        false: "The URLs are unrelated product links, slicer downloads, or social profiles.",
+      },
+    };
+    questions.grant_url = {
+      type: "choice",
+      instructions: "Pick the exact license or commercial grant URL from `candidate_urls`.",
+      criteria: urlCriteria,
+    };
+  }
+
+  return { model, state, questions };
+}
+
+export interface LicenseTriageDecision {
+  usageRights: UsageRightsStatus;
+  licenseSpdx: string;
+  attributionRequired: boolean;
+  requiresMerchantTier: boolean;
+  forbidsFileRedistribution: boolean;
+  licenseGrantUrl: string | null;
+  needsReview: boolean;
+  confidence: number;
+  reason: string;
+}
+
+export function evaluateLicenseTriage(
+  answers: Record<string, unknown>,
+  candidates: ExtractedLicenseCandidates,
+): LicenseTriageDecision {
+  const hasTerms = readNoul(answers, "has_license_terms");
+  const allowsCommercial = readNoul(answers, "allows_commercial_prints");
+  const requiresMerchantTier = readNoul(answers, "requires_merchant_tier") >= 0.7;
+  const forbidsFileRedistribution = readNoul(answers, "forbids_file_redistribution") >= 0.7;
+  const attributionRequired = readNoul(answers, "requires_attribution") >= 0.7;
+
+  const allowedSpdx = LICENSE_TAXONOMY.map((item) => item.spdx);
+  const spdxChoice = readChoice(answers, "license_spdx", allowedSpdx);
+
+  let licenseGrantUrl: string | null = null;
+  if (candidates.urls.length > 0) {
+    const cappedUrls = candidates.urls.slice(0, MAX_URL_CANDIDATES);
+    const hasGrantUrl = readNoul(answers, "has_grant_url");
+    const urlChoice = readChoice(answers, "grant_url", cappedUrls);
+    if (
+      hasGrantUrl >= GRANT_URL_MIN &&
+      (urlChoice.probabilities[urlChoice.choice] ?? 0) >= GRANT_URL_MIN
+    ) {
+      licenseGrantUrl = urlChoice.choice;
+    }
+  }
+
+  if (hasTerms < LICENSE_PRESENT_MIN) {
+    return {
+      usageRights: "unverified",
+      licenseSpdx: "UNKNOWN",
+      attributionRequired: false,
+      requiresMerchantTier: false,
+      forbidsFileRedistribution: false,
+      licenseGrantUrl: null,
+      needsReview: true,
+      confidence: spdxChoice.confidence,
+      reason: "no_license_terms",
+    };
+  }
+
+  const pickedDef = LICENSE_TAXONOMY.find((item) => item.spdx === spdxChoice.choice);
+
+  if (spdxChoice.confidence >= LICENSE_SPDX_CONFIDENCE_MIN && pickedDef && pickedDef.spdx !== "UNKNOWN") {
+    const rights = pickedDef.defaultUsageRights;
+    if (rights === "owned" || rights === "licensed") {
+      return {
+        usageRights: rights,
+        licenseSpdx: pickedDef.spdx,
+        attributionRequired: attributionRequired || pickedDef.attributionRequired,
+        requiresMerchantTier:
+          requiresMerchantTier || pickedDef.spdx === "ENMESH-COMMERCIAL-MERCHANT",
+        forbidsFileRedistribution,
+        licenseGrantUrl,
+        needsReview: true,
+        confidence: spdxChoice.confidence,
+        reason: "commercial_requires_confirmation",
+      };
+    }
+
+    const clearNonCommercial = allowsCommercial <= COMMERCIAL_BLOCK_MAX;
+    return {
+      usageRights: clearNonCommercial ? rights : "unverified",
+      licenseSpdx: clearNonCommercial ? pickedDef.spdx : "UNKNOWN",
+      attributionRequired: attributionRequired || pickedDef.attributionRequired,
+      requiresMerchantTier,
+      forbidsFileRedistribution,
+      licenseGrantUrl,
+      needsReview: !clearNonCommercial,
+      confidence: spdxChoice.confidence,
+      reason: clearNonCommercial ? "exact_restriction" : "conflicting_commercial_signal",
+    };
+  }
+
+  const personalMass = LICENSE_TAXONOMY.filter((item) => item.defaultUsageRights === "personal_only")
+    .reduce((sum, item) => sum + (spdxChoice.probabilities[item.spdx] ?? 0), 0);
+
+  if (personalMass >= LICENSE_GROUP_MASS_MIN && allowsCommercial <= COMMERCIAL_BLOCK_MAX) {
+    return {
+      usageRights: "personal_only",
+      licenseSpdx: "UNKNOWN",
+      attributionRequired,
+      requiresMerchantTier,
+      forbidsFileRedistribution,
+      licenseGrantUrl,
+      needsReview: false,
+      confidence: spdxChoice.confidence,
+      reason: "rolled_up_personal_only",
+    };
+  }
+
+  return {
+    usageRights: "unverified",
+    licenseSpdx: "UNKNOWN",
+    attributionRequired,
+    requiresMerchantTier,
+    forbidsFileRedistribution,
+    licenseGrantUrl,
+    needsReview: true,
+    confidence: spdxChoice.confidence,
+    reason: "ambiguous_terms",
+  };
+}
+
+export async function triageLicenseDocument(
+  cfg: TypeSafeConfig,
+  rawText: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<{
+  triage: LicenseTriageDecision;
+  candidates: ExtractedLicenseCandidates;
+  requestPayload: SystemOneRequestBody;
+}> {
+  const candidates = extractLicenseCandidates(rawText);
+  const requestPayload = buildLicenseTriageRequest(rawText, candidates, cfg.model);
+  const response = await callSystemOne(cfg, requestPayload, fetchImpl);
+  const triage = evaluateLicenseTriage(response.answers as Record<string, unknown>, candidates);
+  return { triage, candidates, requestPayload };
+}
