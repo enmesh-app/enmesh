@@ -28,7 +28,7 @@ pub fn inspect_zip_bytes(bytes: &[u8]) -> Result<Vec<ArchiveMemberInfo>> {
         if entry.is_dir() {
             continue;
         }
-        let inner_path = entry.name().trim_start_matches('/').to_string();
+        let inner_path = entry.name()?.trim_start_matches('/').to_string();
         if inner_path.contains("__MACOSX/") || inner_path.ends_with(".DS_Store") {
             continue;
         }

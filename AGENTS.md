@@ -90,6 +90,8 @@ For UI changes in `apps/web` or `apps/site`, verify in a real browser that there
 
 ## 5. Git & Commit Conventions
 
+- Follow [SECURITY.md](SECURITY.md) when reviewing security-sensitive changes or reporting a vulnerability.
+
 - Follow **[Conventional Commits](CONTRIBUTING.md#conventional-commits)** for all commits and PR titles (`feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`, `ci(scope): ...`, etc.).
 - Never commit `.env`, local database dumps, `data/`, `node_modules/`, `dist/`, `.astro/`, or `target/`.
 - Do not force-push `main` or bypass CI checks.

@@ -133,6 +133,10 @@ Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) (inclu
 
 ---
 
+See [SECURITY.md](SECURITY.md) for vulnerability reporting and code review guidance.
+
+---
+
 ## License
 
 Licensed under the [Apache License, Version 2.0](LICENSE).

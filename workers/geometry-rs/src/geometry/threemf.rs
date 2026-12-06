@@ -20,7 +20,12 @@ pub fn parse_3mf(bytes: &[u8]) -> Result<ParsedGeometry> {
     let mut embedded_thumbnail_png: Option<Vec<u8>> = None;
 
     let entry_names: Vec<String> = (0..archive.len())
-        .filter_map(|i| archive.by_index(i).ok().map(|e| e.name().to_string()))
+        .filter_map(|i| {
+            archive
+                .by_index(i)
+                .ok()
+                .and_then(|e| e.name().ok().map(|n| n.into_owned()))
+        })
         .collect();
 
     for name in &entry_names {
