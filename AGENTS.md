@@ -45,7 +45,7 @@ enmesh/
    - Enmesh integrates with external tools (OrcaSlicer, Bambu Studio, PrusaSlicer, Cura, Printbuddy, Spoolman) over open HTTP APIs and URI schemes.
    - Never describe Printbuddy or other independent projects as "Featured Partners", "Official Partners", or part of the Enmesh Suite.
 6. **Public Copy & Marketing Restraint:**
-   - On marketing pages (`apps/site/src/pages/index.astro`, `README.md`, org profile), focus on maker value—do not lead with Apache-2.0 license badges, "strictly read-only" flexing, or deployment plumbing (container counts, "zero Redis"). Keep technical architecture details in `apps/site/src/content/docs/docs/architecture.md`.
+   - On marketing pages (`apps/site/src/pages/index.astro`, `README.md`, org profile), focus on maker value—do not lead with MIT license badges, "strictly read-only" flexing, or deployment plumbing (container counts, "zero Redis"). Keep technical architecture details in `apps/site/src/content/docs/docs/architecture.md`.
 
 ---
 

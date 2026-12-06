@@ -9,7 +9,7 @@ export default defineConfig({
     starlight({
       title: "Enmesh",
       description:
-        "Open-source (Apache-2.0), self-hosted SaaS 3D parts library, in-place archive browser, Rust geometry engine, and print workshop hub.",
+        "Open-source (MIT), self-hosted SaaS 3D parts library, in-place archive browser, Rust geometry engine, and print workshop hub.",
       favicon: "/favicon.svg",
       logo: {
         src: "./public/favicon.svg",

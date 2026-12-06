@@ -5,7 +5,7 @@ description: Transparent milestone breakdown from Milestone 1 (live today) throu
 
 ## Milestone 1 — Foundation, Dual Storage, Catalog & 3D Viewer *(Live)*
 
-- `pnpm + Cargo` monorepo under Apache-2.0 with 3-container Docker Compose (`app`, `geometry-worker`, `postgres/pgvector`, zero Redis).
+- `pnpm + Cargo` monorepo under MIT with 3-container Docker Compose (`app`, `geometry-worker`, `postgres/pgvector`, zero Redis).
 - Drizzle PostgreSQL schema with `pgvector` HNSW indexes, Row-Level Security (`org_id`), and `SKIP LOCKED` + `LISTEN/NOTIFY` job queue with SSE live progress.
 - Better Auth, reverse-proxy SSO headers, revocable `enm_...` API keys, first-run Instance Admin wizard, and multi-workspace switcher.
 - Dual storage drivers (`local_ro` read-only NAS + `local_rw` Managed Inbox + `s3` S3/R2) and in-place ZIP archive VFS with 2×2 3D contact-sheet previews.

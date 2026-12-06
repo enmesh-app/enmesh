@@ -98,7 +98,7 @@ If you use a coding agent on this repository, point it at **[AGENTS.md](AGENTS.m
 ### 5. Licensing, Privacy & Intellectual Property
 - Never paste proprietary, third-party copyrighted, or license-incompatible code into AI prompts or commits.
 - Never commit secrets, API keys, `.env` files, or private user models.
-- All contributions are licensed under the repository's [Apache License 2.0](LICENSE).
+- All contributions are licensed under the repository's [MIT License](LICENSE).
 
 ---
 
