@@ -46,6 +46,15 @@ export const ExtractedMetaSchema = z.object({
     .optional(),
   slicerName: z.string().optional(),
   archiveMemberCount: z.number().int().optional(),
+  cadProvenance: z
+    .object({
+      projectId: z.string(),
+      revisionId: z.string(),
+      parentRevisionId: z.string().nullable().optional(),
+      cadEngine: z.string(),
+      role: z.string(),
+    })
+    .optional(),
 });
 export type ExtractedMeta = z.infer<typeof ExtractedMetaSchema>;
 
@@ -242,3 +251,106 @@ export type CreateIntegrationInput = z.infer<typeof CreateIntegrationSchema>;
 
 export const UpdateIntegrationSchema = CreateIntegrationSchema.partial();
 export type UpdateIntegrationInput = z.infer<typeof UpdateIntegrationSchema>;
+
+// =============================================================================
+// Enmesh Studio Revision Ingest (#33) & Manyfold v0 Compatibility (#34)
+// =============================================================================
+
+export const StudioCadEngineSchema = z.enum(["solidcraft", "freecad", "external", "unknown"]);
+export type StudioCadEngine = z.infer<typeof StudioCadEngineSchema>;
+
+export const StudioRevisionFileRoleSchema = z.enum([
+  "cad_source",
+  "cad_interchange",
+  "preview_mesh",
+  "program",
+  "gcode",
+  "attachment",
+]);
+export type StudioRevisionFileRole = z.infer<typeof StudioRevisionFileRoleSchema>;
+
+export const StudioMeasurementSchema = z
+  .object({
+    name: z.string().min(1).max(160),
+    valueMm: z.number().optional(),
+    targetMm: z.number().optional(),
+    passed: z.boolean().optional(),
+    note: z.string().max(500).optional(),
+  })
+  .passthrough();
+export type StudioMeasurement = z.infer<typeof StudioMeasurementSchema>;
+
+export const StudioRevisionMetadataSchema = z.object({
+  projectId: z.string().min(1).max(160),
+  projectName: z.string().min(1).max(200),
+  revisionId: z.string().min(1).max(160),
+  parentRevisionId: z.string().min(1).max(160).nullable().optional(),
+  cadEngine: StudioCadEngineSchema.default("solidcraft"),
+  cadEngineVersion: z.string().max(64).optional(),
+  title: z.string().min(1).max(200).optional(),
+  description: z.string().max(5000).optional(),
+  notes: z.string().max(10000).optional(),
+  sourceUrl: z.string().url().nullable().optional().or(z.literal("")),
+  modelSetId: z.string().uuid().optional(),
+  licenseSpdx: z.string().max(64).default("UNKNOWN"),
+  usageRights: UsageRightsStatusSchema.optional(),
+  rightsHolder: z.string().max(200).nullable().optional(),
+  tags: z.array(z.string().min(1).max(64)).default([]),
+  dimensionsMm: DimensionsMmSchema.nullable().optional(),
+  measurements: z.array(StudioMeasurementSchema).default([]),
+  checks: z.array(z.record(z.string(), z.unknown())).default([]),
+});
+export type StudioRevisionMetadata = z.infer<typeof StudioRevisionMetadataSchema>;
+
+export const StudioRevisionArtifactInputSchema = z.object({
+  filename: z.string().min(1).max(255),
+  role: StudioRevisionFileRoleSchema.optional(),
+  contentBase64: z.string().min(1),
+  contentType: z.string().max(160).optional(),
+  sha256: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
+});
+export type StudioRevisionArtifactInput = z.infer<typeof StudioRevisionArtifactInputSchema>;
+
+export const StudioRevisionIngestJsonSchema = StudioRevisionMetadataSchema.extend({
+  files: z.array(StudioRevisionArtifactInputSchema).min(1).max(32),
+});
+export type StudioRevisionIngestJsonInput = z.infer<typeof StudioRevisionIngestJsonSchema>;
+
+export const StudioRevisionFileSummarySchema = z.object({
+  fileEntryId: z.string().uuid(),
+  filename: z.string(),
+  format: z.string(),
+  category: z.string(),
+  role: StudioRevisionFileRoleSchema,
+  sizeBytes: z.number().int().nonnegative(),
+  sha256: z.string(),
+  relativePath: z.string(),
+  jobId: z.string().uuid().nullable(),
+});
+export type StudioRevisionFileSummary = z.infer<typeof StudioRevisionFileSummarySchema>;
+
+export const StudioRevisionIngestResponseSchema = z.object({
+  idempotencyKey: z.string(),
+  replayed: z.boolean(),
+  modelSetId: z.string().uuid(),
+  modelSetUrl: z.string(),
+  projectId: z.string(),
+  revisionId: z.string(),
+  parentRevisionId: z.string().nullable(),
+  cadEngine: StudioCadEngineSchema,
+  files: z.array(StudioRevisionFileSummarySchema),
+  jobIds: z.array(z.string().uuid()),
+});
+export type StudioRevisionIngestResponse = z.infer<typeof StudioRevisionIngestResponseSchema>;
+
+export const ManyfoldUploadFileRefSchema = z.object({
+  id: z.string().min(1).max(512),
+  name: z.string().min(1).max(255),
+});
+export type ManyfoldUploadFileRef = z.infer<typeof ManyfoldUploadFileRefSchema>;
+
+export const ManyfoldCreateModelSchema = z.object({
+  name: z.string().min(1).max(200),
+  files: z.array(ManyfoldUploadFileRefSchema).min(1).max(32),
+});
+export type ManyfoldCreateModelInput = z.infer<typeof ManyfoldCreateModelSchema>;

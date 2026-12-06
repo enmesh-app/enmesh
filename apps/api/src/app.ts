@@ -10,6 +10,8 @@ import { config } from "./config.js";
 import { pool } from "./db/index.js";
 import { catalogRoutes } from "./routes/catalog.js";
 import { fileRoutes } from "./routes/files.js";
+import { ingestRoutes } from "./routes/ingest.js";
+import { manyfoldRoutes } from "./routes/manyfold.js";
 import { modelSetRoutes } from "./routes/model-sets.js";
 import { orgRoutes } from "./routes/orgs.js";
 import { settingsRoutes } from "./routes/settings.js";
@@ -27,8 +29,18 @@ export function createApp(): Hono {
     cors({
       origin: [config.webOrigin, config.appOrigin],
       credentials: true,
-      allowHeaders: ["Content-Type", "Authorization", "X-API-Key", "X-Enmesh-Org-Id"],
-      allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowHeaders: [
+        "Content-Type",
+        "Authorization",
+        "X-API-Key",
+        "X-Enmesh-Org-Id",
+        "Idempotency-Key",
+        "Tus-Resumable",
+        "Upload-Length",
+        "Upload-Offset",
+        "Upload-Metadata",
+      ],
+      allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
     }),
   );
 
@@ -63,10 +75,14 @@ export function createApp(): Hono {
   app.route("/api/v1", settingsRoutes);
   app.route("/api/v1/storage-sources", storageRoutes);
   app.route("/api/v1/files", fileRoutes);
+  app.route("/api/v1/ingest", ingestRoutes);
   app.route("/api/v1/model-sets", modelSetRoutes);
   // Printbuddy -> Enmesh Library browse & print-history callback alias (architecture.md §6.4)
   app.route("/api/v1/models", modelSetRoutes);
   app.route("/api/v1", catalogRoutes);
+
+  // Manyfold v0 compatibility shim (/upload, /upload/:id, /models/:id)
+  app.route("/", manyfoldRoutes);
 
   // Self-hosted 3-container mode: serve compiled Vite React SPA from apps/web/dist
   if (config.serveWebDist) {

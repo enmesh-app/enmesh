@@ -72,9 +72,22 @@ type ActiveTab = "files" | "model-sets" | "settings";
 const FORMAT_FILTERS = ["stl", "3mf", "obj", "glb", "ply", "zip"] as const;
 const DEFAULT_PREFS: UserPreferences = UserPreferencesSchema.parse({});
 
+function getInitialTab(): ActiveTab {
+  if (typeof window === "undefined") return "files";
+  const params = new URLSearchParams(window.location.search);
+  const requestedTab = params.get("tab");
+  if (requestedTab === "model-sets" || requestedTab === "settings" || requestedTab === "files") {
+    return requestedTab;
+  }
+  if (/^\/models\/[0-9a-f-]+$/i.test(window.location.pathname)) {
+    return "model-sets";
+  }
+  return "files";
+}
+
 export function App() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<ActiveTab>("files");
+  const [tab, setTab] = useState<ActiveTab>(getInitialTab);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("profile");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<string>("newest");

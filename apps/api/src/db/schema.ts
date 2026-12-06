@@ -356,13 +356,66 @@ export const modelSets = pgTable(
     attributionRequired: boolean("attribution_required").notNull().default(false),
     sourceTermsUrl: text("source_terms_url"),
     notes: text("notes"),
+    cadProjectId: text("cad_project_id"),
+    cadRevisionId: text("cad_revision_id"),
+    cadParentRevisionId: text("cad_parent_revision_id"),
+    cadEngine: text("cad_engine"),
+    cadMetadataJson: jsonb("cad_metadata_json").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("model_sets_org_idx").on(t.orgId),
     index("model_sets_commercial_idx").on(t.orgId, t.commercialPrintsAllowed),
+    index("model_sets_cad_project_idx").on(t.orgId, t.cadProjectId),
   ],
+);
+
+export const ingestIdempotencyKeys = pgTable(
+  "ingest_idempotency_keys",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    idempotencyKey: text("idempotency_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    modelSetId: uuid("model_set_id")
+      .notNull()
+      .references(() => modelSets.id, { onDelete: "cascade" }),
+    responseJson: jsonb("response_json").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("ingest_idempotency_keys_org_key_uidx").on(t.orgId, t.idempotencyKey),
+    index("ingest_idempotency_keys_org_idx").on(t.orgId),
+  ],
+);
+
+export const tusUploads = pgTable(
+  "tus_uploads",
+  {
+    id: text("id").primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    storageSourceId: uuid("storage_source_id")
+      .notNull()
+      .references(() => storageSources.id, { onDelete: "cascade" }),
+    filename: text("filename").notNull(),
+    relativePath: text("relative_path").notNull(),
+    uploadLength: bigint("upload_length", { mode: "number" }).notNull(),
+    uploadOffset: bigint("upload_offset", { mode: "number" }).notNull().default(0),
+    sha256: text("sha256"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("tus_uploads_org_idx").on(t.orgId)],
 );
 
 export const modelSetItems = pgTable(
