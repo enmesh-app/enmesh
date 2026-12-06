@@ -102,9 +102,9 @@ If you use a coding agent on this repository, point it at **[AGENTS.md](AGENTS.m
 
 ---
 
-## Style & Architecture Standards
+## Style, Release & Architecture Standards
 
-Please follow [docs/style-guide.md](docs/style-guide.md) and [AGENTS.md](AGENTS.md). Key highlights:
+Please follow [docs/style-guide.md](docs/style-guide.md), [docs/release-process.md](docs/release-process.md), and [AGENTS.md](AGENTS.md). Key highlights:
 - **Never mutate `local_ro` libraries:** Read-only storage sources must never be written to, renamed, or littered with sidecar files.
 - **Tenant isolation:** Every workspace-scoped database table must enforce PostgreSQL Row-Level Security (`org_id`).
 - **UI consistency:** Use `@enmesh/ui` Radix primitives rather than raw native `<select>` or unstyled browser dialogs.
@@ -114,4 +114,4 @@ Please follow [docs/style-guide.md](docs/style-guide.md) and [AGENTS.md](AGENTS.
 
 ## Reporting Security Issues
 
-Please **do not** report security vulnerabilities in public GitHub issues. Use GitHub's private Security Advisory flow on the repository (**Security → Advisories → Report a vulnerability**) or contact `contact@enmesh.app` with reproduction details.
+Use the private reporting route in [SECURITY.md](SECURITY.md).
