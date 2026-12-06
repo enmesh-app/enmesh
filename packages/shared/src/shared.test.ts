@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  CreateSlicerTokenSchema,
   ManyfoldCreateModelSchema,
+  PrintbuddyHandoffRequestSchema,
   StudioRevisionIngestJsonSchema,
   buildSlicerUri,
   classifyFileFormat,
   detectFileFormat,
   isCommercialAllowed,
   parseSearchQuery,
+  slicerPrefers3mf,
 } from "./index.js";
 
 describe("@enmesh/shared", () => {
@@ -82,5 +85,15 @@ describe("@enmesh/shared", () => {
     expect(uri).toBe(
       "orcaslicer://open?file=https%3A%2F%2Fenmesh.app%2Fapi%2Fv1%2Ffiles%2F123%2Fdownload%3Ftoken%3Dabc",
     );
+    expect(slicerPrefers3mf("bambustudio", "stl")).toBe(true);
+    expect(slicerPrefers3mf("orcaslicer", "stl")).toBe(true);
+    expect(slicerPrefers3mf("cura", "stl")).toBe(false);
+    expect(slicerPrefers3mf("bambustudio", "3mf")).toBe(false);
+
+    const tokenInput = CreateSlicerTokenSchema.parse({ slicer: "orcaslicer" });
+    expect(tokenInput.ttlSeconds).toBe(300);
+
+    const handoffInput = PrintbuddyHandoffRequestSchema.parse({ addToQueue: true });
+    expect(handoffInput.reconcileOnly).toBe(false);
   });
 });

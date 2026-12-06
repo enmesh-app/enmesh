@@ -4,10 +4,11 @@ import {
   LICENSE_TAXONOMY,
   SLICER_PROTOCOLS,
   USAGE_RIGHTS_OPTIONS,
-  buildSlicerUri,
   findLicenseDefinition,
   getUsageRightsOption,
   is3DViewableFormat,
+  type PrintbuddyHandoffResponse,
+  type SlicerId,
   type UsageRightsStatus,
   type UserPreferences,
 } from "@enmesh/shared";
@@ -38,6 +39,7 @@ import {
   FileText,
   Layers,
   Scale,
+  Send,
   X,
 } from "lucide-react";
 import { api, type FileEntryDto } from "../lib/api.js";
@@ -60,6 +62,15 @@ function formatBytes(bytes: number): string {
 function formatDim(mm: number, unit: "mm" | "in"): string {
   if (unit === "in") return (mm / 25.4).toFixed(2);
   return String(Math.round(mm * 10) / 10);
+}
+
+function launchProtocolUri(uri: string) {
+  const link = document.createElement("a");
+  link.href = uri;
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 }
 
 export function FileDetailDrawer({ file, preferences, onClose, onSelectChild, onNotify }: Props) {
@@ -123,9 +134,59 @@ export function FileDetailDrawer({ file, preferences, onClose, onSelectChild, on
   });
 
   const downloadUrl = api.fileDownloadUrl(entry.id);
-  const absoluteDownloadUrl = `${window.location.origin}${downloadUrl}`;
   const isTextDocument = entry.format === "md" || entry.format === "txt";
   const isImageAsset = ["png", "jpg", "jpeg", "webp"].includes(entry.format);
+  const isGcodeAsset =
+    entry.category === "gcode" || entry.filename.toLowerCase().endsWith(".gcode.3mf");
+  const canSendToPrintbuddy = is3DViewableFormat(entry.format) || isGcodeAsset;
+
+  const [printbuddyResult, setPrintbuddyResult] = useState<PrintbuddyHandoffResponse | null>(null);
+
+  useEffect(() => {
+    setPrintbuddyResult(null);
+  }, [entry.id]);
+
+  const integrationsQuery = useQuery({
+    queryKey: ["integrations"],
+    queryFn: api.listIntegrations,
+  });
+
+  const printbuddyIntegration = integrationsQuery.data?.items.find(
+    (conn) => conn.kind === "printbuddy" && conn.enabled,
+  );
+
+  const openInSlicer = useMutation({
+    mutationFn: (slicerId: SlicerId) => api.createSlicerToken(entry.id, { slicer: slicerId }),
+    onSuccess: (res, slicerId) => {
+      if (res.slicerUri) {
+        launchProtocolUri(res.slicerUri);
+        const label = SLICER_PROTOCOLS.find((s) => s.id === slicerId)?.name ?? slicerId;
+        onNotify(`Opening in ${label} (${res.format.toUpperCase()})`);
+      }
+    },
+    onError: (err) => {
+      onNotify((err as Error).message || "Failed to mint slicer download link");
+    },
+  });
+
+  const sendToPrintbuddy = useMutation({
+    mutationFn: () =>
+      api.handoffToPrintbuddy(entry.id, {
+        integrationId: printbuddyIntegration?.id,
+        addToQueue: isGcodeAsset,
+      }),
+    onSuccess: (res) => {
+      setPrintbuddyResult(res);
+      onNotify(
+        res.reconciled
+          ? `Verified existing file on ${res.integrationName}`
+          : `Sent to ${res.integrationName} (SHA-256 verified)`,
+      );
+    },
+    onError: (err) => {
+      onNotify((err as Error).message || "Printbuddy handoff failed");
+    },
+  });
 
   const textPreviewQuery = useQuery({
     queryKey: ["file-text-preview", entry.id],
@@ -245,15 +306,18 @@ export function FileDetailDrawer({ file, preferences, onClose, onSelectChild, on
 
             {is3DViewableFormat(entry.format) && (
               <div className="inline-flex items-center">
-                <a
-                  href={buildSlicerUri(primarySlicer.id, absoluteDownloadUrl)}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-r-none border-r-0"
+                  disabled={openInSlicer.isPending}
                   title={`Open directly in ${primarySlicer.name}`}
+                  onClick={() => openInSlicer.mutate(primarySlicer.id)}
                 >
-                  <Button variant="outline" size="sm" className="rounded-r-none border-r-0">
-                    <ExternalLink className="size-3.5" aria-hidden="true" />
-                    Open in {primarySlicer.name}
-                  </Button>
-                </a>
+                  <ExternalLink className="size-3.5" aria-hidden="true" />
+                  {openInSlicer.isPending ? "Preparing…" : `Open in ${primarySlicer.name}`}
+                </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -261,6 +325,7 @@ export function FileDetailDrawer({ file, preferences, onClose, onSelectChild, on
                       size="sm"
                       className="rounded-l-none px-2"
                       aria-label="Choose another slicer"
+                      disabled={openInSlicer.isPending}
                     >
                       <ChevronDown className="size-3.5" aria-hidden="true" />
                     </Button>
@@ -269,25 +334,53 @@ export function FileDetailDrawer({ file, preferences, onClose, onSelectChild, on
                     <DropdownMenuLabel>Send to Desktop Slicer</DropdownMenuLabel>
                     <DropdownMenuGroup>
                       {SLICER_PROTOCOLS.map((slicer) => (
-                        <DropdownMenuItem key={slicer.id} asChild>
-                          <a href={buildSlicerUri(slicer.id, absoluteDownloadUrl)}>
-                            <ExternalLink
-                              className="size-3.5 text-muted-foreground"
-                              aria-hidden="true"
-                            />
-                            <span>{slicer.name}</span>
-                            {slicer.id === primarySlicer.id && (
-                              <Badge tone="accent" className="ml-auto">
-                                Default
-                              </Badge>
-                            )}
-                          </a>
+                        <DropdownMenuItem
+                          key={slicer.id}
+                          onSelect={() => openInSlicer.mutate(slicer.id)}
+                        >
+                          <ExternalLink
+                            className="size-3.5 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                          <span>{slicer.name}</span>
+                          {slicer.id === primarySlicer.id && (
+                            <Badge tone="accent" className="ml-auto">
+                              Default
+                            </Badge>
+                          )}
                         </DropdownMenuItem>
                       ))}
                     </DropdownMenuGroup>
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
+            )}
+
+            {printbuddyIntegration && canSendToPrintbuddy && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={sendToPrintbuddy.isPending}
+                  onClick={() => sendToPrintbuddy.mutate()}
+                >
+                  <Send className="size-3.5" aria-hidden="true" />
+                  {sendToPrintbuddy.isPending ? "Sending…" : "Send to Printbuddy"}
+                </Button>
+                {printbuddyResult && (
+                  <a
+                    href={printbuddyResult.viewerUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Button type="button" variant="secondary" size="sm">
+                      <ExternalLink className="size-3.5" aria-hidden="true" />
+                      Open in Printbuddy
+                    </Button>
+                  </a>
+                )}
+              </>
             )}
           </div>
 

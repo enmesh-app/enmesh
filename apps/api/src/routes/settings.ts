@@ -286,9 +286,13 @@ settingsRoutes.post("/integrations", async (c) => {
   }
 
   const normalizedUrl = parsed.data.baseUrl.replace(/\/+$/, "");
+  const normalizedPublicOrigin = parsed.data.publicOrigin?.trim()
+    ? parsed.data.publicOrigin.trim().replace(/\/+$/, "")
+    : undefined;
   const configJson: Record<string, unknown> = {
     ...(parsed.data.apiKey ? { apiKey: parsed.data.apiKey } : {}),
     ...(parsed.data.defaultFolderId ? { defaultFolderId: parsed.data.defaultFolderId } : {}),
+    ...(normalizedPublicOrigin ? { publicOrigin: normalizedPublicOrigin } : {}),
   };
 
   const [created] = await withOrgTx(orgId, (tx) =>
@@ -331,6 +335,14 @@ settingsRoutes.patch("/integrations/:id", async (c) => {
     }
     if (parsed.data.defaultFolderId !== undefined) {
       nextConfig.defaultFolderId = parsed.data.defaultFolderId;
+    }
+    if (parsed.data.publicOrigin !== undefined) {
+      const trimmedPublic = parsed.data.publicOrigin.trim().replace(/\/+$/, "");
+      if (trimmedPublic) {
+        nextConfig.publicOrigin = trimmedPublic;
+      } else {
+        delete nextConfig.publicOrigin;
+      }
     }
 
     const [row] = await tx
