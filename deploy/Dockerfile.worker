@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1.7
+# Multi-stage build for Enmesh Rust Geometry & Archive Worker
+
+FROM rust:1.86-bookworm AS builder
+WORKDIR /app
+
+COPY Cargo.toml ./
+COPY workers/geometry-rs ./workers/geometry-rs
+RUN cargo build --release --manifest-path workers/geometry-rs/Cargo.toml
+
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    libssl3 \
+    libarchive13 \
+    p7zip-full \
+    libgl1-mesa-dri \
+    libosmesa6 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY --from=builder /app/target/release/enmesh-geometry-worker /usr/local/bin/enmesh-geometry-worker
+
+RUN mkdir -p /data/inbox /data/derivatives /library
+
+ENV RUST_LOG=info,enmesh_geometry_worker=debug
+CMD ["enmesh-geometry-worker"]

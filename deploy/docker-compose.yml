@@ -1,0 +1,97 @@
+# =============================================================================
+# Enmesh 3-Container Self-Hosted Stack (Zero Redis)
+# Services: app (API + static Vite SPA), geometry-worker (Rust), postgres (pgvector)
+# =============================================================================
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: enmesh-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-enmesh}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-enmesh_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-enmesh}
+    volumes:
+      - enmesh_pgdata:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-enmesh} -d ${POSTGRES_DB:-enmesh}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.app
+    image: ghcr.io/enmesh-app/enmesh:latest
+    container_name: enmesh-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      SERVE_WEB_DIST: "true"
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
+      DATABASE_URL: postgres://${POSTGRES_USER:-enmesh}:${POSTGRES_PASSWORD:-enmesh_dev_password}@postgres:5432/${POSTGRES_DB:-enmesh}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-change-me-to-a-random-32-byte-secret-in-production}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      TRUSTED_PROXY_HEADERS: ${TRUSTED_PROXY_HEADERS:-false}
+      TRUSTED_PROXY_USER_HEADER: ${TRUSTED_PROXY_USER_HEADER:-Remote-Email}
+      TRUSTED_PROXY_NAME_HEADER: ${TRUSTED_PROXY_NAME_HEADER:-Remote-Name}
+      TRUSTED_PROXY_SECRET: ${TRUSTED_PROXY_SECRET:-}
+      ENMESH_DATA_DIR: /data/inbox
+      ENMESH_DERIVATIVES_DIR: /data/derivatives
+      ENMESH_LIBRARY_ROOTS: /library
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      ENMESH_STUDIO_URL: ${ENMESH_STUDIO_URL:-}
+      PRINTBUDDY_URL: ${PRINTBUDDY_URL:-}
+    volumes:
+      # Writable Managed Inbox & derivative cache (thumbnails, .glb previews)
+      - enmesh_data:/data
+      # Strictly read-only local/NAS library mount (customize ENMESH_HOST_LIBRARY_DIR in .env)
+      - ${ENMESH_HOST_LIBRARY_DIR:-../data/library}:/library:ro
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/v1/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  geometry-worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.worker
+    image: ghcr.io/enmesh-app/worker:latest
+    container_name: enmesh-geometry-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      RUST_LOG: ${RUST_LOG:-info,enmesh_geometry_worker=debug}
+      DATABASE_URL: postgres://${POSTGRES_USER:-enmesh}:${POSTGRES_PASSWORD:-enmesh_dev_password}@postgres:5432/${POSTGRES_DB:-enmesh}
+      WORKER_ID: ${WORKER_ID:-geometry-worker-1}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      WORKER_POLL_INTERVAL_MS: ${WORKER_POLL_INTERVAL_MS:-2000}
+      ENMESH_DATA_DIR: /data/inbox
+      ENMESH_DERIVATIVES_DIR: /data/derivatives
+      ENMESH_LIBRARY_ROOTS: /library
+      F3D_BIN: /usr/bin/f3d
+    volumes:
+      - enmesh_data:/data
+      - ${ENMESH_HOST_LIBRARY_DIR:-../data/library}:/library:ro
+
+volumes:
+  enmesh_pgdata:
+  enmesh_data:

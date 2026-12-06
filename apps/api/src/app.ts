@@ -1,0 +1,84 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { logger } from "hono/logger";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { auth } from "./auth/better-auth.js";
+import { config } from "./config.js";
+import { pool } from "./db/index.js";
+import { catalogRoutes } from "./routes/catalog.js";
+import { fileRoutes } from "./routes/files.js";
+import { modelSetRoutes } from "./routes/model-sets.js";
+import { orgRoutes } from "./routes/orgs.js";
+import { settingsRoutes } from "./routes/settings.js";
+import { setupRoutes } from "./routes/setup.js";
+import { storageRoutes } from "./routes/storage.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+export function createApp(): Hono {
+  const app = new Hono();
+
+  app.use("*", logger());
+  app.use(
+    "/api/*",
+    cors({
+      origin: [config.webOrigin, config.appOrigin],
+      credentials: true,
+      allowHeaders: ["Content-Type", "Authorization", "X-API-Key", "X-Enmesh-Org-Id"],
+      allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    }),
+  );
+
+  // Better Auth routes (/api/auth/*)
+  app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+
+  // Public health endpoint (compatible with Docker healthcheck & Printbuddy contract)
+  app.get("/api/v1/health", async (c) => {
+    let dbOk = false;
+    try {
+      await pool.query("SELECT 1");
+      dbOk = true;
+    } catch {
+      dbOk = false;
+    }
+    return c.json(
+      {
+        status: dbOk ? "ok" : "degraded",
+        service: "enmesh-api",
+        version: "0.1.0",
+        database: dbOk ? "connected" : "disconnected",
+      },
+      dbOk ? 200 : 503,
+    );
+  });
+
+  // First-run Instance Admin Setup Wizard
+  app.route("/api/v1/setup", setupRoutes);
+
+  // Authenticated tenant-scoped API routes
+  app.route("/api/v1", orgRoutes);
+  app.route("/api/v1", settingsRoutes);
+  app.route("/api/v1/storage-sources", storageRoutes);
+  app.route("/api/v1/files", fileRoutes);
+  app.route("/api/v1/model-sets", modelSetRoutes);
+  // Printbuddy -> Enmesh Library browse & print-history callback alias (architecture.md §6.4)
+  app.route("/api/v1/models", modelSetRoutes);
+  app.route("/api/v1", catalogRoutes);
+
+  // Self-hosted 3-container mode: serve compiled Vite React SPA from apps/web/dist
+  if (config.serveWebDist) {
+    const webDistDir = path.resolve(__dirname, "../../web/dist");
+    if (fs.existsSync(webDistDir)) {
+      app.use("/*", serveStatic({ root: path.relative(process.cwd(), webDistDir) }));
+      app.get("*", (c) => {
+        const indexHtml = fs.readFileSync(path.join(webDistDir, "index.html"), "utf8");
+        return c.html(indexHtml);
+      });
+    }
+  }
+
+  return app;
+}

@@ -1,0 +1,37 @@
+{
+  "name": "enmesh",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open-source, self-hosted SaaS 3D parts library, archive browser, geometry-aware deduplicator, and print workshop hub",
+  "license": "Apache-2.0",
+  "homepage": "https://enmesh.app",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/enmesh-app/enmesh.git"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @enmesh/api --filter @enmesh/web dev",
+    "dev:api": "pnpm --filter @enmesh/api dev",
+    "dev:web": "pnpm --filter @enmesh/web dev",
+    "dev:site": "pnpm --filter @enmesh/site dev",
+    "dev:worker": "cargo run --manifest-path workers/geometry-rs/Cargo.toml",
+    "build": "pnpm --filter @enmesh/shared build && pnpm --filter @enmesh/ui build && pnpm --filter @enmesh/api build && pnpm --filter @enmesh/web build",
+    "build:site": "pnpm --filter @enmesh/site build",
+    "build:worker": "cargo build --release --manifest-path workers/geometry-rs/Cargo.toml",
+    "typecheck": "pnpm --filter @enmesh/shared build && pnpm --filter @enmesh/ui build && pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "test:worker": "cargo test --manifest-path workers/geometry-rs/Cargo.toml",
+    "db:generate": "pnpm --filter @enmesh/api db:generate",
+    "db:migrate": "pnpm --filter @enmesh/api db:migrate",
+    "docker:up": "docker compose -f deploy/docker-compose.yml up -d --build",
+    "docker:down": "docker compose -f deploy/docker-compose.yml down"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.8"
+  }
+}

@@ -193,7 +193,7 @@ Enmesh Studio's existing Printbuddy handoff (`POST /api/jobs/{job_id}/printbuddy
   - **Enmesh Hub / Vault** *(v1 Core App)* — The Meshory-parity self-hosted SaaS 3D Parts Library, Archive VFS, Geometry Dedup, Print Queue, and Integration Hub.
   - **Enmesh Capture** *(v1 Browser Extension)* — MV3 extension (`apps/extension`) capturing models, metadata, and creator packs directly into your Enmesh workspace.
   - **Enmesh Studio** *(v1 Companion Workbench → v2 Native `/studio` Module)* — Existing conversational FreeCAD + OrcaSlicer design workbench; stays intact on its isolated CAD worker in v1, connected via shared OIDC, top-bar app switcher, Manyfold v0 shim, and the native Enmesh revision-bundle ingest API.
-  - **Printbuddy** *(v1 Bidirectional Fleet Partner → v2/v3 Fleet Convergence)* — Connected bidirectionally in v1 (verified push + queue/viewer deep-link AND Printbuddy-side browse/pull/print-history sync).
+  - **Printbuddy** *(Third-Party Printer Fleet Integration)* — Supported via open HTTP APIs in v1 (verified push + queue/viewer deep-link and browse/pull/print-history sync).
 
 ### 7.2 GitHub Org, Repositories & Packaging
 - **GitHub Organization:** [`enmesh-app`](https://github.com/enmesh-app)

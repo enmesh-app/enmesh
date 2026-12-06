@@ -1,0 +1,565 @@
+import {
+  bigint,
+  boolean,
+  customType,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import type { DimensionsMm, ExtractedMeta } from "@enmesh/shared";
+
+const pgVector = customType<{ data: number[]; driverData: string; config: { dimensions: number } }>(
+  {
+    dataType(config) {
+      return `vector(${config?.dimensions ?? 128})`;
+    },
+    toDriver(value: number[]): string {
+      return `[${value.join(",")}]`;
+    },
+    fromDriver(value: string): number[] {
+      return value
+        .replace(/^\[|\]$/g, "")
+        .split(",")
+        .filter(Boolean)
+        .map(Number);
+    },
+  },
+);
+
+export const storageSourceKindEnum = pgEnum("storage_source_kind", ["s3", "local_ro", "local_rw"]);
+export const membershipRoleEnum = pgEnum("membership_role", ["owner", "admin", "member", "viewer"]);
+export const jobLaneEnum = pgEnum("job_lane", ["interactive", "ingest", "analysis"]);
+export const jobStatusEnum = pgEnum("job_status", [
+  "queued",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+]);
+
+// =============================================================================
+// Auth, Users, Organizations & Tenancy (Better Auth compatible + Multi-Tenant)
+// =============================================================================
+
+export const users = pgTable("users", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+  bio: text("bio"),
+  isInstanceAdmin: boolean("is_instance_admin").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const userPreferences = pgTable("user_preferences", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  prefsJson: jsonb("prefs_json").$type<Record<string, unknown>>().notNull().default({}),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const workspaceSettings = pgTable("workspace_settings", {
+  orgId: uuid("org_id")
+    .primaryKey()
+    .references(() => organizations.id, { onDelete: "cascade" }),
+  settingsJson: jsonb("settings_json").$type<Record<string, unknown>>().notNull().default({}),
+  aiApiKeySecret: text("ai_api_key_secret"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const sessions = pgTable("sessions", {
+  id: text("id").primaryKey(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  token: text("token").notNull().unique(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  activeOrganizationId: uuid("active_organization_id"),
+});
+
+export const accounts = pgTable("accounts", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").notNull(),
+  providerId: text("provider_id").notNull(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  idToken: text("id_token"),
+  accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
+  refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
+  scope: text("scope"),
+  password: text("password"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const verifications = pgTable("verifications", {
+  id: text("id").primaryKey(),
+  identifier: text("identifier").notNull(),
+  value: text("value").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+});
+
+export const organizations = pgTable("organizations", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+  isPersonal: boolean("is_personal").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const memberships = pgTable(
+  "memberships",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: membershipRoleEnum("role").notNull().default("member"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("memberships_org_user_uidx").on(t.orgId, t.userId)],
+);
+
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    keyPrefix: text("key_prefix").notNull(),
+    keyHash: text("key_hash").notNull().unique(),
+    scopes: jsonb("scopes").$type<string[]>().notNull().default(["read", "write"]),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("api_keys_org_idx").on(t.orgId)],
+);
+
+export const ssoProviders = pgTable("sso_providers", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  orgId: uuid("org_id").references(() => organizations.id, { onDelete: "cascade" }),
+  providerType: text("provider_type").notNull(), // oidc | proxy_headers
+  displayName: text("display_name").notNull(),
+  issuerUrl: text("issuer_url"),
+  clientId: text("client_id"),
+  configJson: jsonb("config_json").$type<Record<string, unknown>>().notNull().default({}),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// =============================================================================
+// Storage Sources & Virtual File/Archive Graph
+// =============================================================================
+
+export const storageSources = pgTable(
+  "storage_sources",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    kind: storageSourceKindEnum("kind").notNull(),
+    isManagedInbox: boolean("is_managed_inbox").notNull().default(false),
+    configJson: jsonb("config_json").$type<Record<string, unknown>>().notNull().default({}),
+    scanScheduleCron: text("scan_schedule_cron"),
+    aiOptIn: boolean("ai_opt_in").notNull().default(false),
+    aiConfigJson: jsonb("ai_config_json").$type<Record<string, unknown>>().notNull().default({}),
+    lastScannedAt: timestamp("last_scanned_at", { withTimezone: true }),
+    fileCount: integer("file_count").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("storage_sources_org_idx").on(t.orgId)],
+);
+
+export const fileEntries = pgTable(
+  "file_entries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    storageSourceId: uuid("storage_source_id")
+      .notNull()
+      .references(() => storageSources.id, { onDelete: "cascade" }),
+    parentArchiveId: uuid("parent_archive_id"),
+    relativePath: text("relative_path").notNull(),
+    innerPath: text("inner_path"),
+    filename: text("filename").notNull(),
+    format: text("format").notNull(),
+    category: text("category").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull().default(0),
+    compressedSize: bigint("compressed_size", { mode: "number" }),
+    byteOffset: bigint("byte_offset", { mode: "number" }),
+    sha256: text("sha256"),
+    dimensionsMm: jsonb("dimensions_mm").$type<DimensionsMm | null>(),
+    plateCount: integer("plate_count"),
+    thumbnailKey: text("thumbnail_key"),
+    webGlbKey: text("web_glb_key"),
+    extractedMetaJson: jsonb("extracted_meta_json").$type<ExtractedMeta>().notNull().default({}),
+    licenseSpdx: text("license_spdx").notNull().default("UNKNOWN"),
+    usageRights: text("usage_rights").notNull().default("unverified"),
+    rightsHolder: text("rights_holder"),
+    licenseGrantUrl: text("license_grant_url"),
+    licenseExpiresAt: timestamp("license_expires_at", { withTimezone: true }),
+    commercialPrintsAllowed: boolean("commercial_prints_allowed"),
+    isHidden: boolean("is_hidden").notNull().default(false),
+    mtimeMs: bigint("mtime_ms", { mode: "number" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("file_entries_org_idx").on(t.orgId),
+    index("file_entries_source_idx").on(t.storageSourceId),
+    index("file_entries_parent_archive_idx").on(t.parentArchiveId),
+    index("file_entries_format_idx").on(t.orgId, t.format),
+    index("file_entries_sha256_idx").on(t.orgId, t.sha256),
+    uniqueIndex("file_entries_unique_path_uidx").on(
+      t.orgId,
+      t.storageSourceId,
+      t.relativePath,
+      t.innerPath,
+    ),
+  ],
+);
+
+// =============================================================================
+// Geometry Fingerprints & 7-Stage Duplicate Detection (Milestone 2 ready)
+// =============================================================================
+
+export const geometryFingerprints = pgTable(
+  "geometry_fingerprints",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    fileEntryId: uuid("file_entry_id")
+      .notNull()
+      .references(() => fileEntries.id, { onDelete: "cascade" })
+      .unique(),
+    canonicalMeshHash: text("canonical_mesh_hash"),
+    shapeVector: pgVector("shape_vector", { dimensions: 128 }),
+    triCount: integer("tri_count"),
+    volumeMm3: doublePrecision("volume_mm3"),
+    bboxRatios: jsonb("bbox_ratios").$type<[number, number, number] | null>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("geometry_fingerprints_org_idx").on(t.orgId),
+    index("geometry_fingerprints_canonical_idx").on(t.orgId, t.canonicalMeshHash),
+  ],
+);
+
+export const duplicateGroups = pgTable(
+  "duplicate_groups",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    matchStage: integer("match_stage").notNull(),
+    confidence: doublePrecision("confidence").notNull(),
+    resolutionStatus: text("resolution_status").notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("duplicate_groups_org_idx").on(t.orgId)],
+);
+
+export const duplicateGroupItems = pgTable(
+  "duplicate_group_items",
+  {
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => duplicateGroups.id, { onDelete: "cascade" }),
+    fileEntryId: uuid("file_entry_id")
+      .notNull()
+      .references(() => fileEntries.id, { onDelete: "cascade" }),
+    isPrimary: boolean("is_primary").notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.fileEntryId] })],
+);
+
+// =============================================================================
+// Organization: Creators, Model Sets, Tags, Collections, AI Enrichments
+// =============================================================================
+
+export const creators = pgTable(
+  "creators",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    websiteUrl: text("website_url"),
+    notes: text("notes"),
+    commercialMembershipStatus: text("commercial_membership_status").notNull().default("none"),
+    commercialTierName: text("commercial_tier_name"),
+    commercialExpiresAt: timestamp("commercial_expires_at", { withTimezone: true }),
+    commercialTermsUrl: text("commercial_terms_url"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("creators_org_name_uidx").on(t.orgId, t.name)],
+);
+
+export const modelSets = pgTable(
+  "model_sets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    creatorId: uuid("creator_id").references(() => creators.id, { onDelete: "set null" }),
+    coverThumbnailKey: text("cover_thumbnail_key"),
+    sourceUrl: text("source_url"),
+    licenseSpdx: text("license_spdx").notNull().default("UNKNOWN"),
+    usageRights: text("usage_rights").notNull().default("unverified"),
+    rightsHolder: text("rights_holder"),
+    licenseGrantUrl: text("license_grant_url"),
+    licenseExpiresAt: timestamp("license_expires_at", { withTimezone: true }),
+    commercialPrintsAllowed: boolean("commercial_prints_allowed"),
+    attributionRequired: boolean("attribution_required").notNull().default(false),
+    sourceTermsUrl: text("source_terms_url"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("model_sets_org_idx").on(t.orgId),
+    index("model_sets_commercial_idx").on(t.orgId, t.commercialPrintsAllowed),
+  ],
+);
+
+export const modelSetItems = pgTable(
+  "model_set_items",
+  {
+    modelSetId: uuid("model_set_id")
+      .notNull()
+      .references(() => modelSets.id, { onDelete: "cascade" }),
+    fileEntryId: uuid("file_entry_id")
+      .notNull()
+      .references(() => fileEntries.id, { onDelete: "cascade" }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    role: text("role").notNull().default("part"),
+  },
+  (t) => [primaryKey({ columns: [t.modelSetId, t.fileEntryId] })],
+);
+
+export const tags = pgTable(
+  "tags",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    color: text("color"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("tags_org_name_uidx").on(t.orgId, t.name)],
+);
+
+export const fileEntryTags = pgTable(
+  "file_entry_tags",
+  {
+    fileEntryId: uuid("file_entry_id")
+      .notNull()
+      .references(() => fileEntries.id, { onDelete: "cascade" }),
+    tagId: uuid("tag_id")
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.fileEntryId, t.tagId] })],
+);
+
+export const modelSetTags = pgTable(
+  "model_set_tags",
+  {
+    modelSetId: uuid("model_set_id")
+      .notNull()
+      .references(() => modelSets.id, { onDelete: "cascade" }),
+    tagId: uuid("tag_id")
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.modelSetId, t.tagId] })],
+);
+
+export const collections = pgTable(
+  "collections",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    isSmart: boolean("is_smart").notNull().default(false),
+    filterAstJson: jsonb("filter_ast_json").$type<Record<string, unknown> | null>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("collections_org_idx").on(t.orgId)],
+);
+
+export const aiEnrichments = pgTable(
+  "ai_enrichments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    fileEntryId: uuid("file_entry_id").references(() => fileEntries.id, { onDelete: "cascade" }),
+    modelSetId: uuid("model_set_id").references(() => modelSets.id, { onDelete: "cascade" }),
+    description: text("description"),
+    suggestedTags: jsonb("suggested_tags").$type<string[]>().notNull().default([]),
+    embedding: pgVector("embedding", { dimensions: 1536 }),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ai_enrichments_org_idx").on(t.orgId)],
+);
+
+// =============================================================================
+// Workshop, Print Queue, Filaments & Integrations (Milestone 3 ready)
+// =============================================================================
+
+export const filaments = pgTable(
+  "filaments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    brand: text("brand").notNull(),
+    material: text("material").notNull(),
+    colorName: text("color_name").notNull(),
+    colorHex: text("color_hex").notNull(),
+    remainingGrams: doublePrecision("remaining_grams"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("filaments_org_idx").on(t.orgId)],
+);
+
+export const printQueueItems = pgTable(
+  "print_queue_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    batchName: text("batch_name"),
+    modelSetId: uuid("model_set_id").references(() => modelSets.id, { onDelete: "set null" }),
+    fileEntryId: uuid("file_entry_id").references(() => fileEntries.id, { onDelete: "set null" }),
+    quantity: integer("quantity").notNull().default(1),
+    completedCount: integer("completed_count").notNull().default(0),
+    status: text("status").notNull().default("todo"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("print_queue_items_org_idx").on(t.orgId)],
+);
+
+export const printRuns = pgTable(
+  "print_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    modelSetId: uuid("model_set_id").references(() => modelSets.id, { onDelete: "set null" }),
+    fileEntryId: uuid("file_entry_id").references(() => fileEntries.id, { onDelete: "set null" }),
+    status: text("status").notNull(), // succeeded | failed | cancelled
+    filamentGrams: doublePrecision("filament_grams"),
+    durationSeconds: integer("duration_seconds"),
+    printerName: text("printer_name"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("print_runs_org_idx").on(t.orgId)],
+);
+
+export const integrationConnections = pgTable(
+  "integration_connections",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(), // printbuddy | enmesh_studio | spoolman
+    name: text("name").notNull(),
+    baseUrl: text("base_url").notNull(),
+    configJson: jsonb("config_json").$type<Record<string, unknown>>().notNull().default({}),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("integration_connections_org_idx").on(t.orgId)],
+);
+
+// =============================================================================
+// PostgreSQL-Only Job Queue (Zero Redis — SKIP LOCKED + LISTEN/NOTIFY)
+// =============================================================================
+
+export const jobs = pgTable(
+  "jobs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    jobType: text("job_type").notNull(), // scan_storage_source | process_geometry | extract_archive_member
+    lane: jobLaneEnum("lane").notNull().default("ingest"),
+    priority: integer("priority").notNull().default(100),
+    payloadJson: jsonb("payload_json").$type<Record<string, unknown>>().notNull().default({}),
+    status: jobStatusEnum("status").notNull().default("queued"),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(3),
+    lockedBy: text("locked_by"),
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+    runAfter: timestamp("run_after", { withTimezone: true }).notNull().defaultNow(),
+    progress: integer("progress").notNull().default(0),
+    progressMessage: text("progress_message"),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("jobs_claim_idx").on(t.status, t.lane, t.priority, t.runAfter),
+    index("jobs_org_idx").on(t.orgId, t.createdAt),
+  ],
+);

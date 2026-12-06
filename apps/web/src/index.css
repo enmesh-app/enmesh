@@ -1,0 +1,106 @@
+@import "tailwindcss";
+@source "../../../packages/ui/src";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --background: #f5f6f8;
+  --foreground: #12151b;
+  --card: #ffffff;
+  --card-foreground: #12151b;
+  --popover: #ffffff;
+  --popover-foreground: #12151b;
+  --primary: #0d9488;
+  --primary-foreground: #ffffff;
+  --secondary: #eef0f4;
+  --secondary-foreground: #272d38;
+  --muted: #eef0f4;
+  --muted-foreground: #5c6678;
+  --accent: #e9ecf2;
+  --accent-foreground: #12151b;
+  --destructive: #e11d48;
+  --destructive-foreground: #ffffff;
+  --border: #dfe3eb;
+  --input: #d5dbe6;
+  --ring: rgba(13, 148, 136, 0.45);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #101216;
+  --foreground: #edf0f5;
+  --card: #161920;
+  --card-foreground: #edf0f5;
+  --popover: #1c2029;
+  --popover-foreground: #edf0f5;
+  --primary: #14b8a6;
+  --primary-foreground: #071917;
+  --secondary: #1e222b;
+  --secondary-foreground: #d7dde8;
+  --muted: #1b1f27;
+  --muted-foreground: #8a94a6;
+  --accent: #222732;
+  --accent-foreground: #f4f6fa;
+  --destructive: #f43f5e;
+  --destructive-foreground: #ffffff;
+  --border: #252a35;
+  --input: #2c3240;
+  --ring: rgba(20, 184, 166, 0.45);
+}
+
+@theme inline {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  @media (pointer: fine) {
+    html {
+      overscroll-behavior: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

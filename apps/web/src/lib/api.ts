@@ -1,0 +1,414 @@
+import type {
+  CommercialMembershipStatus,
+  CreateCreatorInput,
+  CreateIntegrationInput,
+  CreateModelSetInput,
+  CreateStorageSourceInput,
+  DimensionsMm,
+  ExtractedMeta,
+  IntegrationKind,
+  LiveEvent,
+  SetupInitRequest,
+  StorageSourceKind,
+  UpdateCreatorInput,
+  UpdateIntegrationInput,
+  UpdateProfileInput,
+  UpdateUserPreferencesInput,
+  UpdateWorkspaceSettingsInput,
+  UsageRightsStatus,
+  UserPreferences,
+  WorkspaceSettings,
+} from "@enmesh/shared";
+
+let activeOrgId: string | null = null;
+
+export function setActiveOrgId(orgId: string | null) {
+  activeOrgId = orgId;
+}
+
+export function getActiveOrgId(): string | null {
+  return activeOrgId;
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (activeOrgId) {
+    headers.set("X-Enmesh-Org-Id", activeOrgId);
+  }
+  if (!(init.body instanceof FormData) && init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const res = await fetch(path, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
+
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({ error: res.statusText }));
+    throw new ApiError(res.status, payload.error ?? payload.message ?? res.statusText);
+  }
+  return res.json() as Promise<T>;
+}
+
+export interface SetupStatus {
+  initialized: boolean;
+  trustedProxyHeaders: boolean;
+  allowedLibraryRoots: string[];
+  companionUrls: { studio?: string; printbuddy?: string };
+}
+
+export interface OrgSummary {
+  id: string;
+  name: string;
+  slug: string;
+  isPersonal: boolean;
+  role: string;
+}
+
+export interface AuthMeResponse {
+  user: {
+    id: string;
+    email: string;
+    name: string;
+    isInstanceAdmin: boolean;
+    authMethod: string;
+  };
+  activeOrgId: string;
+  activeOrgRole: string;
+  organizations: OrgSummary[];
+  companionUrls: { studio?: string; printbuddy?: string };
+}
+
+export interface ProfileResponse {
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    image: string | null;
+    bio: string | null;
+    isInstanceAdmin: boolean;
+    authMethod: string;
+    createdAt: string;
+  };
+  preferences: UserPreferences;
+}
+
+export interface WorkspaceSettingsResponse {
+  workspace: {
+    id: string;
+    name: string;
+    slug: string;
+    isPersonal: boolean;
+    createdAt: string;
+  };
+  role: string;
+  settings: WorkspaceSettings;
+  aiApiKeyConfigured: boolean;
+  members: {
+    userId: string;
+    name: string;
+    email: string;
+    role: string;
+    joinedAt: string;
+  }[];
+}
+
+export interface IntegrationDto {
+  id: string;
+  orgId: string;
+  kind: IntegrationKind;
+  name: string;
+  baseUrl: string;
+  enabled: boolean;
+  apiKeyConfigured: boolean;
+  configJson: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface ApiKeyDto {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  scopes: string[];
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface StorageSourceDto {
+  id: string;
+  orgId: string;
+  name: string;
+  kind: StorageSourceKind;
+  isManagedInbox: boolean;
+  configJson: Record<string, unknown>;
+  lastScannedAt: string | null;
+  fileCount: number;
+  createdAt: string;
+}
+
+export interface FileEntryDto {
+  id: string;
+  orgId: string;
+  storageSourceId: string;
+  parentArchiveId: string | null;
+  relativePath: string;
+  innerPath: string | null;
+  filename: string;
+  format: string;
+  category: string;
+  sizeBytes: number;
+  sha256: string | null;
+  dimensionsMm: DimensionsMm | null;
+  plateCount: number | null;
+  thumbnailKey: string | null;
+  extractedMetaJson: ExtractedMeta;
+  licenseSpdx: string;
+  usageRights: UsageRightsStatus;
+  rightsHolder: string | null;
+  licenseGrantUrl: string | null;
+  licenseExpiresAt: string | null;
+  commercialPrintsAllowed: boolean | null;
+  archivePreviewIds?: string[];
+  createdAt: string;
+}
+
+export interface CreatorDto {
+  id: string;
+  name: string;
+  websiteUrl: string | null;
+  notes: string | null;
+  commercialMembershipStatus: CommercialMembershipStatus;
+  commercialTierName: string | null;
+  commercialExpiresAt: string | null;
+  commercialTermsUrl: string | null;
+  createdAt: string;
+}
+
+export interface ModelSetDto {
+  id: string;
+  name: string;
+  description: string | null;
+  creatorId: string | null;
+  creatorName: string | null;
+  coverThumbnailKey: string | null;
+  sourceUrl: string | null;
+  licenseSpdx: string;
+  usageRights: UsageRightsStatus;
+  rightsHolder: string | null;
+  licenseGrantUrl: string | null;
+  licenseExpiresAt: string | null;
+  commercialPrintsAllowed: boolean | null;
+  attributionRequired: boolean;
+  notes: string | null;
+  itemCount: number;
+  tags: string[];
+  updatedAt: string;
+}
+
+export interface JobDto {
+  id: string;
+  jobType: string;
+  lane: string;
+  status: string;
+  progress: number;
+  progressMessage: string | null;
+  lastError: string | null;
+  createdAt: string;
+}
+
+export const api = {
+  getSetupStatus: () => apiFetch<SetupStatus>("/api/v1/setup/status"),
+  initSetup: (data: SetupInitRequest) =>
+    apiFetch("/api/v1/setup/init", { method: "POST", body: JSON.stringify(data) }),
+
+  signInEmail: (email: string, password: string) =>
+    apiFetch("/api/auth/sign-in/email", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    apiFetch("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, newPassword, revokeOtherSessions: false }),
+    }),
+  signOut: () => apiFetch("/api/auth/sign-out", { method: "POST", body: "{}" }),
+  getMe: () => apiFetch<AuthMeResponse>("/api/v1/auth/me"),
+
+  // Profile & Preferences
+  getProfile: () => apiFetch<ProfileResponse>("/api/v1/profile"),
+  updateProfile: (patch: UpdateProfileInput) =>
+    apiFetch<{ user: ProfileResponse["user"] }>("/api/v1/profile", {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  updatePreferences: (patch: UpdateUserPreferencesInput) =>
+    apiFetch<{ preferences: UserPreferences }>("/api/v1/profile/preferences", {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+
+  // Workspace Settings
+  getWorkspaceSettings: () => apiFetch<WorkspaceSettingsResponse>("/api/v1/settings/workspace"),
+  updateWorkspaceSettings: (patch: UpdateWorkspaceSettingsInput) =>
+    apiFetch<Omit<WorkspaceSettingsResponse, "role" | "members">>("/api/v1/settings/workspace", {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+
+  // Organizations
+  createOrg: (name: string, slug: string) =>
+    apiFetch<OrgSummary>("/api/v1/orgs", { method: "POST", body: JSON.stringify({ name, slug }) }),
+
+  // API Keys
+  listApiKeys: () => apiFetch<{ items: ApiKeyDto[] }>("/api/v1/api-keys"),
+  createApiKey: (name: string, scopes: string[]) =>
+    apiFetch<ApiKeyDto & { key: string }>("/api/v1/api-keys", {
+      method: "POST",
+      body: JSON.stringify({ name, scopes }),
+    }),
+  revokeApiKey: (id: string) => apiFetch(`/api/v1/api-keys/${id}`, { method: "DELETE" }),
+
+  // Integrations
+  listIntegrations: () => apiFetch<{ items: IntegrationDto[] }>("/api/v1/integrations"),
+  createIntegration: (input: CreateIntegrationInput) =>
+    apiFetch<IntegrationDto>("/api/v1/integrations", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateIntegration: (id: string, patch: UpdateIntegrationInput) =>
+    apiFetch<IntegrationDto>(`/api/v1/integrations/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deleteIntegration: (id: string) => apiFetch(`/api/v1/integrations/${id}`, { method: "DELETE" }),
+  testIntegration: (id: string) =>
+    apiFetch<{ ok: boolean; status: number; latencyMs: number; probeUrl: string; message: string }>(
+      `/api/v1/integrations/${id}/test`,
+      { method: "POST" },
+    ),
+
+  // Storage
+  listStorageSources: () => apiFetch<{ items: StorageSourceDto[] }>("/api/v1/storage-sources"),
+  createStorageSource: (input: CreateStorageSourceInput) =>
+    apiFetch("/api/v1/storage-sources", { method: "POST", body: JSON.stringify(input) }),
+  triggerScan: (id: string) => apiFetch(`/api/v1/storage-sources/${id}/scan`, { method: "POST" }),
+  uploadFile: (file: File, folder = "uploads") => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("folder", folder);
+    return apiFetch<{ fileEntry: FileEntryDto; job: JobDto }>("/api/v1/storage-sources/upload", {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  // Catalog
+  listFiles: (params: {
+    q?: string;
+    parentArchiveId?: string | null;
+    storageSourceId?: string | null;
+    rights?: string;
+    sort?: string;
+  }) => {
+    const sp = new URLSearchParams();
+    if (params.q) sp.set("q", params.q);
+    if (params.parentArchiveId) sp.set("parentArchiveId", params.parentArchiveId);
+    if (params.storageSourceId) sp.set("storageSourceId", params.storageSourceId);
+    if (params.rights && params.rights !== "all") sp.set("rights", params.rights);
+    if (params.sort) sp.set("sort", params.sort);
+    sp.set("limit", "250");
+    return apiFetch<{ items: FileEntryDto[]; total: number }>(`/api/v1/files?${sp.toString()}`);
+  },
+  getFile: (id: string) =>
+    apiFetch<{ entry: FileEntryDto; children: FileEntryDto[] }>(`/api/v1/files/${id}`),
+  updateFile: (
+    id: string,
+    patch: {
+      licenseSpdx?: string;
+      usageRights?: UsageRightsStatus;
+      rightsHolder?: string | null;
+      licenseGrantUrl?: string | null;
+      licenseExpiresAt?: string | null;
+    },
+  ) =>
+    apiFetch<FileEntryDto>(`/api/v1/files/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+
+  listModelSets: (params: { q?: string; rights?: string }) => {
+    const sp = new URLSearchParams();
+    if (params.q) sp.set("q", params.q);
+    if (params.rights && params.rights !== "all") sp.set("rights", params.rights);
+    return apiFetch<{ items: ModelSetDto[] }>(`/api/v1/model-sets?${sp.toString()}`);
+  },
+  createModelSet: (input: CreateModelSetInput) =>
+    apiFetch<ModelSetDto>("/api/v1/model-sets", { method: "POST", body: JSON.stringify(input) }),
+
+  listCreators: () => apiFetch<{ items: CreatorDto[] }>("/api/v1/creators"),
+  createCreator: (input: CreateCreatorInput) =>
+    apiFetch<CreatorDto>("/api/v1/creators", { method: "POST", body: JSON.stringify(input) }),
+  updateCreator: (id: string, patch: UpdateCreatorInput) =>
+    apiFetch<CreatorDto>(`/api/v1/creators/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deleteCreator: (id: string) => apiFetch(`/api/v1/creators/${id}`, { method: "DELETE" }),
+
+  listTags: () =>
+    apiFetch<{ items: { id: string; name: string; color: string | null }[] }>("/api/v1/tags"),
+
+  listJobs: () => apiFetch<{ items: JobDto[] }>("/api/v1/jobs?limit=30"),
+
+  fileDownloadUrl: (id: string) =>
+    activeOrgId
+      ? `/api/v1/files/${id}/download?org_id=${encodeURIComponent(activeOrgId)}`
+      : `/api/v1/files/${id}/download`,
+  fileThumbnailUrl: (id: string) =>
+    activeOrgId
+      ? `/api/v1/files/${id}/thumbnail?org_id=${encodeURIComponent(activeOrgId)}`
+      : `/api/v1/files/${id}/thumbnail`,
+};
+
+export function subscribeLiveEvents(onEvent: (event: LiveEvent) => void): () => void {
+  const url = activeOrgId
+    ? `/api/v1/events?org_id=${encodeURIComponent(activeOrgId)}`
+    : "/api/v1/events";
+  const source = new EventSource(url, { withCredentials: true });
+
+  const eventTypes: LiveEvent["type"][] = [
+    "job.queued",
+    "job.started",
+    "job.progress",
+    "job.completed",
+    "job.failed",
+    "scan.file_indexed",
+    "thumbnail.ready",
+  ];
+
+  for (const type of eventTypes) {
+    source.addEventListener(type, (evt) => {
+      try {
+        const parsed = JSON.parse((evt as MessageEvent).data) as LiveEvent;
+        onEvent(parsed);
+      } catch {
+        // ignore malformed SSE data
+      }
+    });
+  }
+
+  return () => source.close();
+}
