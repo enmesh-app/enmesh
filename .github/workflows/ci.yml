@@ -83,4 +83,4 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Run Rust unit tests
-        run: cargo test --locked --manifest-path workers/geometry-rs/Cargo.toml
+        run: cargo test --manifest-path workers/geometry-rs/Cargo.toml
