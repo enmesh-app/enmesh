@@ -381,23 +381,28 @@ export function buildLicenseTriageRequest(
   if (candidates.urls.length > 0) {
     const cappedUrls = candidates.urls.slice(0, MAX_URL_CANDIDATES);
     state.candidate_urls = cappedUrls;
-    const urlCriteria: Record<string, string> = {};
-    for (const url of cappedUrls) {
-      urlCriteria[url] = `Verbatim license or merchant grant URL found in the document: ${url}`;
-    }
     questions.has_grant_url = {
       type: "noul",
-      instructions: "Is one of `candidate_urls` a license deed, commercial terms page, or creator merchant tier URL?",
+      instructions:
+        cappedUrls.length === 1
+          ? `Is ${cappedUrls[0]} a license deed, commercial terms page, or creator merchant tier URL?`
+          : "Is one of `candidate_urls` a license deed, commercial terms page, or creator merchant tier URL?",
       criteria: {
         true: "At least one candidate URL points to license terms or merchant authorization.",
         false: "The URLs are unrelated product links, slicer downloads, or social profiles.",
       },
     };
-    questions.grant_url = {
-      type: "choice",
-      instructions: "Pick the exact license or commercial grant URL from `candidate_urls`.",
-      criteria: urlCriteria,
-    };
+    if (cappedUrls.length >= 2) {
+      const urlCriteria: Record<string, string> = {};
+      for (const url of cappedUrls) {
+        urlCriteria[url] = `Verbatim license or merchant grant URL found in the document: ${url}`;
+      }
+      questions.grant_url = {
+        type: "choice",
+        instructions: "Pick the exact license or commercial grant URL from `candidate_urls`.",
+        criteria: urlCriteria,
+      };
+    }
   }
 
   return { model, state, questions };
@@ -429,7 +434,12 @@ export function evaluateLicenseTriage(
   const spdxChoice = readChoice(answers, "license_spdx", allowedSpdx);
 
   let licenseGrantUrl: string | null = null;
-  if (candidates.urls.length > 0) {
+  if (candidates.urls.length === 1) {
+    const hasGrantUrl = readNoul(answers, "has_grant_url");
+    if (hasGrantUrl >= GRANT_URL_MIN) {
+      licenseGrantUrl = candidates.urls[0] ?? null;
+    }
+  } else if (candidates.urls.length >= 2) {
     const cappedUrls = candidates.urls.slice(0, MAX_URL_CANDIDATES);
     const hasGrantUrl = readNoul(answers, "has_grant_url");
     const urlChoice = readChoice(answers, "grant_url", cappedUrls);
