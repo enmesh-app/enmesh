@@ -25,6 +25,12 @@ data/
 npm-debug.log*
 pnpm-debug.log*
 
+# Generated suite documentation & sync caches
+.suite-sources/
+apps/site/.cache/
+apps/site/src/content/docs/docs/studio/*.md
+!apps/site/src/content/docs/docs/studio/index.md
+
 # OS & editor files
 .DS_Store
 Thumbs.db

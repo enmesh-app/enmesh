@@ -9,9 +9,9 @@ Enmesh is designed as a modular workshop suite where every component stays focus
 
 | | Component | Role | Status |
 | :---: | :--- | :--- | :--- |
-| <img src="/logos/enmesh-hub.svg" alt="Enmesh Hub" width="28" height="28" /> | **Enmesh Hub** (`enmesh-app/enmesh`) | Flagship self-hosted 3D parts library, archive VFS, Rust geometry & dedup engine, Three.js viewer, Rights & Licensing, and Integration Hub | **Milestone 1 Live** |
-| <img src="/logos/enmesh-capture.svg" alt="Enmesh Capture" width="28" height="28" /> | **Enmesh Capture** (`apps/extension`) | Manifest V3 browser extension for Chrome, Edge, Brave, and Firefox capturing models, metadata, and authenticated Patreon/Tribes downloads into your Managed Inbox | Scaffolded (Milestone 3) |
-| <img src="/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | **[Enmesh Studio](https://github.com/enmesh-app/enmesh-studio)** (`enmesh-app/enmesh-studio`) | Companion conversational FreeCAD + OrcaSlicer design workbench pushing parametric CAD revisions and sliced G-code into Enmesh Hub | Companion App (v1 API + Manyfold shim) |
+| <img src="/logos/enmesh-hub.svg" alt="Enmesh Hub" width="28" height="28" /> | **[Enmesh Hub](/docs/getting-started/)** (`enmesh-app/enmesh`) | Flagship self-hosted 3D parts library, archive VFS, Rust geometry & dedup engine, Three.js viewer, Rights & Licensing, and Integration Hub | **Milestone 1 Live** |
+| <img src="/logos/enmesh-capture.svg" alt="Enmesh Capture" width="28" height="28" /> | **[Enmesh Capture](/docs/capture/)** (`apps/extension`) | Manifest V3 browser extension for Chrome, Edge, Brave, and Firefox capturing models, metadata, and authenticated Patreon/Tribes downloads into your Managed Inbox | Scaffolded (Milestone 3) |
+| <img src="/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | **[Enmesh Studio](/docs/studio/)** (`enmesh-app/enmesh-studio`) | Companion conversational FreeCAD + OrcaSlicer design workbench pushing parametric CAD revisions and sliced G-code into Enmesh Hub | **Active** |
 
 ## Third-party integrations
 

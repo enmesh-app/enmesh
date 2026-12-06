@@ -17,6 +17,11 @@ on:
       - "pnpm-workspace.yaml"
       - "pnpm-lock.yaml"
       - ".github/workflows/pages.yml"
+  repository_dispatch:
+    types: [suite-docs-updated]
+  schedule:
+    # Daily fallback sync so companion repo docs stay fresh even without dispatch
+    - cron: "17 6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -32,6 +37,20 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Checkout Enmesh Studio docs
+        uses: actions/checkout@v7
+        with:
+          repository: enmesh-app/enmesh-studio
+          ref: main
+          path: .suite-sources/enmesh-studio
+          sparse-checkout: |
+            docs
+            desktop/README.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
@@ -48,6 +67,8 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @enmesh/site...
 
       - name: Build Astro + Starlight site
+        env:
+          ENMESH_STUDIO_DIR: ${{ github.workspace }}/.suite-sources/enmesh-studio
         run: pnpm --filter @enmesh/site build
 
       - name: Setup Pages

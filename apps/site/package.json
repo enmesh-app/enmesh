@@ -5,10 +5,11 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev --port 4321",
-    "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "sync-docs": "node scripts/sync-suite-docs.mjs",
+    "dev": "pnpm run sync-docs && ASTRO_TELEMETRY_DISABLED=1 astro dev --port 4321",
+    "build": "pnpm run sync-docs && ASTRO_TELEMETRY_DISABLED=1 astro build",
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview --port 4321",
-    "typecheck": "ASTRO_TELEMETRY_DISABLED=1 astro check",
+    "typecheck": "pnpm run sync-docs && ASTRO_TELEMETRY_DISABLED=1 astro check",
     "test": "echo \"Site build verified via astro build\""
   },
   "dependencies": {
