@@ -100,3 +100,7 @@ jobs:
 
       - name: Run Rust unit tests
         run: cargo test --manifest-path workers/geometry-rs/Cargo.toml
+
+  docs-lint:
+    name: Docs Lint
+    uses: enmesh-app/.github/.github/workflows/docs-lint.yml@main
