@@ -49,11 +49,11 @@ export default defineConfig({
             { label: "Overview & Quick Start", slug: "docs/studio" },
             { label: "Configuration & Deployment", slug: "docs/studio/configuration" },
             { label: "Desktop Editing & Integrations", slug: "docs/studio/integrations" },
-            { label: "Isolated CAD Worker", slug: "docs/studio/cad-worker" },
+            { label: "SolidCraft CAD Worker", slug: "docs/studio/cad-worker" },
             { label: "Conversational CAD", slug: "docs/studio/conversational-cad" },
             { label: "Design Workspace", slug: "docs/studio/design-workspace" },
             { label: "Studio Design & Slicing", slug: "docs/studio/design" },
-            { label: "FreeCAD Desktop Companion", slug: "docs/studio/desktop-companion" },
+            { label: "Desktop Companion", slug: "docs/studio/desktop-companion" },
           ],
         },
         {

@@ -33,7 +33,7 @@ This specification documents locked architectural decisions, core subsystems, an
 ### 2.3 Geometry, Rendering, and Duplicate Pipeline
 
 1. Milestone 1 parsers read `STL`, `OBJ`, `PLY`, `GLB`, and multi-plate `3MF` metadata in Rust. They render 512x512 WebP thumbnails via software Phong shading.
-2. Milestone 2 adds F3D and OpenCASCADE (`STEP`, `FBX`, `IGES`), `rhino3dm`, and Fusion previews (`.f3d`, `.f3z`).
+2. Milestone 2 adds native Rust SolidCraft (`STEP`, `IGES`), `FBX`, `rhino3dm`, and Fusion previews (`.f3d`, `.f3z`).
 3. Duplicate detection runs in seven stages: byte size, `SHA-256`, archive manifest, canonical mesh hash (live), 128-dim PCA/D2 `pgvector` vectors, assembly overlap, and folder Jaccard matching.
 
 ### 2.4 Search, Rights, and Capture
@@ -96,7 +96,7 @@ Enmesh Hub reuses the upload safety pattern proved in Enmesh Studio:
 ```mermaid
 flowchart TB
     Ext["Enmesh Capture (MV3 Extension)"] -->|API Key| Hub
-    Studio["Enmesh Studio (FreeCAD + Orca)"] -->|"Native Ingest API (+ Manyfold v0 shim)"| Hub
+    Studio["Enmesh Studio (SolidCraft + Orca)"] -->|"Native Ingest API (+ Manyfold v0 shim)"| Hub
     Hub["Enmesh Hub<br/>React SPA + Hono API + Rust Worker + PG/pgvector"]
     Hub -->|"Byte-Verified Push + Queue"| PB["Printbuddy"]
     PB -->|"Browse + Print History Callback"| Hub
