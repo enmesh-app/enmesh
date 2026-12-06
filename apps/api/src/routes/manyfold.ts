@@ -102,7 +102,7 @@ export function createManyfoldRoutes(): Hono<{ Variables: AppVariables }> {
     });
   });
 
-  app.on(["HEAD"], "/upload/:id", requireAuth, async (c) => {
+  app.get("/upload/:id", requireAuth, async (c) => {
     const principal = c.get("principal");
     if (!hasRequiredScopes(principal, ["upload", "write"], "all")) {
       return c.body(null, 403);
@@ -262,6 +262,7 @@ export function createManyfoldRoutes(): Hono<{ Variables: AppVariables }> {
 
     const uploadIds: string[] = [];
     const seenIds = new Set<string>();
+    const seenNames = new Set<string>();
     const requestedNames = new Map<string, string>();
     for (const ref of parsed.data.files) {
       const uploadId = extractUploadIdFromRef(ref.id);
@@ -275,7 +276,12 @@ export function createManyfoldRoutes(): Hono<{ Variables: AppVariables }> {
       if (!safeName) {
         return c.json({ error: `Invalid model filename: "${ref.name}"` }, 400);
       }
+      const normalizedName = safeName.toLowerCase();
+      if (seenNames.has(normalizedName)) {
+        return c.json({ error: `Duplicate model filename: "${safeName}"` }, 400);
+      }
       seenIds.add(uploadId);
+      seenNames.add(normalizedName);
       uploadIds.push(uploadId);
       requestedNames.set(uploadId, safeName);
     }

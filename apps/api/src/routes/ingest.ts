@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { Hono } from "hono";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   StudioRevisionIngestJsonSchema,
   StudioRevisionMetadataSchema,
@@ -28,11 +28,11 @@ import { ReadOnlyStorageError, createStorageDriver } from "../storage/index.js";
 import {
   MAX_INGEST_FILE_BYTES,
   computeRevisionRequestHash,
+  encodeStoragePathSegment,
   findWritableManagedInbox,
   inferArtifactRole,
   resolvePublicOrigin,
   sanitizeBundleFilename,
-  sanitizeSlugSegment,
   shouldEnqueueGeometryJob,
   validateRevisionIdempotencyKey,
 } from "./ingest-helpers.js";
@@ -373,18 +373,17 @@ export function createIngestRoutes(): Hono<{ Variables: AppVariables }> {
       return c.json({ error: new ReadOnlyStorageError().message }, 403);
     }
 
-    const projectSlug = sanitizeSlugSegment(metadata.projectId);
-    const revisionSlug = sanitizeSlugSegment(metadata.revisionId);
-    const storedArtifacts: Array<PreparedArtifact & { relativePath: string; mtimeMs: number }> = [];
+    const attemptId = crypto.randomUUID();
+    const projectSegment = encodeStoragePathSegment(metadata.projectId);
+    const revisionSegment = encodeStoragePathSegment(metadata.revisionId);
+    const stagingPaths: string[] = [];
 
     for (const file of files) {
-      const targetRelPath = `studio/${projectSlug}/${revisionSlug}/${file.filename}`;
-      const stat = await driver.writeBytes(targetRelPath, file.bytes);
-      storedArtifacts.push({
-        ...file,
-        relativePath: stat.relativePath,
-        mtimeMs: stat.mtimeMs,
-      });
+      const stagedStat = await driver.writeBytes(
+        `studio-staging/${attemptId}/${file.filename}`,
+        file.bytes,
+      );
+      stagingPaths.push(stagedStat.relativePath);
     }
 
     const publicOrigin = resolvePublicOrigin(c);
@@ -393,6 +392,11 @@ export function createIngestRoutes(): Hono<{ Variables: AppVariables }> {
 
     try {
       const committed = await withOrgTx(orgId, async (tx) => {
+        // Serialize concurrent ingests sharing an org + Idempotency-Key before writing permanent paths.
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${orgId}:${idempotencyKey}`}, 0))`,
+        );
+
         const [raceIdem] = await tx
           .select()
           .from(ingestIdempotencyKeys)
@@ -406,6 +410,22 @@ export function createIngestRoutes(): Hono<{ Variables: AppVariables }> {
 
         if (raceIdem) {
           return { kind: "idempotent" as const, existing: raceIdem };
+        }
+
+        const storedArtifacts: Array<PreparedArtifact & { relativePath: string; mtimeMs: number }> =
+          [];
+        for (let idx = 0; idx < files.length; idx++) {
+          const file = files[idx]!;
+          const stagedBytes = await driver.readBytes(stagingPaths[idx]!);
+          const stat = await driver.writeBytes(
+            `studio/${projectSegment}/${revisionSegment}/${file.filename}`,
+            stagedBytes,
+          );
+          storedArtifacts.push({
+            ...file,
+            relativePath: stat.relativePath,
+            mtimeMs: stat.mtimeMs,
+          });
         }
 
         let targetModelSet = metadata.modelSetId
@@ -694,6 +714,10 @@ export function createIngestRoutes(): Hono<{ Variables: AppVariables }> {
         }
       }
       throw err;
+    } finally {
+      for (const stagedPath of stagingPaths) {
+        await driver.deleteObject(stagedPath).catch(() => undefined);
+      }
     }
   });
 

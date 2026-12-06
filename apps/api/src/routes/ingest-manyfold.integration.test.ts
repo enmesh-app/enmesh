@@ -115,34 +115,36 @@ describe.skipIf(!dbAvailable)("Studio ingest & Manyfold v0 PostgreSQL/RLS integr
     orgBId = orgB!.id;
     createdOrgIds.push(orgAId, orgBId);
 
-    await db.insert(memberships).values([
-      { orgId: orgAId, userId: userAId, role: "owner" },
-      { orgId: orgBId, userId: userBId, role: "owner" },
-    ]);
+    await withOrgTx(orgAId, async (tx) => {
+      await tx.insert(memberships).values({ orgId: orgAId, userId: userAId, role: "owner" });
+      await tx.insert(storageSources).values([
+        {
+          orgId: orgAId,
+          name: "Managed Inbox A",
+          kind: "local_rw",
+          isManagedInbox: true,
+          configJson: { rootPath: orgAInboxDir },
+        },
+        {
+          orgId: orgAId,
+          name: "Read Only Archive A",
+          kind: "local_ro",
+          isManagedInbox: false,
+          configJson: { rootPath: orgARoDir },
+        },
+      ]);
+    });
 
-    await db.insert(storageSources).values([
-      {
-        orgId: orgAId,
-        name: "Managed Inbox A",
-        kind: "local_rw",
-        isManagedInbox: true,
-        configJson: { rootPath: orgAInboxDir },
-      },
-      {
-        orgId: orgAId,
-        name: "Read Only Archive A",
-        kind: "local_ro",
-        isManagedInbox: false,
-        configJson: { rootPath: orgARoDir },
-      },
-      {
+    await withOrgTx(orgBId, async (tx) => {
+      await tx.insert(memberships).values({ orgId: orgBId, userId: userBId, role: "owner" });
+      await tx.insert(storageSources).values({
         orgId: orgBId,
         name: "Managed Inbox B",
         kind: "local_rw",
         isManagedInbox: true,
         configJson: { rootPath: orgBInboxDir },
-      },
-    ]);
+      });
+    });
 
     const kRead = generateApiKey();
     const kRw = generateApiKey();
@@ -153,40 +155,45 @@ describe.skipIf(!dbAvailable)("Studio ingest & Manyfold v0 PostgreSQL/RLS integr
     orgAUploadWriteKey = kUpload.rawKey;
     orgBKey = kB.rawKey;
 
-    await db.insert(apiKeys).values([
-      {
-        orgId: orgAId,
-        userId: userAId,
-        name: "Read Only",
-        keyPrefix: kRead.prefix,
-        keyHash: kRead.hash,
-        scopes: ["read"],
-      },
-      {
-        orgId: orgAId,
-        userId: userAId,
-        name: "Read Write",
-        keyPrefix: kRw.prefix,
-        keyHash: kRw.hash,
-        scopes: ["read", "write"],
-      },
-      {
-        orgId: orgAId,
-        userId: userAId,
-        name: "Studio Upload",
-        keyPrefix: kUpload.prefix,
-        keyHash: kUpload.hash,
-        scopes: ["upload", "write"],
-      },
-      {
+    await withOrgTx(orgAId, (tx) =>
+      tx.insert(apiKeys).values([
+        {
+          orgId: orgAId,
+          userId: userAId,
+          name: "Read Only",
+          keyPrefix: kRead.prefix,
+          keyHash: kRead.hash,
+          scopes: ["read"],
+        },
+        {
+          orgId: orgAId,
+          userId: userAId,
+          name: "Read Write",
+          keyPrefix: kRw.prefix,
+          keyHash: kRw.hash,
+          scopes: ["read", "write"],
+        },
+        {
+          orgId: orgAId,
+          userId: userAId,
+          name: "Studio Upload",
+          keyPrefix: kUpload.prefix,
+          keyHash: kUpload.hash,
+          scopes: ["upload", "write"],
+        },
+      ]),
+    );
+
+    await withOrgTx(orgBId, (tx) =>
+      tx.insert(apiKeys).values({
         orgId: orgBId,
         userId: userBId,
         name: "Org B Full",
         keyPrefix: kB.prefix,
         keyHash: kB.hash,
         scopes: ["read", "write", "upload", "ingest"],
-      },
-    ]);
+      }),
+    );
   });
 
   afterAll(async () => {
@@ -479,6 +486,109 @@ describe.skipIf(!dbAvailable)("Studio ingest & Manyfold v0 PostgreSQL/RLS integr
       },
     });
     expect(badExt.status).toBe(400);
+
+    // Reject duplicate destination filenames in POST /models without consuming uploads
+    const dupA = await app.request("/upload", {
+      method: "POST",
+      headers: {
+        "X-API-Key": orgAUploadWriteKey,
+        "Tus-Resumable": "1.0.0",
+        "Upload-Length": "4",
+        "Upload-Metadata": `filename ${Buffer.from("part.stl").toString("base64")}`,
+      },
+    });
+    const dupB = await app.request("/upload", {
+      method: "POST",
+      headers: {
+        "X-API-Key": orgAUploadWriteKey,
+        "Tus-Resumable": "1.0.0",
+        "Upload-Length": "4",
+        "Upload-Metadata": `filename ${Buffer.from("PART.stl").toString("base64")}`,
+      },
+    });
+    const locA = dupA.headers.get("location")!;
+    const locB = dupB.headers.get("location")!;
+    await app.request(locA, {
+      method: "PATCH",
+      headers: {
+        "X-API-Key": orgAUploadWriteKey,
+        "Tus-Resumable": "1.0.0",
+        "Upload-Offset": "0",
+        "Content-Type": "application/offset+octet-stream",
+      },
+      body: Buffer.from("aaaa"),
+    });
+    await app.request(locB, {
+      method: "PATCH",
+      headers: {
+        "X-API-Key": orgAUploadWriteKey,
+        "Tus-Resumable": "1.0.0",
+        "Upload-Offset": "0",
+        "Content-Type": "application/offset+octet-stream",
+      },
+      body: Buffer.from("bbbb"),
+    });
+    const dupModelRes = await app.request("/models", {
+      method: "POST",
+      headers: {
+        "X-API-Key": orgAUploadWriteKey,
+        "Content-Type": "application/vnd.manyfold.v0+json",
+      },
+      body: JSON.stringify({
+        name: "Duplicate Name Set",
+        files: [
+          { id: locA, name: "part.stl" },
+          { id: locB, name: "PART.stl" },
+        ],
+      }),
+    });
+    expect(dupModelRes.status).toBe(400);
+    const headA = await app.request(locA, {
+      method: "HEAD",
+      headers: { "X-API-Key": orgAUploadWriteKey },
+    });
+    const headB = await app.request(locB, {
+      method: "HEAD",
+      headers: { "X-API-Key": orgAUploadWriteKey },
+    });
+    expect(headA.status).toBe(200);
+    expect(headB.status).toBe(200);
+  });
+
+  it("serializes concurrent conflicting ingests under the same Idempotency-Key without corrupting winner bytes", async () => {
+    const projectId = `race-${crypto.randomUUID().slice(0, 8)}`;
+    const idemKey = `enmesh-rev:${projectId}:rev-1`;
+    const bytesOne = Buffer.from("solid first_winner\nendsolid first_winner\n");
+    const bytesTwo = Buffer.from("solid second_loser_longer_payload\nendsolid second_loser_longer_payload\n");
+
+    const makeReq = (stlBytes: Buffer) =>
+      app.request("/api/v1/ingest/revisions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-API-Key": orgAReadWriteKey,
+          "Idempotency-Key": idemKey,
+        },
+        body: JSON.stringify({
+          projectId,
+          projectName: "Concurrent Part",
+          revisionId: "rev-1",
+          cadEngine: "solidcraft",
+          files: [{ filename: "model.stl", contentBase64: stlBytes.toString("base64") }],
+        }),
+      });
+
+    const [resOne, resTwo] = await Promise.all([makeReq(bytesOne), makeReq(bytesTwo)]);
+    const statuses = [resOne.status, resTwo.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([201, 409]);
+
+    const winnerRes = resOne.status === 201 ? resOne : resTwo;
+    const winnerBody = (await winnerRes.json()) as {
+      files: Array<{ sha256: string; relativePath: string }>;
+    };
+    const storedBytes = await fs.readFile(path.join(orgAInboxDir, winnerBody.files[0]!.relativePath));
+    const storedHash = crypto.createHash("sha256").update(storedBytes).digest("hex");
+    expect(storedHash).toBe(winnerBody.files[0]!.sha256);
   });
 
   it.skipIf(!fsSync.existsSync(MANYFOLD_PY_PATH))(

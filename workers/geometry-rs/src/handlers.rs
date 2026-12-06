@@ -343,10 +343,10 @@ async fn handle_process_geometry(
     sqlx::query(
         r#"
         UPDATE file_entries
-        SET dimensions_mm = $1,
+        SET dimensions_mm = COALESCE($1, dimensions_mm),
             plate_count = $2,
             thumbnail_key = COALESCE($3, thumbnail_key),
-            extracted_meta_json = $4,
+            extracted_meta_json = COALESCE(extracted_meta_json, '{}'::jsonb) || $4::jsonb,
             updated_at = NOW()
         WHERE id = $5
         "#,

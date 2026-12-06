@@ -38,6 +38,9 @@ const IDEMPOTENCY_SEGMENT_RE = /^[A-Za-z0-9._-]+$/;
 const UPLOAD_ID_RE = /^[a-zA-Z0-9_-]+$/;
 
 export function isValidIdempotencySegment(value: string): boolean {
+  if (value === "." || value === ".." || value.includes("..")) {
+    return false;
+  }
   return IDEMPOTENCY_SEGMENT_RE.test(value);
 }
 
@@ -104,9 +107,16 @@ export function sanitizeBundleFilename(raw: string): string | null {
   return cleaned;
 }
 
-export function sanitizeSlugSegment(raw: string): string {
-  const cleaned = raw.trim().replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-  return cleaned || "item";
+export function encodeStoragePathSegment(raw: string): string {
+  const trimmed = raw.trim();
+  const prefix =
+    trimmed
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 32) || "id";
+  const digest = crypto.createHash("sha256").update(trimmed).digest("hex").slice(0, 16);
+  return `${prefix}-${digest}`;
 }
 
 export function inferArtifactRole(filename: string): StudioRevisionFileRole {

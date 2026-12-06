@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hasRequiredScopes, type AuthPrincipal } from "../auth/middleware.js";
 import {
   computeRevisionRequestHash,
+  encodeStoragePathSegment,
   inferArtifactRole,
   sanitizeBundleFilename,
   shouldEnqueueGeometryJob,
@@ -68,6 +69,15 @@ describe("Studio revision ingest helpers", () => {
     expect(
       validateRevisionIdempotencyKey("enmesh-rev:proj/1:rev-002", "proj/1", "rev-002").ok,
     ).toBe(false);
+    expect(validateRevisionIdempotencyKey("enmesh-rev:.:rev-1", ".", "rev-1").ok).toBe(false);
+    expect(validateRevisionIdempotencyKey("enmesh-rev:..:rev-1", "..", "rev-1").ok).toBe(false);
+    expect(validateRevisionIdempotencyKey("enmesh-rev:a..b:rev-1", "a..b", "rev-1").ok).toBe(false);
+  });
+
+  it("encodes project and revision segments without collisions", () => {
+    expect(encodeStoragePathSegment("part")).not.toBe(encodeStoragePathSegment("-part"));
+    expect(encodeStoragePathSegment("Part")).not.toBe(encodeStoragePathSegment("part"));
+    expect(encodeStoragePathSegment("part")).toMatch(/^part-[0-9a-f]{16}$/);
   });
 
   it("computes deterministic revision request hashes regardless of file order", () => {
