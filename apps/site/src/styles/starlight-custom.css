@@ -1,0 +1,41 @@
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap");
+
+:root {
+  --sl-font: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --sl-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Precision Anodized Teal Accent */
+  --sl-color-accent-low: #0b2d2a;
+  --sl-color-accent: #14b8a6;
+  --sl-color-accent-high: #99f6e4;
+
+  /* Anodized Graphite Dark Surface */
+  --sl-color-bg: #101216;
+  --sl-color-bg-nav: #13161c;
+  --sl-color-bg-sidebar: #13161c;
+  --sl-color-hairline-light: #242934;
+  --sl-color-hairline: #1e232d;
+  --sl-color-gray-1: #edf0f5;
+  --sl-color-gray-2: #c7d0df;
+  --sl-color-gray-3: #8a94a6;
+  --sl-color-gray-4: #566074;
+  --sl-color-gray-5: #262c38;
+  --sl-color-gray-6: #171b23;
+}
+
+:root[data-theme="light"] {
+  --sl-color-accent-low: #ccfbf1;
+  --sl-color-accent: #0d9488;
+  --sl-color-accent-high: #115e59;
+
+  --sl-color-bg: #f6f7f9;
+  --sl-color-bg-nav: #ffffff;
+  --sl-color-bg-sidebar: #ffffff;
+  --sl-color-hairline-light: #e2e6ee;
+  --sl-color-hairline: #dfe3eb;
+}
+
+.sl-markdown-content img {
+  border-radius: 0.75rem;
+  border: 1px solid var(--sl-color-hairline-light);
+}

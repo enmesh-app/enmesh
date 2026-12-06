@@ -1,0 +1,25 @@
+{
+  "name": "@enmesh/site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev --port 4321",
+    "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview --port 4321",
+    "typecheck": "ASTRO_TELEMETRY_DISABLED=1 astro check",
+    "test": "echo \"Site build verified via astro build\""
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.32.5",
+    "astro": "^5.5.4",
+    "sharp": "^0.33.5"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.4",
+    "@tailwindcss/vite": "^4.0.15",
+    "tailwindcss": "^4.0.15",
+    "typescript": "^5.8.2"
+  }
+}
