@@ -28,6 +28,13 @@ export interface AppConfig {
     studio?: string;
     printbuddy?: string;
   };
+  typesafe: {
+    apiKey?: string;
+    baseUrl: string;
+    model: string;
+    rerankEnabled: boolean;
+    licenseTriageEnabled: boolean;
+  };
 }
 
 export function loadConfig(): AppConfig {
@@ -67,6 +74,18 @@ export function loadConfig(): AppConfig {
     companionUrls: {
       studio: process.env.ENMESH_STUDIO_URL || undefined,
       printbuddy: process.env.PRINTBUDDY_URL || undefined,
+    },
+    typesafe: {
+      apiKey: process.env.TYPESAFE_API_KEY?.trim() || undefined,
+      baseUrl: (process.env.TYPESAFE_BASE_URL ?? "https://api.typesafe.ai").trim().replace(/\/+$/, ""),
+      model: (process.env.TYPESAFE_MODEL ?? "jev-latest").trim() || "jev-latest",
+      rerankEnabled: Boolean(
+        process.env.TYPESAFE_API_KEY?.trim() && process.env.ENMESH_TYPESAFE_RERANK === "true",
+      ),
+      licenseTriageEnabled: Boolean(
+        process.env.TYPESAFE_API_KEY?.trim() &&
+          process.env.ENMESH_TYPESAFE_LICENSE_TRIAGE === "true",
+      ),
     },
   };
 }

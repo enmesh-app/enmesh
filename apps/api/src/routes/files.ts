@@ -8,7 +8,13 @@ import {
   parseSearchQuery,
 } from "@enmesh/shared";
 import { z } from "zod";
+import {
+  RERANK_SHORTLIST_LIMIT,
+  TypeSafeApiError,
+  rerankFileCandidates,
+} from "../ai/typesafe.js";
 import { requireAuth, type AppVariables } from "../auth/middleware.js";
+import { config } from "../config.js";
 import { fileEntries, storageSources, withOrgTx } from "../db/index.js";
 import {
   createDerivativesDriver,
@@ -115,14 +121,19 @@ fileRoutes.get("/", async (c) => {
           ? asc(fileEntries.format)
           : desc(fileEntries.createdAt);
 
+  const useRerank =
+    sort === "relevance" && ast.terms.length > 0 && config.typesafe.rerankEnabled;
+  const queryLimit = useRerank ? RERANK_SHORTLIST_LIMIT : limit;
+  const queryOffset = useRerank ? 0 : offset;
+
   const result = await withOrgTx(orgId, async (tx) => {
     const items = await tx
       .select()
       .from(fileEntries)
       .where(and(...conditions))
       .orderBy(orderByClause)
-      .limit(limit)
-      .offset(offset);
+      .limit(queryLimit)
+      .offset(queryOffset);
 
     const [countRow] = await tx
       .select({ total: sql<number>`count(*)::int` })
@@ -165,6 +176,25 @@ fileRoutes.get("/", async (c) => {
 
     return { items: enriched, total: countRow?.total ?? 0 };
   });
+
+  if (useRerank && result.items.length > 0) {
+    try {
+      const reranked = await rerankFileCandidates(config.typesafe, ast.terms, result.items);
+      return c.json({
+        items: reranked.items.slice(offset, offset + limit),
+        total: result.total,
+        limit,
+        offset,
+        queryAst: ast,
+        reranked: true,
+      });
+    } catch (err) {
+      if (err instanceof TypeSafeApiError) {
+        return c.json({ error: err.message }, 502);
+      }
+      throw err;
+    }
+  }
 
   return c.json({
     items: result.items,
