@@ -114,4 +114,4 @@ Please follow [docs/style-guide.md](docs/style-guide.md) and [AGENTS.md](AGENTS.
 
 ## Reporting Security Issues
 
-Please **do not** report security vulnerabilities in public GitHub issues. Use GitHub's private Security Advisory flow on the repository (**Security → Advisories → Report a vulnerability**) or contact `contact@enmesh.app` with reproduction details.
+Use the private reporting route in [SECURITY.md](SECURITY.md).
