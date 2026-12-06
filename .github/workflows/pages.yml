@@ -17,11 +17,9 @@ on:
       - "pnpm-workspace.yaml"
       - "pnpm-lock.yaml"
       - ".github/workflows/pages.yml"
-  repository_dispatch:
-    types: [suite-docs-updated]
   schedule:
-    # Daily fallback sync so companion repo docs stay fresh even without dispatch
-    - cron: "17 6 * * *"
+    # Poll companion suite docs every 4 hours; skips build in ~3s when unchanged
+    - cron: "17 */4 * * *"
   workflow_dispatch:
 
 permissions:
@@ -34,6 +32,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      should_deploy: ${{ steps.check.outputs.should_deploy }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -52,37 +52,73 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
+      - name: Check whether scheduled rebuild is needed
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          ENMESH_STUDIO_DIR: ${{ github.workspace }}/.suite-sources/enmesh-studio
+        run: |
+          if [ "$EVENT_NAME" != "schedule" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            if [ "$EVENT_NAME" != "pull_request" ]; then
+              echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+
+          CURRENT_HASH=$(node apps/site/scripts/sync-suite-docs.mjs --hash-only)
+          DEPLOYED_HASH=$(curl -fsSL https://enmesh.app/suite-docs.json 2>/dev/null | node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8")); process.stdout.write(d.studioDocsHash || "");' 2>/dev/null || true)
+
+          echo "Current Studio docs hash:  ${CURRENT_HASH}"
+          echo "Deployed Studio docs hash: ${DEPLOYED_HASH:-<none>}"
+
+          if [ -n "$DEPLOYED_HASH" ] && [ "$CURRENT_HASH" = "$DEPLOYED_HASH" ]; then
+            echo "Suite docs unchanged — skipping build and deploy."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Suite docs changed — rebuilding and deploying."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Setup pnpm
+        if: steps.check.outputs.should_build == 'true'
         uses: pnpm/action-setup@v6
         with:
           version: 12.26.0
 
       - name: Setup Node.js
+        if: steps.check.outputs.should_build == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
 
       - name: Install dependencies
+        if: steps.check.outputs.should_build == 'true'
         run: pnpm install --frozen-lockfile --filter @enmesh/site...
 
       - name: Build Astro + Starlight site
+        if: steps.check.outputs.should_build == 'true'
         env:
           ENMESH_STUDIO_DIR: ${{ github.workspace }}/.suite-sources/enmesh-studio
         run: pnpm --filter @enmesh/site build
 
       - name: Setup Pages
-        if: github.event_name != 'pull_request'
+        if: steps.check.outputs.should_deploy == 'true'
         uses: actions/configure-pages@v6
 
       - name: Upload Pages artifact
-        if: github.event_name != 'pull_request'
+        if: steps.check.outputs.should_deploy == 'true'
         uses: actions/upload-pages-artifact@v5
         with:
           path: apps/site/dist
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: needs.build.outputs.should_deploy == 'true'
     permissions:
       contents: read
       pages: write

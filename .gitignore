@@ -28,6 +28,7 @@ pnpm-debug.log*
 # Generated suite documentation & sync caches
 .suite-sources/
 apps/site/.cache/
+apps/site/public/suite-docs.json
 apps/site/src/content/docs/docs/studio/*.md
 !apps/site/src/content/docs/docs/studio/index.md
 

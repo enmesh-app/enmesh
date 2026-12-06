@@ -10,6 +10,7 @@
  *      (cached in apps/site/.cache/enmesh-studio/ for offline resilience)
  */
 
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +19,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SITE_DIR = path.resolve(__dirname, "..");
 const REPO_ROOT = path.resolve(SITE_DIR, "..", "..");
 const STUDIO_OUT_DIR = path.join(SITE_DIR, "src", "content", "docs", "docs", "studio");
+const MANIFEST_OUT_PATH = path.join(SITE_DIR, "public", "suite-docs.json");
 const CACHE_DIR = path.join(SITE_DIR, ".cache", "enmesh-studio");
 
 const STUDIO_REPO = "enmesh-app/enmesh-studio";
@@ -203,20 +205,15 @@ function yamlEscape(value) {
 }
 
 async function main() {
+  const hashOnly = process.argv.includes("--hash-only");
   const localDir = await resolveLocalStudioDir();
   const mode = localDir ? `local (${localDir})` : `remote (${STUDIO_REPO}@${STUDIO_BRANCH})`;
-  console.log(`[sync-suite-docs] Syncing Enmesh Studio docs from ${mode}...`);
-
-  await fs.mkdir(STUDIO_OUT_DIR, { recursive: true });
-
-  // Clean any previously synced markdown files except curated index.md
-  const existing = await fs.readdir(STUDIO_OUT_DIR);
-  const expectedNames = new Set(["index.md", ...STUDIO_PAGES.map((p) => `${p.slug}.md`)]);
-  for (const name of existing) {
-    if (name.endsWith(".md") && !expectedNames.has(name)) {
-      await fs.unlink(path.join(STUDIO_OUT_DIR, name));
-    }
+  if (!hashOnly) {
+    console.log(`[sync-suite-docs] Syncing Enmesh Studio docs from ${mode}...`);
   }
+
+  const renderedPages = [];
+  const hasher = crypto.createHash("sha256");
 
   for (const page of STUDIO_PAGES) {
     const raw = await loadSourceFile(localDir, page.source);
@@ -234,11 +231,43 @@ async function main() {
       "",
     ].join("\n");
 
-    const outPath = path.join(STUDIO_OUT_DIR, `${page.slug}.md`);
-    await fs.writeFile(outPath, mdFrontmatter + body, "utf8");
+    const fullContent = mdFrontmatter + body;
+    hasher.update(`${page.slug}\0${fullContent}\0`);
+    renderedPages.push({ slug: page.slug, content: fullContent });
   }
 
-  console.log(`[sync-suite-docs] Synced ${STUDIO_PAGES.length} Enmesh Studio guides.`);
+  const studioDocsHash = hasher.digest("hex");
+
+  if (hashOnly) {
+    process.stdout.write(`${studioDocsHash}\n`);
+    return;
+  }
+
+  await fs.mkdir(STUDIO_OUT_DIR, { recursive: true });
+
+  // Clean any previously synced markdown files except curated index.md
+  const existing = await fs.readdir(STUDIO_OUT_DIR);
+  const expectedNames = new Set(["index.md", ...STUDIO_PAGES.map((p) => `${p.slug}.md`)]);
+  for (const name of existing) {
+    if (name.endsWith(".md") && !expectedNames.has(name)) {
+      await fs.unlink(path.join(STUDIO_OUT_DIR, name));
+    }
+  }
+
+  for (const { slug, content } of renderedPages) {
+    const outPath = path.join(STUDIO_OUT_DIR, `${slug}.md`);
+    await fs.writeFile(outPath, content, "utf8");
+  }
+
+  await fs.writeFile(
+    MANIFEST_OUT_PATH,
+    JSON.stringify({ studioDocsHash }, null, 2) + "\n",
+    "utf8",
+  );
+
+  console.log(
+    `[sync-suite-docs] Synced ${STUDIO_PAGES.length} Enmesh Studio guides (sha256:${studioDocsHash.slice(0, 12)}).`,
+  );
 }
 
 main().catch((err) => {
