@@ -1,24 +1,24 @@
 ---
 title: The Enmesh Suite
-description: How Enmesh Hub, Enmesh Capture, and Enmesh Studio fit together.
+description: How Enmesh Studio, Enmesh Hub, and Enmesh Capture fit together.
 ---
 
-Enmesh is designed as a modular workshop suite where every component stays focused and integrates over clean HTTP APIs.
+Enmesh is a modular 3D printing suite where each component stays focused and connects over open HTTP APIs.
 
-## Suite map
+## Suite Map
 
 | | Component | Role | Status |
 | :---: | :--- | :--- | :--- |
-| <img src="/logos/enmesh-hub.svg" alt="Enmesh Hub" width="28" height="28" /> | **[Enmesh Hub](/docs/getting-started/)** (`enmesh-app/enmesh`) | Flagship self-hosted 3D parts library, archive VFS, Rust geometry & dedup engine, Three.js viewer, Rights & Licensing, and Integration Hub | **Milestone 1 Live** |
-| <img src="/logos/enmesh-capture.svg" alt="Enmesh Capture" width="28" height="28" /> | **[Enmesh Capture](/docs/capture/)** (`apps/extension`) | Manifest V3 browser extension for Chrome, Edge, Brave, and Firefox capturing models, metadata, and authenticated Patreon/Tribes downloads into your Managed Inbox | Scaffolded (Milestone 3) |
-| <img src="/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | **[Enmesh Studio](/docs/studio/)** (`enmesh-app/enmesh-studio`) | Companion conversational FreeCAD + OrcaSlicer design workbench pushing parametric CAD revisions and sliced G-code into Enmesh Hub | **Active** |
+| <img src="/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | [Enmesh Studio](/docs/studio/) (`enmesh-app/enmesh-studio`) | Conversational FreeCAD and OrcaSlicer workbench pushing parametric CAD revisions and sliced G-code to Enmesh Hub | Active |
+| <img src="/logos/enmesh-hub.svg" alt="Enmesh Hub" width="28" height="28" /> | [Enmesh Hub](/docs/getting-started/) (`enmesh-app/enmesh`) | Self-hosted 3D parts library, archive VFS, Rust geometry engine, Three.js viewer, Rights tracking, and Integration Hub | Milestone 1 Live |
+| <img src="/logos/enmesh-capture.svg" alt="Enmesh Capture" width="28" height="28" /> | [Enmesh Capture](/docs/capture/) (`apps/extension`) | Manifest V3 browser extension capturing web downloads, attributions, and Patreon or Tribes packs into Managed Inbox | Scaffolded (Milestone 3) |
 
-## Third-party integrations
+## External Integrations
 
-Outside the Enmesh suite, Enmesh Hub supports standard integrations with desktop slicers (OrcaSlicer, Bambu Studio, PrusaSlicer, Cura) and independent self-hosted tools such as Printbuddy and Spoolman over open HTTP APIs and scoped API keys. Enmesh is an independent project and is not affiliated with or endorsed by those projects.
+Outside the Enmesh suite, Enmesh Hub connects with desktop slicers (OrcaSlicer, Bambu Studio, PrusaSlicer, Cura). It also connects with Printbuddy and Spoolman over open HTTP APIs. Enmesh is an independent project and is not affiliated with or endorsed by those external tools.
 
-## Design philosophy
+## Design Principles
 
-- **MIT across the entire suite:** Simple, permissive open source across Enmesh Hub, Enmesh Capture, and Enmesh Studio.
-- **No lock-in:** Your original files stay untouched on your NAS or S3 bucket; metadata lives in standard PostgreSQL 17 tables.
-- **Works solo or multi-tenant:** Zero friction for one maker at home, full PostgreSQL RLS tenant isolation and OIDC/SSO for teams and studios.
+- MIT license across every component (`enmesh-app/enmesh` and `enmesh-app/enmesh-studio`).
+- No lock-in: Original library folders stay untouched on disk or S3 while metadata stays in standard PostgreSQL 17 tables.
+- Solo or multi-tenant: Solo makers run a local homelab in minutes, while teams run PostgreSQL RLS isolation and SSO authentication.

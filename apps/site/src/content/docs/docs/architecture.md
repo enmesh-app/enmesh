@@ -1,17 +1,17 @@
 ---
 title: System Architecture
-description: Monorepo layout, PostgreSQL-only job queue, multi-tenant RLS isolation, and the Rust geometry pipeline.
+description: Monorepo layout, PostgreSQL job queue, multi-tenant RLS isolation, and the Rust geometry pipeline.
 ---
 
-Enmesh is structured as a single `pnpm + Cargo` monorepo under the **MIT** license.
+Enmesh uses a single `pnpm` and Cargo monorepo licensed under MIT.
 
-## Monorepo layout
+## Monorepo Layout
 
 ```text
 enmesh/
 ├── apps/
 │   ├── web/            # Vite + React 19 + Tailwind v4 + TanStack Virtual + Three.js
-│   ├── api/            # Hono + TypeScript + Drizzle ORM + Better Auth + SSE
+│   ├── api/              # Hono + TypeScript + Drizzle ORM + Better Auth + SSE
 │   ├── extension/      # Manifest V3 Browser Capture extension scaffold
 │   └── site/           # Astro + Starlight suite website & docs (enmesh.app)
 ├── workers/
@@ -25,21 +25,21 @@ enmesh/
     └── Dockerfile.worker
 ```
 
-## Zero-Redis PostgreSQL job queue
+## PostgreSQL Job Queue
 
-Instead of deploying and operating Redis/Sidekiq alongside PostgreSQL, Enmesh coordinates all background work directly in PostgreSQL 17:
+Enmesh coordinates all background jobs directly in PostgreSQL 17 with no separate queue broker:
 
-1. `apps/api` inserts rows into `jobs` across three priority lanes: `interactive` > `ingest` > `analysis`.
-2. A PostgreSQL `AFTER INSERT` trigger fires `NOTIFY enmesh_jobs`.
-3. `workers/geometry-rs` maintains a `PgListener` on `enmesh_jobs` (with a 2s fallback poll) and claims jobs atomically with `SELECT ... FOR UPDATE SKIP LOCKED`.
-4. Progress updates and `thumbnail.ready` events emit `NOTIFY enmesh_events`, which `apps/api` fans out to connected browsers via Server-Sent Events (`/api/v1/events`).
+1. `apps/api` inserts rows into `jobs` across three priority lanes: `interactive`, `ingest`, and `analysis`.
+2. A PostgreSQL `AFTER INSERT` trigger emits `NOTIFY enmesh_jobs`.
+3. `workers/geometry-rs` runs a `PgListener` on `enmesh_jobs` (with a 2-second poll fallback) and claims rows atomically with `SELECT ... FOR UPDATE SKIP LOCKED`.
+4. Workers emit `NOTIFY enmesh_events`, and `apps/api` forwards live progress to connected browsers over Server-Sent Events (`/api/v1/events`).
 
-## Multi-tenant Row-Level Security (RLS)
+## Multi-Tenant Row-Level Security (RLS)
 
-Every tenant-scoped table (`storage_sources`, `file_entries`, `geometry_fingerprints`, `model_sets`, `creators`, `tags`, `collections`, `workspace_settings`, `api_keys`, `jobs`, etc.) carries `org_id` and enforces a PostgreSQL RLS policy against `current_setting('app.current_org_id', true)::uuid`. All API data access executes inside `withOrgTx(orgId, ...)` transactions.
+Each tenant table (`storage_sources`, `file_entries`, `model_sets`, `jobs`, and related tables) carries `org_id`. PostgreSQL RLS policies isolate rows by matching `current_setting('app.current_org_id', true)::uuid`. All tenant queries run inside `withOrgTx(orgId, ...)` transactions.
 
-## Rust geometry & thumbnail worker
+## Rust Geometry and Thumbnail Worker
 
-`workers/geometry-rs` natively parses binary/ASCII `STL`, multi-plate `3MF` (extracting Bambu Studio / OrcaSlicer `Metadata/plate_*.json`, `slice_info.config`, filament swatches, and embedded thumbnails), `OBJ`, `PLY`, and `GLB`.
+`workers/geometry-rs` parses binary and ASCII `STL`, `OBJ`, `PLY`, `GLB`, and multi-plate `3MF` files natively in Rust. Multi-plate `3MF` parsing extracts Bambu Studio and OrcaSlicer `Metadata/plate_*.json`, `slice_info.config`, filament swatches, and embedded previews.
 
-For meshes without embedded previews, Enmesh renders 512×512 studio-lit isometric PNG thumbnails using a pure-Rust z-buffered software Phong rasterizer—eliminating headless GPU/EGL/X11 failure modes in containers. Each processed mesh also stores a Stage-4 translation- and scale-normalized `canonical_mesh_hash` in `geometry_fingerprints` to power near-instant duplicate detection.
+When a mesh lacks an embedded preview, the worker renders a 512x512 studio-lit PNG thumbnail with a pure-Rust software Phong rasterizer. This software renderer removes headless GPU and display dependencies inside containers. Each processed mesh also stores a normalized Stage-4 `canonical_mesh_hash` in `geometry_fingerprints` for fast duplicate matching.

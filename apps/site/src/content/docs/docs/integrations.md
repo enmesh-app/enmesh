@@ -1,33 +1,33 @@
 ---
-title: Printbuddy & Studio Integration Contract
-description: Verified v1 bidirectional HTTP integration contracts between Enmesh Hub, Enmesh Studio, and Printbuddy.
+title: Printbuddy and Studio Integrations
+description: Bidirectional HTTP integration architecture between Enmesh Hub, Enmesh Studio, and Printbuddy.
 ---
 
-Configure connections under **Settings → Integrations** and issue revocable `enm_...` tokens under **Settings → API Keys**. All integration probes disable HTTP redirects (`redirect: "manual"`) so API keys are never forwarded to another host.
+Configure external connections under `Settings` -> `Integrations` and issue scoped `enm_...` API keys under `Settings` -> `API Keys`. Every outbound probe sets `redirect: "manual"` so API keys never forward to another host.
 
-## 1. Enmesh Studio → Enmesh Hub
+## 1. Enmesh Studio to Enmesh Hub
 
-- **Native Revision Ingest (`POST /api/v1/ingest/revisions`):** Accepts multi-file CAD revision bundles (`model.FCStd`, `model.stl`, `program.py`, measurements, checks, optional sliced G-code) with `Idempotency-Key: enmesh-rev:{project_id}:{revision_id}`, creating or updating a first-class Model Set with CAD provenance.
-- **Manyfold v0 Compatibility Shim:** Optional compatibility routes allow existing Enmesh Studio setups to target Enmesh Hub immediately.
+- Native revision ingest (`POST /api/v1/ingest/revisions`, [issue #33](https://github.com/enmesh-app/enmesh/issues/33)): Scheduled for Milestone 1.5. Accepts multi-file CAD bundles (`model.FCStd`, `model.stl`, `program.py`, measurements, checks, G-code) with `Idempotency-Key`.
+- Manyfold v0 shim (scheduled in Milestone 1.5, [issue #34](https://github.com/enmesh-app/enmesh/issues/34)): Lets Enmesh Studio (`workbench/manyfold.py`) upload directly to Enmesh Hub via `STUDIO_MANYFOLD_ORIGIN`.
 
-## 2. Enmesh Hub → Printbuddy (Push Handoff)
+## 2. Enmesh Hub to Printbuddy (Push Handoff)
 
-Enmesh Hub follows the verified safety state machine established in Enmesh Studio's Printbuddy client:
+The Hub push handoff (`POST /api/v1/files/:id/handoff/printbuddy`, Milestone 1.5, [issue #36](https://github.com/enmesh-app/enmesh/issues/36)) uses the safety state machine from Enmesh Studio (`workbench/printbuddy.py`):
 
-- **Origin & redirect safety:** Exact `https://` origin (or loopback `127.0.0.1` / `localhost`), redirects disabled.
-- **Deterministic correlation & reconciliation:** Handles Printbuddy's non-idempotent `POST /api/v1/library/files` safely—on `5xx` or timeout, retries run in `reconcile_only` mode (listing `/api/v1/library/files?folder_id=...` and verifying exact SHA-256 bytes before ever re-uploading).
-- **Mandatory readback verification:** Downloads `GET /api/v1/library/files/{id}/download` and asserts exact byte length and SHA-256 before marking a handoff complete.
-- **Queue & viewer deep-links:** Optionally queues `.gcode` / `.gcode.3mf` / `.bgcode` via `POST /api/v1/library/files/add-to-queue` and links directly to `{public_origin}/gcode-viewer?library_file={id}`.
+- Origin and redirect safety: Accepts only `https://` origins (or `127.0.0.1` and `localhost` loopback) with HTTP redirects disabled.
+- Timeout reconciliation: Because Printbuddy `POST /api/v1/library/files` is non-idempotent, retries after 5xx or network timeout run in `reconcile_only` mode against `/api/v1/library/files?folder_id=...` before issuing another upload.
+- Readback match: Downloads `GET /api/v1/library/files/{id}/download` and asserts exact byte length and SHA-256 before reporting success.
+- Queue and viewer links: Optionally calls `POST /api/v1/library/files/add-to-queue` for `.gcode`, `.gcode.3mf`, or `.bgcode` files and links to `{public_origin}/gcode-viewer?library_file={id}`.
 
-## 3. Printbuddy → Enmesh Hub (Browse, Pull & Print History)
+## 3. Printbuddy to Enmesh Hub (Browse and Print History)
 
-Authenticated via workspace-scoped `enm_...` API keys (`X-API-Key` or `Authorization: Bearer`):
+These endpoints are live in Milestone 1 and authenticate with workspace `enm_...` API keys (`X-API-Key` or `Authorization: Bearer`):
 
-| Endpoint | Purpose |
-| :--- | :--- |
-| `GET /api/v1/health` | Service and database health probe |
-| `GET /api/v1/auth/me` | Verify API key identity and active workspace |
-| `GET /api/v1/models` | Browse and search Model Sets (alias for `/api/v1/model-sets`) |
-| `GET /api/v1/models/{id}` | Inspect Model Set files, tags, and rights |
-| `GET /api/v1/files/{id}/download` | Stream raw model bytes or single archive members |
-| `POST /api/v1/models/{id}/prints` | Report completed, failed, or cancelled print runs back to Enmesh Print History |
+| Endpoint | Purpose | Status |
+| :--- | :--- | :--- |
+| `GET /api/v1/health` | Service and database health probe | Live (M1) |
+| `GET /api/v1/auth/me` | Return API key identity and workspace | Live (M1) |
+| `GET /api/v1/model-sets` | Browse and search Model Sets (`/api/v1/models` alias planned) | Live (M1) |
+| `GET /api/v1/model-sets/:id` | Inspect Model Set files, tags, and rights | Live (M1) |
+| `GET /api/v1/files/:id/download` | Stream model bytes or single archive members | Live (M1) |
+| `POST /api/v1/model-sets/:id/prints` | Report completed, failed, or canceled print runs | Live (M1) |
