@@ -118,6 +118,8 @@ Full architectural documentation is available at **[enmesh.app/docs](https://enm
 
 ## Roadmap
 
+Track live work items across the entire suite on the **[Enmesh Suite Roadmap](https://github.com/orgs/enmesh-app/projects/1)** GitHub Project board.
+
 | Milestone | Status | Scope |
 | :--- | :---: | :--- |
 | **Milestone 1** | **Live** | Virtualized catalog, rendered 3D thumbnails (`STL`, multi-plate `3MF`, `OBJ`, `GLB`, `PLY`), in-place `ZIP` contact sheets & streaming, Three.js viewer, 1-click slicer handoffs, Virtual Model Sets, 3-part Rights & Licensors, Profile & Workspace Config |
