@@ -24,6 +24,13 @@ export class PrintbuddyPendingError extends PrintbuddyError {
   }
 }
 
+export class PrintbuddyAmbiguousUploadError extends PrintbuddyError {
+  constructor(message: string) {
+    super(message);
+    this.name = "PrintbuddyAmbiguousUploadError";
+  }
+}
+
 export function validatePrintbuddyOrigin(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, "");
   let parsed: URL;
@@ -115,13 +122,13 @@ async function fetchNoRedirect(
   return response;
 }
 
-async function verifyUploadedFile(
+async function readAndCompareUploadedFile(
   origin: string,
   fileId: number | string,
   expectedSha256: string,
   expectedSizeBytes: number,
   authHeaders: Record<string, string>,
-): Promise<void> {
+): Promise<"match" | "mismatch"> {
   const res = await fetchNoRedirect(
     `${origin}/api/v1/library/files/${encodeURIComponent(String(fileId))}/download`,
     { method: "GET", headers: authHeaders },
@@ -131,11 +138,9 @@ async function verifyUploadedFile(
   }
   const actual = Buffer.from(await res.arrayBuffer());
   const actualHash = crypto.createHash("sha256").update(actual).digest("hex");
-  if (actual.length !== expectedSizeBytes || actualHash !== expectedSha256) {
-    throw new PrintbuddyError(
-      "Printbuddy stored file failed SHA-256 and byte-length readback verification",
-    );
-  }
+  return actual.length === expectedSizeBytes && actualHash === expectedSha256
+    ? "match"
+    : "mismatch";
 }
 
 async function findVerifiedExistingFile(
@@ -184,24 +189,27 @@ async function findVerifiedExistingFile(
     return null;
   }
 
-  let lastMismatchError: PrintbuddyError | null = null;
+  let lastReadbackError: PrintbuddyError | null = null;
   for (const fileId of candidateIds) {
     try {
-      await verifyUploadedFile(
+      const outcome = await readAndCompareUploadedFile(
         origin,
         fileId,
         expectedSha256,
         expectedSizeBytes,
         authHeaders,
       );
-      return fileId;
+      if (outcome === "match") {
+        return fileId;
+      }
+      // Clean HTTP 200 readback with different content means a different revision under the same name.
     } catch (err) {
-      lastMismatchError = err instanceof PrintbuddyError ? err : new PrintbuddyError(String(err));
+      lastReadbackError = err instanceof PrintbuddyError ? err : new PrintbuddyError(String(err));
     }
   }
 
-  if (lastMismatchError) {
-    throw lastMismatchError;
+  if (lastReadbackError) {
+    throw lastReadbackError;
   }
   return null;
 }
@@ -275,7 +283,12 @@ export async function handoffFileToPrintbuddy(
         libraryFileId = reconciledId;
         reconciled = true;
       } else {
-        throw uploadError ?? new PrintbuddyError(`Printbuddy returned HTTP ${uploadRes!.status}`);
+        const detail = uploadError
+          ? uploadError.message
+          : `Printbuddy returned HTTP ${uploadRes!.status}`;
+        throw new PrintbuddyAmbiguousUploadError(
+          `${detail}; verify the Printbuddy library before sending again`,
+        );
       }
     } else if (uploadRes && uploadRes.status >= 400 && uploadRes.status < 500) {
       throw new PrintbuddyRejectedError(`Printbuddy rejected upload with HTTP ${uploadRes.status}`);
@@ -292,7 +305,18 @@ export async function handoffFileToPrintbuddy(
       if (!validId || receipt?.filename !== opts.filename) {
         throw new PrintbuddyError("Printbuddy returned an invalid upload receipt");
       }
-      await verifyUploadedFile(origin, recId, sha256, sizeBytes, authHeaders);
+      const verifiedOutcome = await readAndCompareUploadedFile(
+        origin,
+        recId,
+        sha256,
+        sizeBytes,
+        authHeaders,
+      );
+      if (verifiedOutcome !== "match") {
+        throw new PrintbuddyError(
+          "Printbuddy stored file failed SHA-256 and byte-length readback verification",
+        );
+      }
       libraryFileId = recId;
     }
   }

@@ -19,10 +19,13 @@ import {
   TypeSafeApiError,
   rerankFileCandidates,
 } from "../ai/typesafe.js";
-import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
+import {
+  hasRequiredScopes,
+  requireAuth,
+  type AppVariables,
+} from "../auth/middleware.js";
 import { config } from "../config.js";
 import {
-  db,
   fileEntries,
   integrationConnections,
   slicerDownloadTokens,
@@ -30,6 +33,7 @@ import {
   withOrgTx,
 } from "../db/index.js";
 import {
+  PrintbuddyAmbiguousUploadError,
   PrintbuddyError,
   PrintbuddyPendingError,
   PrintbuddyRejectedError,
@@ -57,24 +61,29 @@ function signSlicerToken(
     .digest("base64url");
 }
 
-function verifySlicerTokenSignature(
+function parseAndVerifySlicerToken(
   rawToken: string,
-  orgId: string,
   fileEntryId: string,
-  requestedFormat: string | null,
-): boolean {
+): { orgId: string; requestedFormat: "3mf" | null } | null {
   const parts = rawToken.split(".");
-  if (parts.length !== 2 || !parts[0] || !parts[1]) {
-    return false;
+  if (parts.length !== 4 || !parts[0] || !parts[1] || !parts[2] || !parts[3]) {
+    return null;
   }
-  const [nonce, providedSig] = parts;
+  const [orgId, formatCode, nonce, providedSig] = parts;
+  if (!UuidSchema.safeParse(orgId).success) {
+    return null;
+  }
+  if (formatCode !== "3mf" && formatCode !== "orig") {
+    return null;
+  }
+  const requestedFormat = formatCode === "3mf" ? "3mf" : null;
   const expectedSig = signSlicerToken(orgId, fileEntryId, requestedFormat, nonce);
   const a = Buffer.from(providedSig, "utf8");
   const b = Buffer.from(expectedSig, "utf8");
-  if (a.length !== b.length) {
-    return false;
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return null;
   }
-  return crypto.timingSafeEqual(a, b);
+  return { orgId, requestedFormat };
 }
 
 async function collectStreamToBuffer(stream: Readable, maxBytes: number): Promise<Buffer> {
@@ -116,28 +125,14 @@ filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
     return c.json({ error: "Invalid or expired download link" }, 404);
   }
 
-  const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
-  const [tokenLookup] = await db
-    .select({
-      id: slicerDownloadTokens.id,
-      orgId: slicerDownloadTokens.orgId,
-      fileEntryId: slicerDownloadTokens.fileEntryId,
-      requestedFormat: slicerDownloadTokens.requestedFormat,
-    })
-    .from(slicerDownloadTokens)
-    .where(eq(slicerDownloadTokens.tokenHash, tokenHash))
-    .limit(1);
-
-  if (
-    !tokenLookup ||
-    tokenLookup.fileEntryId !== fileId ||
-    !verifySlicerTokenSignature(rawToken, tokenLookup.orgId, fileId, tokenLookup.requestedFormat)
-  ) {
+  const verified = parseAndVerifySlicerToken(rawToken, fileId);
+  if (!verified) {
     return c.json({ error: "Invalid or expired download link" }, 404);
   }
 
+  const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
   const isHead = c.req.method === "HEAD";
-  const resolved = await withOrgTx(tokenLookup.orgId, async (tx) => {
+  const resolved = await withOrgTx(verified.orgId, async (tx) => {
     const now = new Date();
     const tokenRow = isHead
       ? (
@@ -146,8 +141,8 @@ filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
             .from(slicerDownloadTokens)
             .where(
               and(
-                eq(slicerDownloadTokens.id, tokenLookup.id),
-                eq(slicerDownloadTokens.orgId, tokenLookup.orgId),
+                eq(slicerDownloadTokens.tokenHash, tokenHash),
+                eq(slicerDownloadTokens.orgId, verified.orgId),
                 eq(slicerDownloadTokens.fileEntryId, fileId),
                 isNull(slicerDownloadTokens.consumedAt),
                 gt(slicerDownloadTokens.expiresAt, now),
@@ -161,8 +156,8 @@ filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
             .set({ consumedAt: now })
             .where(
               and(
-                eq(slicerDownloadTokens.id, tokenLookup.id),
-                eq(slicerDownloadTokens.orgId, tokenLookup.orgId),
+                eq(slicerDownloadTokens.tokenHash, tokenHash),
+                eq(slicerDownloadTokens.orgId, verified.orgId),
                 eq(slicerDownloadTokens.fileEntryId, fileId),
                 isNull(slicerDownloadTokens.consumedAt),
                 gt(slicerDownloadTokens.expiresAt, now),
@@ -176,7 +171,7 @@ filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
     const [entry] = await tx
       .select()
       .from(fileEntries)
-      .where(and(eq(fileEntries.id, fileId), eq(fileEntries.orgId, tokenLookup.orgId)))
+      .where(and(eq(fileEntries.id, fileId), eq(fileEntries.orgId, verified.orgId)))
       .limit(1);
     if (!entry) return null;
 
@@ -186,7 +181,7 @@ filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
       .where(
         and(
           eq(storageSources.id, entry.storageSourceId),
-          eq(storageSources.orgId, tokenLookup.orgId),
+          eq(storageSources.orgId, verified.orgId),
         ),
       )
       .limit(1);
@@ -667,9 +662,10 @@ fileRoutes.post("/:id/slicer-token", async (c) => {
       : "original";
 
   const requestedFormatDb = outputFormat === "3mf" ? "3mf" : null;
+  const formatCode = requestedFormatDb ?? "orig";
   const nonce = crypto.randomBytes(24).toString("base64url");
   const signature = signSlicerToken(orgId, entry.id, requestedFormatDb, nonce);
-  const rawToken = `${nonce}.${signature}`;
+  const rawToken = `${orgId}.${formatCode}.${nonce}.${signature}`;
   const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
   const expiresAt = new Date(Date.now() + input.ttlSeconds * 1000);
 
@@ -811,6 +807,42 @@ fileRoutes.post("/:id/handoff/printbuddy", async (c) => {
       ? connCfg.defaultFolderId.trim()
       : undefined);
 
+  const fileSha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+  const pendingKey = `${entry.id}:${fileSha256}`;
+  const existingPendingMap =
+    connCfg.pendingHandoffs && typeof connCfg.pendingHandoffs === "object"
+      ? (connCfg.pendingHandoffs as Record<string, unknown>)
+      : {};
+  const hasPendingAttempt = Boolean(existingPendingMap[pendingKey]);
+
+  const updatePendingFlag = async (pending: boolean) => {
+    await withOrgTx(orgId, async (tx) => {
+      const [latest] = await tx
+        .select({ configJson: integrationConnections.configJson })
+        .from(integrationConnections)
+        .where(and(eq(integrationConnections.id, integration.id), eq(integrationConnections.orgId, orgId)))
+        .limit(1);
+      if (!latest) return;
+      const latestCfg = { ...(latest.configJson ?? {}) };
+      const nextPending =
+        latestCfg.pendingHandoffs && typeof latestCfg.pendingHandoffs === "object"
+          ? { ...(latestCfg.pendingHandoffs as Record<string, unknown>) }
+          : {};
+      if (pending) {
+        nextPending[pendingKey] = {
+          filename: entry.filename,
+          createdAt: new Date().toISOString(),
+        };
+      } else {
+        delete nextPending[pendingKey];
+      }
+      await tx
+        .update(integrationConnections)
+        .set({ configJson: { ...latestCfg, pendingHandoffs: nextPending } })
+        .where(and(eq(integrationConnections.id, integration.id), eq(integrationConnections.orgId, orgId)));
+    });
+  };
+
   try {
     const result = await handoffFileToPrintbuddy({
       baseUrl: integration.baseUrl,
@@ -820,8 +852,12 @@ fileRoutes.post("/:id/handoff/printbuddy", async (c) => {
       filename: entry.filename,
       bytes,
       addToQueue: input.addToQueue,
-      reconcileOnly: input.reconcileOnly,
+      reconcileOnly: input.reconcileOnly || hasPendingAttempt,
     });
+
+    if (hasPendingAttempt) {
+      await updatePendingFlag(false);
+    }
 
     return c.json(
       {
@@ -833,8 +869,12 @@ fileRoutes.post("/:id/handoff/printbuddy", async (c) => {
       result.reconciled ? 200 : 201,
     );
   } catch (err) {
+    if (err instanceof PrintbuddyAmbiguousUploadError) {
+      await updatePendingFlag(true);
+      return c.json({ error: err.message, pendingReconciliation: true }, 409);
+    }
     if (err instanceof PrintbuddyPendingError) {
-      return c.json({ error: err.message }, 409);
+      return c.json({ error: err.message, pendingReconciliation: true }, 409);
     }
     if (err instanceof PrintbuddyRejectedError) {
       return c.json({ error: err.message }, 422);

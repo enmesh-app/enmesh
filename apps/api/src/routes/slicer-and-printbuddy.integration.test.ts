@@ -157,6 +157,11 @@ describe.skipIf(!dbAvailable)("Signed slicer tokens (#35) & Printbuddy handoff (
           res.writeHead(item ? 200 : 404).end(item?.bytes);
           return;
         }
+        if (req.method === "GET" && req.url?.startsWith("/api/v1/library/files/11/download")) {
+          const item = mockLibraryFiles.get(11);
+          res.writeHead(item ? 200 : 404).end(item?.bytes);
+          return;
+        }
         if (req.method === "GET" && req.url?.startsWith("/api/v1/library/files")) {
           const list = Array.from(mockLibraryFiles.entries()).map(([id, f]) => ({
             id,
@@ -455,5 +460,107 @@ describe.skipIf(!dbAvailable)("Signed slicer tokens (#35) & Printbuddy handoff (
     expect(pushBody.reconciled).toBe(false);
     expect(pushBody.viewerUrl).toBe("https://pb.workshop.local/gcode-viewer?library_file=10");
     expect(mockQueuedIds).toEqual([10]);
+  });
+
+  it("persists pending Printbuddy upload state after an ambiguous 500 and reconciles on retry without duplicating uploads", async () => {
+    const uniqueBytes = Buffer.from("solid pending_check\nendsolid pending_check\n", "utf8");
+    await fs.writeFile(path.join(orgAInboxDir, "pending.stl"), uniqueBytes);
+
+    let pendingFileId = "";
+    let flakyConnId = "";
+    let postCount = 0;
+    let delayedVisible = false;
+
+    const flakyServer = http.createServer((req, res) => {
+      if (req.method === "GET" && req.url === "/api/v1/library/files") {
+        const list = delayedVisible ? [{ id: 11, filename: "pending.stl" }] : [];
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(list));
+        return;
+      }
+      if (req.method === "POST" && req.url === "/api/v1/library/files") {
+        postCount += 1;
+        mockLibraryFiles.set(11, { filename: "pending.stl", bytes: uniqueBytes });
+        res.writeHead(500).end();
+        return;
+      }
+      if (req.method === "GET" && req.url?.startsWith("/api/v1/library/files/11/download")) {
+        const item = mockLibraryFiles.get(11);
+        res.writeHead(item ? 200 : 404).end(item?.bytes);
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    servers.push(flakyServer);
+    await new Promise<void>((resolve) => flakyServer.listen(0, "127.0.0.1", () => resolve()));
+    const addr = flakyServer.address();
+    if (!addr || typeof addr === "string") throw new Error("Unexpected mock address");
+    const flakyUrl = `http://127.0.0.1:${addr.port}`;
+
+    await withOrgTx(orgAId, async (tx) => {
+      const [inbox] = await tx
+        .select()
+        .from(storageSources)
+        .where(and(eq(storageSources.orgId, orgAId), eq(storageSources.isManagedInbox, true)))
+        .limit(1);
+      const [fileRow] = await tx
+        .insert(fileEntries)
+        .values({
+          orgId: orgAId,
+          storageSourceId: inbox!.id,
+          relativePath: "pending.stl",
+          filename: "pending.stl",
+          format: "stl",
+          category: "mesh",
+          sizeBytes: uniqueBytes.length,
+        })
+        .returning();
+      const [connRow] = await tx
+        .insert(integrationConnections)
+        .values({
+          orgId: orgAId,
+          kind: "printbuddy",
+          name: "Flaky Printbuddy",
+          baseUrl: flakyUrl,
+          enabled: true,
+          configJson: {},
+        })
+        .returning();
+      pendingFileId = fileRow!.id;
+      flakyConnId = connRow!.id;
+    });
+
+    // First attempt hits 500 before Printbuddy lists the file -> returns 409 and records pending flag
+    const firstAttempt = await app.request(`/api/v1/files/${pendingFileId}/handoff/printbuddy`, {
+      method: "POST",
+      headers: { "X-API-Key": orgAReadWriteKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ integrationId: flakyConnId }),
+    });
+    expect(firstAttempt.status).toBe(409);
+    expect(postCount).toBe(1);
+
+    // Second attempt while still absent MUST NOT issue another POST upload
+    const secondAttempt = await app.request(`/api/v1/files/${pendingFileId}/handoff/printbuddy`, {
+      method: "POST",
+      headers: { "X-API-Key": orgAReadWriteKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ integrationId: flakyConnId }),
+    });
+    expect(secondAttempt.status).toBe(409);
+    expect(postCount).toBe(1);
+
+    // Once Printbuddy surfaces the file, retrying reconciles (200) and clears pending flag
+    delayedVisible = true;
+    const thirdAttempt = await app.request(`/api/v1/files/${pendingFileId}/handoff/printbuddy`, {
+      method: "POST",
+      headers: { "X-API-Key": orgAReadWriteKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ integrationId: flakyConnId }),
+    });
+    expect(thirdAttempt.status).toBe(200);
+    const reconciledBody = (await thirdAttempt.json()) as {
+      reconciled: boolean;
+      libraryFileId: number;
+    };
+    expect(reconciledBody.reconciled).toBe(true);
+    expect(reconciledBody.libraryFileId).toBe(11);
+    expect(postCount).toBe(1);
   });
 });

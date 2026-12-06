@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  PrintbuddyAmbiguousUploadError,
   PrintbuddyError,
   PrintbuddyPendingError,
   PrintbuddyRejectedError,
@@ -213,5 +214,65 @@ describe("Printbuddy push handoff client", () => {
         reconcileOnly: true,
       }),
     ).rejects.toThrow(PrintbuddyPendingError);
+  });
+
+  it("uploads a new revision when Printbuddy already holds different bytes under the same filename", async () => {
+    const existingBytes = Buffer.from("solid old_part\nendsolid old_part\n", "utf8");
+    const newBytes = Buffer.from("solid new_part_v2\nendsolid new_part_v2\n", "utf8");
+    let postCount = 0;
+
+    const url = await startMockPrintbuddy((req, res) => {
+      if (req.method === "GET" && req.url === "/api/v1/library/files") {
+        const list = [{ id: 1, filename: "part.stl" }];
+        if (postCount > 0) list.push({ id: 2, filename: "part.stl" });
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(list));
+        return;
+      }
+      if (req.method === "GET" && req.url === "/api/v1/library/files/1/download") {
+        res.writeHead(200).end(existingBytes);
+        return;
+      }
+      if (req.method === "GET" && req.url === "/api/v1/library/files/2/download") {
+        res.writeHead(200).end(newBytes);
+        return;
+      }
+      if (req.method === "POST" && req.url === "/api/v1/library/files") {
+        postCount += 1;
+        res
+          .writeHead(201, { "Content-Type": "application/json" })
+          .end(JSON.stringify({ id: 2, filename: "part.stl" }));
+        return;
+      }
+      res.writeHead(404).end();
+    });
+
+    const result = await handoffFileToPrintbuddy({
+      baseUrl: url,
+      filename: "part.stl",
+      bytes: newBytes,
+    });
+    expect(postCount).toBe(1);
+    expect(result.libraryFileId).toBe(2);
+    expect(result.reconciled).toBe(false);
+
+    // Ambiguous 500 with missing file raises PrintbuddyAmbiguousUploadError
+    const brokenUrl = await startMockPrintbuddy((req, res) => {
+      if (req.method === "GET" && req.url === "/api/v1/library/files") {
+        res.writeHead(200, { "Content-Type": "application/json" }).end("[]");
+        return;
+      }
+      if (req.method === "POST" && req.url === "/api/v1/library/files") {
+        res.writeHead(500).end();
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    await expect(
+      handoffFileToPrintbuddy({
+        baseUrl: brokenUrl,
+        filename: "part.stl",
+        bytes: newBytes,
+      }),
+    ).rejects.toThrow(PrintbuddyAmbiguousUploadError);
   });
 });

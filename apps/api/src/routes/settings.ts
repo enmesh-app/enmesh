@@ -251,7 +251,8 @@ settingsRoutes.patch("/settings/workspace", async (c) => {
 // =============================================================================
 
 function sanitizeIntegration(row: typeof integrationConnections.$inferSelect) {
-  const { apiKey, ...restConfig } = (row.configJson ?? {}) as Record<string, unknown>;
+  const { apiKey, pendingHandoffs: _pendingHandoffs, ...restConfig } = (row.configJson ??
+    {}) as Record<string, unknown>;
   return {
     id: row.id,
     orgId: row.orgId,
