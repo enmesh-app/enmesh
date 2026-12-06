@@ -6,7 +6,7 @@ WORKDIR /app
 
 COPY Cargo.toml Cargo.lock ./
 COPY workers/geometry-rs ./workers/geometry-rs
-RUN cargo build --release --locked --manifest-path workers/geometry-rs/Cargo.toml
+RUN cargo build --release --manifest-path workers/geometry-rs/Cargo.toml
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
