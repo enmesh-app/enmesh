@@ -1,27 +1,27 @@
 ---
-title: Dual Storage & In-Place Archives
-description: Strictly read-only NAS scanning, writable Managed Inbox, S3/R2 object storage, and in-place ZIP archive browsing.
+title: Dual Storage and In-Place Archives
+description: Read-only NAS scanning, writable Managed Inbox, S3/R2 object storage, and in-place ZIP archive browsing.
 ---
 
-Enmesh separates **where your existing files live** from **where uploads and generated derivatives are stored** through a unified `StorageDriver` abstraction.
+Enmesh separates where existing files live from where uploads and generated derivatives write through a `StorageDriver` interface.
 
-## Storage adapter kinds
+## Storage Adapter Kinds
 
 | Kind | Write Policy | Best For |
 | :--- | :--- | :--- |
-| `local_ro` | **Strictly read-only** (`ReadOnlyStorageError` on any write/delete) | Existing NAS shares (Synology, TrueNAS, Unraid) and local model folders |
-| `local_rw` | Writable (path-confined) | Self-hosted **Managed Inbox** for drag-and-drop uploads and browser captures |
-| `s3` | Writable S3 / Cloudflare R2 / MinIO | Cloud/SaaS deployments, remote object libraries, or off-NAS backups |
+| `local_ro` | Read-only (`ReadOnlyStorageError` on any write) | NAS shares (Synology, TrueNAS, Unraid) and local model folders |
+| `local_rw` | Writable inside confined root paths | Self-hosted Managed Inbox for uploads and browser captures |
+| `s3` | Writable S3, Cloudflare R2, or MinIO | Cloud deployments, remote buckets, or off-NAS backups |
 
-### Path confinement & zero sidecar clutter
+## Path Confinement and Zero Sidecar Clutter
 
-- Local library paths are validated against `ENMESH_LIBRARY_ROOTS` and resolved with strict root-confinement checks to block `..` traversal.
-- Thumbnails and web derivatives always write to `ENMESH_DERIVATIVES_DIR`, never into your library folders.
+- Storage validation resolves all local paths against `ENMESH_LIBRARY_ROOTS` and blocks `..` traversal.
+- Thumbnails and web `.glb` derivatives always write to `ENMESH_DERIVATIVES_DIR` and never touch user library folders.
 
-## In-place ZIP archive VFS
+## In-Place ZIP Archive VFS
 
-When the Rust worker scans a `.zip` archive, it reads the ZIP central directory without extracting files to disk and inserts virtual `file_entries` rows pointing to `(parent_archive_id, inner_path, compressed_size, byte_offset)`.
+When the Rust worker scans a `.zip` file, it reads the ZIP central directory without extracting files to disk. It writes virtual `file_entries` rows pointing to `(parent_archive_id, inner_path, compressed_size, byte_offset)`.
 
-- **2×2 Contact Sheet cards:** Archive cards automatically render a multi-panel preview of up to four 3D meshes found inside the ZIP.
-- **On-demand member streaming:** Opening a mesh inside a ZIP streams only that single entry directly to the Three.js viewer or slicer download endpoint without unpacking the archive.
-- **Milestone 2 expansion:** Archive VFS will extend to `RAR`, `7Z`, and `TAR/TGZ`.
+- Archive cards display automatic 2x2 3D contact sheets made from up to four meshes inside the ZIP.
+- When you open a file inside a ZIP, Enmesh streams only that entry to the Three.js viewer or download route.
+- Milestone 2 expands Archive VFS to `RAR`, `7Z`, `TAR/TGZ`, and S3 HTTP Range `ZIP` reading.

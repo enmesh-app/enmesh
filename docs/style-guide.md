@@ -1,76 +1,57 @@
 # Enmesh Style Guide
 
-This guide defines the engineering, UI/visual design, and brand-voice conventions across the Enmesh suite (**Enmesh Hub**, **Enmesh Capture**, and **Enmesh Studio**).
+This guide defines code, visual design, and documentation conventions for the Enmesh suite (`Enmesh Hub`, `Enmesh Capture`, and `Enmesh Studio`).
 
----
+## 1. TypeScript and Frontend (`apps/web`, `packages/ui`, `packages/shared`)
 
-## 1. TypeScript & Frontend (`apps/web`, `packages/ui`, `packages/shared`)
+- Write strict TypeScript everywhere. Avoid `any`. Narrow `unknown` inputs with Zod schemas or explicit type guards.
+- Put shared request schemas, enums, rights types, slicer URIs, and search AST parsers in `@enmesh/shared`.
+- Keep server data in TanStack Query (`useQuery` and `useMutation`) with targeted query invalidation.
+- Keep temporary UI state local in `useState` or URL parameters.
+- Keep catalog grids virtualized (`@tanstack/react-virtual`) to support 10k to 100k+ entries smoothly.
+- Lazy-load heavy 3D geometry and archive members on user action.
+- Use Radix-backed components from `@enmesh/ui` (`Select`, `Dialog`, `Tabs`, `Switch`, `Popover`, `Tooltip`, `DropdownMenu`). Never use native `<select>` elements.
+- Add an `aria-label` to every icon-only button and preserve keyboard `focus-visible` outlines.
+- Add `shrink-0` to fixed-height Three.js viewports and `min-h-0` to scrollable drawer panes inside flex columns.
 
-- **Strict TypeScript everywhere:** Avoid `any`; prefer `unknown` narrowed via Zod schemas or explicit type guards.
-- **Single source of truth for contracts:** Put shared request/response types, enums, rights taxonomy, and search AST definitions in `@enmesh/shared`.
-- **State management:**
-  - Server state lives in TanStack Query (`useQuery` / `useMutation`) with targeted query invalidation.
-  - Ephemeral UI state stays local with `useState` / URL params; avoid global mutable singletons.
-- **Virtualization & performance:**
-  - Catalog grids must remain virtualized (`@tanstack/react-virtual`) to handle 10k–100k+ entries smoothly.
-  - Lazy-load heavy assets (Three.js geometry, archive members) on user intent.
-- **UI primitives & accessibility:**
-  - Use Radix-backed primitives from `@enmesh/ui` (`Select`, `Dialog`, `Tabs`, `Switch`, `Popover`, `Tooltip`, `DropdownMenu`). Never ship raw native `<select>` controls.
-  - Every icon-only button requires an `aria-label`. Keep keyboard navigation and focus rings (`focus-visible`) intact.
-  - Guard fixed-height visual containers (like `ThreeViewer`) inside flex columns with `shrink-0` and pair scrollable siblings with `min-h-0`.
+## 2. Backend and Database (`apps/api`)
 
----
-
-## 2. Backend & Database (`apps/api`)
-
-- **HTTP layer (Hono):** Validate all request params, queries, and JSON bodies with Zod before touching storage or the database. Return structured JSON errors with accurate HTTP status codes.
-- **Tenant safety:** Wrap every tenant-scoped query in `withOrgContext` so PostgreSQL Row-Level Security (`org_id`) enforces isolation even if a `WHERE` clause is omitted.
-- **Storage drivers:** Respect driver capabilities strictly—`local_ro` is strictly read-only; never perform writes, renames, or sidecar creation against read-only storage mounts.
-- **Migrations:** Add forward-only SQL migrations in `apps/api/drizzle/` numbered sequentially (`0004_...sql`) and keep Drizzle schema definitions in `apps/api/src/db/schema.ts` in lockstep.
-- **Background jobs:** Enqueue via the PostgreSQL `jobs` table (`FOR UPDATE SKIP LOCKED` + `NOTIFY enmesh_jobs`) and push status changes to connected clients via SSE.
-
----
+- Parse all route parameters, queries, and JSON bodies in Hono with Zod before reading storage or PostgreSQL. Return structured JSON errors with accurate HTTP status codes.
+- Run every tenant-scoped query inside `withOrgTx` so PostgreSQL Row-Level Security (`org_id`) isolates every workspace.
+- Respect storage adapter boundaries. Never write, rename, or drop sidecar files on `local_ro` mounts.
+- Put forward-only SQL migrations in `apps/api/drizzle/` with sequential prefixes (`0004_...sql`), and update `apps/api/src/db/schema.ts` to match.
+- Queue background work through the PostgreSQL `jobs` table (`FOR UPDATE SKIP LOCKED` and `NOTIFY enmesh_jobs`) and push live events over SSE.
 
 ## 3. Rust Geometry Worker (`workers/geometry-rs`)
 
-- **Edition & warnings:** Target Rust 2021 and keep `cargo test` and `cargo build` completely warning-free.
-- **Defensive parsing:** Treat all user-supplied meshes and archive entries as untrusted input—guard against zip bombs, path traversal (`..`), malformed headers, and NaN/Inf vertices.
-- **Testing:** Add focused unit tests in `workers/geometry-rs/src/tests.rs` whenever adding a parser, bounding-box calculation, archive handler, or hash stage.
+- Target Rust Edition 2021 and keep `cargo build` and `cargo test` free of compiler warnings.
+- Treat all user meshes and archive entries as untrusted input. Reject zip bombs, `..` path traversal, malformed headers, and `NaN`/`Inf` vertices.
+- Add focused unit tests in `workers/geometry-rs/src/tests.rs` for every parser, bounding box, archive handler, or hash change.
 
----
+## 4. Visual Design and Brand System
 
-## 4. Visual Design & Brand System
+Enmesh pairs high data density with clean, low-noise industrial surfaces.
 
-Enmesh aims for the precision and restraint of a machined industrial workshop tool—high density without visual noise.
-
-### Surface & Accent Palette
 | Role | Hex | Usage |
 | :--- | :--- | :--- |
-| Canvas | `#0e1014` | Primary app and marketing page background |
-| Elevated Surface | `#14171f` / `#151922` | Cards, drawers, modals, sidebar |
-| Hairline Border | `#222732` / `#262c39` | Crisp 1px structural dividers |
-| Primary Text | `#edf0f5` | Headings, active labels |
+| Canvas | `#0e1014` | Primary app and site background |
+| Card Surface | `#14171f` / `#151922` | Cards, drawers, modals, sidebar |
+| Hairline Border | `#222732` / `#262c39` | Structural 1px dividers |
+| Primary Text | `#edf0f5` | Headings and active labels |
 | Muted Text | `#9aa5b8` / `#7f899c` | Metadata, secondary labels, timestamps |
-| Enmesh / Hub Accent | `#14b8a6` (`#5eead4` highlight) | Primary actions, active focus, Enmesh Hub |
-| Capture Accent | `#f59e0b` (`#fde68a` highlight) | Enmesh Capture extension identity |
-| Studio Accent | `#38bdf8` (`#bae6fd` highlight) | Enmesh Studio CAD identity |
+| Enmesh Hub Accent | `#14b8a6` (`#5eead4` highlight) | Primary actions, focus rings, Enmesh Hub |
+| Capture Accent | `#f59e0b` (`#fde68a` highlight) | Enmesh Capture extension |
+| Studio Accent | `#38bdf8` (`#bae6fd` highlight) | Enmesh Studio CAD workbench |
 
-### Typography
-- **UI & Headings:** `Plus Jakarta Sans` (clean geometric legibility at compact sizes).
-- **Technical Data:** `JetBrains Mono` with `tabular-nums` for dimensions (`mm`/`in`), triangle counts, weights, print times, hashes, and API keys.
+- UI and headings font: `Plus Jakarta Sans`.
+- Measurements, triangle counts, weights, hashes, and API keys font: `JetBrains Mono` with `tabular-nums`.
+- Component logos live in `docs/assets/logos/` on a shared `64x64` dark rounded square (`rx="15"`): `enmesh.svg` (umbrella mesh), `enmesh-hub.svg` (teal hub core), `enmesh-capture.svg` (amber viewfinder crystal), and `enmesh-studio.svg` (sky-blue wireframe).
 
-### Component Brand Family
-All suite marks live in `docs/assets/logos/` and share the same `64×64` machined dark squircle (`rx="15"`), hexagonal precision geometry, and luminous vertex nodes:
-- **Enmesh** (`enmesh.svg`) — Teal woven tessellated hex mesh (umbrella org & `enmesh.app`).
-- **Enmesh Hub** (`enmesh-hub.svg`) — Teal hex with radiating spokes into a central hub core (`apps/web`).
-- **Enmesh Capture** (`enmesh-capture.svg`) — Amber viewfinder brackets locking onto a 3D crystal (`apps/extension`).
-- **Enmesh Studio** (`enmesh-studio.svg`) — Sky-blue CAD wireframe with dashed back edges & parametric top sketch plane.
+## 5. Voice, Copy, and Documentation
 
----
-
-## 5. Voice, Copy & Documentation
-
-- **Speak to makers, not infrastructure checklists:** Lead with tangible workflows (finding parts fast, peeking inside ZIP packs, tracking who holds commercial print rights) rather than deployment internals.
-- **Be precise about rights:** Use clear terms (`Owned`, `Commercial License Held`, `Personal Use Only`, `Third-Party Exclusive`, `Unverified`) rather than ambiguous shorthand like "Can Sell Prints".
-- **Be accurate about third-party tools:** Refer to external slicers and workshop tools (OrcaSlicer, Bambu Studio, PrusaSlicer, Cura, Printbuddy, Spoolman) as supported third-party integrations—never as official partners.
-- **Use Conventional Commits:** Follow [CONTRIBUTING.md](../CONTRIBUTING.md#conventional-commits) for every commit and PR title.
+- Write technical documentation, runbooks, and governance docs in plain English (`simple-english` skill): short sentences, active voice, present or simple past tense, condition before command, one word for one meaning, and zero filler words.
+- Run `ste_lint.py` on edited Markdown docs to remove rule violations before opening a pull request.
+- Talk to makers about real workflows rather than infrastructure checklists on marketing pages.
+- Distinguish the three rights dimensions (`Owned`, `Commercial License Held`, `Personal Use Only`, `Third-Party Exclusive`, `Unverified`) rather than using vague labels.
+- Refer to external tools (OrcaSlicer, Bambu Studio, PrusaSlicer, Cura, FreeCAD, Manyfold, Printbuddy, Spoolman) as independent projects integrated over CLI or open HTTP APIs. Never call them partners.
+- Follow [CONTRIBUTING.md](../CONTRIBUTING.md#conventional-commits) for commit messages and PR titles.

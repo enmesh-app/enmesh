@@ -1,26 +1,24 @@
 ## Summary
 
-<!-- Briefly describe what this PR changes and why. -->
+<!-- Describe what this pull request changes and why. -->
 
 ## Related Issues
 
-<!-- e.g., Closes #123 -->
+<!-- Link related issues, such as Closes #123. -->
 
 ## Checklist
 
-- [ ] PR title follows [Conventional Commits](CONTRIBUTING.md#conventional-commits) (e.g., `feat(web): ...`, `fix(worker): ...`)
+- [ ] PR title follows [Conventional Commits](CONTRIBUTING.md#conventional-commits) (for example `feat(web): ...` or `fix(worker): ...`)
 - [ ] Changes follow [docs/style-guide.md](docs/style-guide.md) and [AGENTS.md](AGENTS.md)
-- [ ] Verified locally:
-  - [ ] `pnpm typecheck`
-  - [ ] `pnpm test`
-  - [ ] `pnpm build` / `pnpm build:site` (as applicable)
-  - [ ] `pnpm test:worker` (if Rust worker changed)
-- [ ] No secrets, `.env` files, or unintended build artifacts are included
+- [ ] Ran `pnpm typecheck`, `pnpm test`, and `pnpm build` locally
+- [ ] Ran `pnpm build:site` (if site or docs changed)
+- [ ] Ran `pnpm test:worker` (if Rust worker changed)
+- [ ] Included zero secrets, `.env` files, or unintended build files
 
 ## AI-Assisted Contribution Disclosure
 
 <!-- See CONTRIBUTING.md#ai-assisted-contributions-policy -->
-- [ ] No significant AI assistance used
-- [ ] AI-assisted (please list tools used and confirm you reviewed and locally verified all generated code):
-  - Tools: <!-- e.g., Claude Code, Antigravity, Codex, Copilot -->
-  - Verification notes: <!-- What you personally reviewed and tested -->
+- [ ] No major AI assistance used
+- [ ] AI-assisted (list tools and state what you reviewed and tested locally):
+  - Tools: <!-- For example Claude Code, Antigravity, Codex, Copilot -->
+  - Testing notes: <!-- What you ran and observed personally -->

@@ -1,22 +1,29 @@
 ---
 title: Introduction to Enmesh
-description: Open-source (MIT), self-hosted SaaS 3D parts library, in-place archive browser, Rust geometry worker, and print workshop hub.
+description: Self-hosted 3D printing suite for CAD design, visual model curation, and browser capture.
 ---
 
-**Enmesh** is an MIT-licensed open-source, self-hosted 3D parts hub designed for makers, print farms, and studios who want commercial-SaaS polish without cloud lock-in or copyleft restrictions.
+Enmesh is a self-hosted, MIT-licensed 3D printing software suite for makers, print farms, and design studios.
 
-![Enmesh Hub catalog showing rendered 3D thumbnails, ZIP contact sheet preview, millimeter dimensions, and workspace usage rights](/screenshots/catalog.png)
+![Enmesh Hub 3D model catalog](/screenshots/catalog.png)
 
-## What makes Enmesh different
+## Components of the Suite
 
-- **3-container Docker footprint, zero Redis:** Runs `app` (Hono API + React 19 SPA), `geometry-worker` (Rust), and `postgres` (PostgreSQL 17 + `pgvector`). Background job queues use `FOR UPDATE SKIP LOCKED` + `LISTEN/NOTIFY` with live SSE UI updates.
-- **Strictly read-only NAS indexing:** Point Enmesh at existing local drives or Synology/TrueNAS mounts (`local_ro`). It never moves, renames, or drops sidecar files into your library folders. Web uploads and derivatives write strictly to your Managed Inbox (`local_rw`) or S3/R2 bucket.
-- **In-place archive VFS:** Browse compressed ZIP model packs with automatic 2×2 3D contact sheets and stream single STL, OBJ, or 3MF members into the Three.js viewer on demand—never forcing full archive extraction.
-- **Rights holder vs. license terms:** Separate what a license permits from *who actually holds it* (`Owned`, `Commercial License Held`, `Personal Use Only`, `Third-Party / Client Exclusive`, `Unverified`), paired with Creator-level merchant tier tracking.
-- **Multi-tenant from Day 1, zero-friction solo:** PostgreSQL Row-Level Security isolates every workspace, while a First-Run Setup Wizard lets a solo homelabber go from `docker compose up` to browsing models in under two minutes.
+The suite connects three focused tools over open HTTP APIs:
 
-## Next steps
+- [Enmesh Studio](/docs/studio/): Builds editable FreeCAD parts from plain language descriptions, opens revisions in desktop FreeCAD, and creates OrcaSlicer G-code with SHA-256 reports.
+- [Enmesh Hub](/docs/getting-started/): Organizes local folders, NAS shares, S3 buckets, and ZIP packs into a visual 3D catalog with Three.js inspection and rights tracking.
+- [Enmesh Capture](/docs/capture/): Planned browser extension that saves web downloads, creator attributions, and Patreon or Tribes packs into your Hub Managed Inbox.
 
-- [Quick Start (Docker Compose)](/docs/getting-started/) — run the full 3-container stack in minutes.
-- [System Architecture](/docs/architecture/) — explore the monorepo, database RLS, and Rust worker pipeline.
-- [The Enmesh Suite](/docs/suite/) — see how Enmesh Hub, Enmesh Capture, and Enmesh Studio fit together.
+## Key Capabilities
+
+- Non-destructive storage: Read-only mounts (`local_ro`) stay untouched on your drive or NAS. Web uploads and derivatives write only to your Managed Inbox (`local_rw`) or S3 bucket.
+- In-place ZIP browsing: Compressed packs render 2x2 3D contact sheets and stream individual `STL`, `OBJ`, and `3MF` entries on demand without extraction.
+- Rights clarity: Track `usageRights`, `rightsHolder`, and `licenseSpdx` separately alongside Creator merchant tiers.
+- Solo or multi-tenant workspaces: PostgreSQL Row-Level Security isolates each workspace, and the First-Run Setup Wizard initializes single-user setups in minutes.
+
+## Next Steps
+
+- [Quick Start (Docker Compose)](/docs/getting-started/): Start the Enmesh Hub stack.
+- [Enmesh Studio Overview](/docs/studio/): Design parts with FreeCAD and slice with OrcaSlicer.
+- [The Enmesh Suite](/docs/suite/): See how Hub, Studio, and Capture fit together.
