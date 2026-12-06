@@ -1,106 +1,107 @@
 ---
 import "../styles/landing.css";
 
-const suiteItems = [
+const suiteCards = [
+  {
+    name: "Enmesh Studio",
+    badge: "Design & Slice",
+    status: "Active",
+    logo: "/logos/enmesh-studio.svg",
+    cardClass: "border-sky-500/30 bg-[#121722] hover:border-sky-400/50",
+    badgeClass: "border-sky-500/30 bg-sky-500/15 text-sky-300",
+    dividerClass: "border-[#1e2636]",
+    ctaClass: "text-sky-400 hover:text-sky-300",
+    statusClass: "text-[#8392aa]",
+    description:
+      "Describe functional parts in plain English, refine editable FreeCAD geometry in the browser or desktop, and generate auditable OrcaSlicer G-code.",
+    href: "/docs/studio/",
+    cta: "Studio docs →",
+  },
   {
     name: "Enmesh Hub",
-    role: "Core 3D Parts Library",
-    logo: "/logos/enmesh-hub.svg",
+    badge: "Library & Core",
     status: "Milestone 1 Live",
-    statusClass: "bg-teal-500/15 text-teal-300 border-teal-500/30",
+    logo: "/logos/enmesh-hub.svg",
+    cardClass: "border-teal-500/40 bg-[#111b1e] ring-1 ring-teal-500/15 hover:border-teal-400/60",
+    badgeClass: "border-teal-500/35 bg-teal-500/15 text-teal-300",
+    dividerClass: "border-[#1c2b2e]",
     ctaClass: "text-[#14b8a6] hover:text-[#2dd4bf]",
+    statusClass: "text-teal-300",
     description:
-      "Fast self-hosted catalog for massive 3D collections with rendered thumbnails, in-place ZIP contact sheets, Three.js inspection, Virtual Model Sets, and rights tracking.",
+      "Index local drives, NAS shares, and ZIP packs in place. Inspect multi-plate 3MFs in Three.js, track rights holders, and launch your slicer in one click.",
     href: "/docs/getting-started/",
-    cta: "Get started with Hub",
+    cta: "Hub quick start →",
   },
   {
     name: "Enmesh Capture",
-    role: "Browser Extension (MV3)",
-    logo: "/logos/enmesh-capture.svg",
+    badge: "Web Ingest",
     status: "Milestone 3",
-    statusClass: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+    logo: "/logos/enmesh-capture.svg",
+    cardClass: "border-amber-500/30 bg-[#171612] hover:border-amber-400/50",
+    badgeClass: "border-amber-500/30 bg-amber-500/15 text-amber-300",
+    dividerClass: "border-[#2a251c]",
     ctaClass: "text-amber-400 hover:text-amber-300",
+    statusClass: "text-[#9a8e76]",
     description:
-      "Chrome, Edge, Brave, and Firefox extension for saving models, creator attributions, and authenticated Patreon or Tribes packs straight into your library.",
+      "Save models, creator attributions, and authenticated Patreon or Tribes packs straight from Chrome, Edge, Brave, or Firefox into your Hub inbox.",
     href: "/docs/capture/",
-    cta: "Read Capture docs",
-  },
-  {
-    name: "Enmesh Studio",
-    role: "Conversational CAD Workbench",
-    logo: "/logos/enmesh-studio.svg",
-    status: "Companion App",
-    statusClass: "bg-sky-500/15 text-sky-300 border-sky-500/30",
-    ctaClass: "text-sky-400 hover:text-sky-300",
-    description:
-      "FreeCAD + OrcaSlicer design workbench pushing parametric revisions, measurements, and sliced G-code directly into Enmesh Hub with full design provenance.",
-    href: "/docs/studio/",
-    cta: "Read Studio docs",
+    cta: "Capture overview →",
   },
 ];
 
-const capabilities = [
+const hubHighlights = [
   {
     title: "Keep your folders the way you like them",
     detail:
-      "Point Enmesh at existing local drives, NAS shares, or S3 buckets without moving files or cluttering folders with sidecar metadata. New uploads land cleanly in your Managed Inbox.",
+      "Point Enmesh Hub at local drives, NAS shares, or S3 buckets without moving files or cluttering folders with sidecar metadata. New uploads land cleanly in your Managed Inbox.",
   },
   {
     title: "Browse ZIP packs without extracting",
     detail:
-      "Compressed model packs show automatic 2×2 3D contact-sheet previews right in the grid. Open and inspect any single STL, OBJ, or 3MF inside an archive on demand.",
-  },
-  {
-    title: "Multi-plate 3MF & instant thumbnails",
-    detail:
-      "Automatically renders crisp 3D thumbnails for STL, 3MF, OBJ, PLY, and GLB while surfacing Bambu Studio and OrcaSlicer plate names, filament swatches, weights, and print times.",
+      "Compressed model packs display automatic 2×2 3D contact-sheet previews in the grid. Inspect or stream any individual STL, OBJ, or 3MF inside an archive on demand.",
   },
   {
     title: "Group loose parts into Virtual Model Sets",
     detail:
-      "Bundle multi-part assemblies, sliced 3MFs, photos, and build notes scattered across folders into a single unified card—without touching the files on disk.",
+      "Bundle multi-part assemblies, sliced 3MFs, photos, and build notes scattered across folders into one unified card—without touching the files on disk.",
   },
   {
     title: "Know who actually holds the license",
     detail:
-      "Track your own original designs, active creator merchant memberships, personal-use downloads, and third-party or client-exclusive files separately—with named rights holders.",
+      "Separate what a license allows from who holds it—tracking Owned, Commercial License Held, Personal Use Only, and Third-Party Exclusive models with named licensors.",
   },
   {
-    title: "Solo workshop or shared studio",
+    title: "Multi-plate 3MF & instant thumbnails",
     detail:
-      "Start with one workspace in minutes, or isolate personal hobby models from print-farm and client catalogs using separate workspaces, SSO, and scoped API keys.",
+      "Automatically renders crisp 3D thumbnails for STL, 3MF, OBJ, PLY, and GLB while surfacing Bambu Studio and OrcaSlicer plate names, filament swatches, and print times.",
+  },
+  {
+    title: "Solo homelab or multi-workspace studio",
+    detail:
+      "Start solo with a two-minute first-run wizard, or run isolated multi-tenant workspaces with SSO/reverse-proxy auth and revocable scoped API keys.",
   },
 ];
 
-const roadmap = [
+const studioSteps = [
   {
-    milestone: "Milestone 1",
-    state: "Available now",
-    active: true,
-    scope:
-      "Virtualized high-density catalog, rendered 3D thumbnails (STL, multi-plate 3MF, OBJ, GLB, PLY), in-place ZIP contact sheets & streaming, Three.js 3D viewer, 1-click slicer handoffs, Virtual Model Sets, 3-part Rights & Licensors, and full Profile & Workspace settings.",
+    step: "01",
+    label: "Prompt or import",
+    detail: "“Mounting bracket for a 2020 extrusion, 42 mm span, M5 countersunk holes, 4 mm wall.”",
   },
   {
-    milestone: "Milestone 2",
-    state: "Next up",
-    active: false,
-    scope:
-      "RAR, 7Z, and TAR/TGZ archive browsing; STEP assembly trees & part colors, FBX, Rhino 3DM, and Fusion F3D support; 7-stage geometry-aware duplicate detection with side-by-side 3D diffing; interactive 3D measurements.",
+    step: "02",
+    label: "Editable FreeCAD revision",
+    detail: "rev_04.FCStd · 42.0 × 24.0 × 18.5 mm · single solid verified · Open in FreeCAD Desktop anytime",
   },
   {
-    milestone: "Milestone 3",
-    state: "Planned",
-    active: false,
-    scope:
-      "Enmesh Capture browser extension (Printables, MakerWorld, Thingiverse, Patreon, Cults3D, MMF, Thangs, GitHub Releases); Print Queue & filament library; opt-in BYOK & local Ollama AI vision tagging and semantic search.",
+    step: "03",
+    label: "Auditable OrcaSlicer slice",
+    detail: "0.20 mm Structural · PETG · 18.4 g · 41 min · SHA-256 report + preset snapshot archived",
   },
   {
-    milestone: "Milestone 4",
-    state: "Future",
-    active: false,
-    scope:
-      "G-code revision tracking and layer previews tied to Model Sets; live printer fleet integrations (Moonraker/Klipper, Bambu LAN, PrusaLink, Spoolman, Printbuddy); cross-slicer 3MF conversion.",
+    step: "04",
+    label: "Hand off to Enmesh Hub",
+    detail: "Push editable .FCStd + .stl + G-code straight into your workshop library or print queue",
   },
 ];
 ---
@@ -111,10 +112,10 @@ const roadmap = [
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0e1014" />
-    <title>Enmesh — Self-Hosted 3D Parts Hub &amp; Workshop Suite</title>
+    <title>Enmesh — Self-Hosted 3D Printing Workshop Suite</title>
     <meta
       name="description"
-      content="Self-hosted 3D parts library, in-place archive browser, interactive Three.js viewer, multi-plate 3MF inspector, and workshop suite."
+      content="Your entire 3D printing workshop, self-hosted. Conversational FreeCAD design in Studio, visual 3D library curation in Hub, and one-click web capture."
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -134,21 +135,29 @@ const roadmap = [
         </a>
 
         <nav aria-label="Primary" class="hidden md:flex items-center gap-7 text-sm text-[#9aa5b8]">
-          <a href="#features" class="transition-colors hover:text-white">Features</a>
           <a href="#suite" class="transition-colors hover:text-white">Suite</a>
-          <a href="#roadmap" class="transition-colors hover:text-white">Roadmap</a>
+          <a href="#studio" class="transition-colors hover:text-white">Studio</a>
+          <a href="#hub" class="transition-colors hover:text-white">Hub</a>
           <a href="/docs/" class="transition-colors hover:text-white">Docs</a>
+          <a
+            href="https://github.com/orgs/enmesh-app/projects/1"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="transition-colors hover:text-white"
+          >
+            Roadmap
+          </a>
         </nav>
 
         <div class="flex items-center gap-2.5">
           <a
-            href="https://github.com/enmesh-app/enmesh"
+            href="https://github.com/enmesh-app"
             class="hidden sm:inline-flex h-9 items-center rounded-lg border border-[#282e3b] bg-[#151820] px-3.5 text-xs font-medium text-[#d7dde8] transition-colors hover:border-[#394154] hover:text-white"
           >
             GitHub
           </a>
           <a
-            href="/docs/getting-started/"
+            href="/docs/"
             class="inline-flex h-9 items-center rounded-lg bg-[#14b8a6] px-4 text-xs font-semibold text-[#061816] transition-colors hover:bg-[#2dd4bf]"
           >
             Get Started
@@ -158,168 +167,52 @@ const roadmap = [
     </header>
 
     <main>
-      <!-- Hero -->
-      <section class="relative border-b border-[#1d222c] overflow-hidden">
-        <!-- Subtle geometric mesh grid backdrop -->
+      <!-- Hero + Interconnected Suite Stage -->
+      <section id="suite" class="relative border-b border-[#1d222c] overflow-hidden">
         <div
           aria-hidden="true"
-          class="pointer-events-none absolute inset-x-0 top-0 h-[420px] opacity-30"
-          style="background-image: radial-gradient(circle at 72% 18%, rgba(20, 184, 166, 0.18), transparent 48%), linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px); background-size: 100% 100%, 48px 48px, 48px 48px;"
+          class="pointer-events-none absolute inset-x-0 top-0 h-[520px] opacity-35"
+          style="background-image: radial-gradient(circle at 76% 12%, rgba(20, 184, 166, 0.2), transparent 46%), radial-gradient(circle at 22% 18%, rgba(56, 189, 248, 0.14), transparent 46%), linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px); background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;"
         ></div>
 
         <div class="relative mx-auto max-w-6xl px-6 pb-16 pt-16 sm:pt-24">
-          <div class="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
-            <div class="lg:col-span-8">
-              <h1 class="text-4xl font-semibold tracking-tight text-white sm:text-5xl lg:text-[56px] lg:leading-[1.06]">
-                A visual home for every 3D model you print.
-              </h1>
-              <p class="mt-5 max-w-2xl text-base leading-relaxed text-[#9aa5b8] sm:text-lg">
-                Turn sprawling folders and ZIP packs into a fast, searchable 3D catalog. Preview
-                every part in Three.js, inspect multi-plate 3MF profiles, track rights holders, and
-                hand off straight to your slicer.
-              </p>
-
-              <div class="mt-8 flex flex-wrap items-center gap-3">
-                <a
-                  href="/docs/getting-started/"
-                  class="inline-flex h-11 items-center rounded-lg bg-[#14b8a6] px-5 text-sm font-semibold text-[#061816] transition-colors hover:bg-[#2dd4bf]"
-                >
-                  Get Started
-                </a>
-                <a
-                  href="/docs/"
-                  class="inline-flex h-11 items-center rounded-lg border border-[#2a303e] bg-[#151922] px-5 text-sm font-medium text-[#e2e7f0] transition-colors hover:border-[#3b4458] hover:bg-[#1a1f2a]"
-                >
-                  Read the Docs
-                </a>
-              </div>
+          <div class="mx-auto max-w-3xl text-center">
+            <div class="inline-flex items-center gap-2 rounded-full border border-[#263142] bg-[#141821]/90 px-3.5 py-1 text-xs text-[#9aa5b8]">
+              <span class="size-1.5 rounded-full bg-[#14b8a6]"></span>
+              Self-hosted 3D printing software suite
             </div>
-
-            <!-- Precision Mesh Emblem Graphic -->
-            <div class="hidden lg:flex lg:col-span-4 justify-end">
-              <div class="relative flex size-52 items-center justify-center rounded-3xl border border-[#242c3b] bg-[#12161f]/90 shadow-2xl">
-                <img
-                  src="/favicon.svg"
-                  alt="Enmesh geometric mesh mark"
-                  width="128"
-                  height="128"
-                  class="size-32 drop-shadow-[0_0_28px_rgba(20,184,166,0.28)]"
-                />
-              </div>
-            </div>
-          </div>
-
-          <!-- Real Product Hero Screenshot -->
-          <div class="mt-14 overflow-hidden rounded-2xl border border-[#262c39] bg-[#14171f] shadow-2xl">
-            <div class="flex items-center justify-between border-b border-[#222732] bg-[#12151c] px-4 py-2.5">
-              <div class="flex items-center gap-2">
-                <span class="size-2.5 rounded-full bg-[#2b3140]"></span>
-                <span class="size-2.5 rounded-full bg-[#2b3140]"></span>
-                <span class="size-2.5 rounded-full bg-[#2b3140]"></span>
-                <span class="ml-2 font-mono text-[11px] text-[#7f899c]">
-                  enmesh.app — Personal Workshop
-                </span>
-              </div>
-              <span class="rounded border border-teal-500/25 bg-teal-500/10 px-2 py-0.5 font-mono text-[10px] text-teal-300">
-                Milestone 1 live build
-              </span>
-            </div>
-            <img
-              src="/screenshots/catalog.png"
-              alt="Enmesh Hub catalog showing rendered 3D thumbnails, a 2-up ZIP contact sheet preview, physical millimeter dimensions, and workspace usage-rights badges"
-              width="1440"
-              height="900"
-              fetchpriority="high"
-              class="block w-full h-auto"
-            />
-          </div>
-        </div>
-      </section>
-
-      <!-- 3D Viewer & Multi-Plate 3MF Spotlight -->
-      <section class="border-b border-[#1d222c] bg-[#11141a]">
-        <div class="mx-auto max-w-6xl px-6 py-20">
-          <div class="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
-            <div class="lg:col-span-5 flex flex-col gap-5">
-              <h2 class="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-                Inspect plates, geometry, and usage rights before you slice.
-              </h2>
-              <p class="text-sm leading-relaxed text-[#9aa5b8]">
-                Open any STL, 3MF, OBJ, PLY, or GLB directly in the interactive Three.js viewport—even
-                individual files nested inside compressed ZIP packs. Review OrcaSlicer and Bambu
-                Studio plate weights and filament swatches, then launch your desktop slicer in one
-                click.
-              </p>
-              <ul class="flex flex-col gap-2.5 text-sm text-[#cdd5e3]">
-                <li class="flex items-start gap-2.5">
-                  <span class="mt-1.5 size-1.5 rounded-full bg-[#14b8a6] shrink-0"></span>
-                  <span>Exact bounding-box dimensions in <code class="text-xs text-teal-300">mm</code> or <code class="text-xs text-teal-300">in</code>, triangle counts, and calculated volume.</span>
-                </li>
-                <li class="flex items-start gap-2.5">
-                  <span class="mt-1.5 size-1.5 rounded-full bg-[#14b8a6] shrink-0"></span>
-                  <span>Distinguish <strong>Owned</strong>, <strong>Commercial License Held</strong>, <strong>Personal Only</strong>, and <strong>Third-Party Exclusive</strong> rights with named licensors.</span>
-                </li>
-                <li class="flex items-start gap-2.5">
-                  <span class="mt-1.5 size-1.5 rounded-full bg-[#14b8a6] shrink-0"></span>
-                  <span>One-click handoffs to OrcaSlicer, Bambu Studio, PrusaSlicer, and Cura.</span>
-                </li>
-              </ul>
-            </div>
-
-            <div class="lg:col-span-7 overflow-hidden rounded-2xl border border-[#262c39] bg-[#14171f] shadow-2xl">
-              <img
-                src="/screenshots/viewer-3mf.png"
-                alt="Enmesh File Detail Drawer displaying an interactive Three.js 3D viewer, 2-plate OrcaSlicer 3MF metadata with filament swatches, and the Rights & Licensing editor"
-                width="1440"
-                height="900"
-                loading="lazy"
-                class="block w-full h-auto"
-              />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Capabilities Grid -->
-      <section id="features" class="border-b border-[#1d222c]">
-        <div class="mx-auto max-w-6xl px-6 py-20">
-          <div class="max-w-2xl">
-            <h2 class="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-              Designed around how makers actually manage models.
-            </h2>
-            <p class="mt-3 text-sm leading-relaxed text-[#9aa5b8]">
-              Fast visual discovery across thousands of files, without forcing you to rebuild your
-              folder structure or hand your collection to a cloud platform.
+            <h1 class="mt-6 text-4xl font-semibold tracking-tight text-white sm:text-5xl lg:text-[56px] lg:leading-[1.06]">
+              Your entire 3D printing workshop, self-hosted.
+            </h1>
+            <p class="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-[#9aa5b8] sm:text-lg">
+              Design editable parts in plain English, organize massive model libraries without
+              touching a folder, and capture new downloads straight from your browser—three focused
+              tools built to work together.
             </p>
+
+            <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
+              <a
+                href="/docs/"
+                class="inline-flex h-11 items-center rounded-lg bg-[#14b8a6] px-5 text-sm font-semibold text-[#061816] transition-colors hover:bg-[#2dd4bf]"
+              >
+                Explore the Docs
+              </a>
+              <a
+                href="https://github.com/enmesh-app"
+                class="inline-flex h-11 items-center rounded-lg border border-[#2a303e] bg-[#151922] px-5 text-sm font-medium text-[#e2e7f0] transition-colors hover:border-[#3b4458] hover:bg-[#1a1f2a]"
+              >
+                View on GitHub
+              </a>
+            </div>
           </div>
 
-          <div class="mt-12 grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-[#232936] bg-[#232936] sm:grid-cols-2 lg:grid-cols-3">
-            {capabilities.map((cap) => (
-              <div class="bg-[#12151c] p-6 flex flex-col gap-2.5">
-                <h3 class="text-sm font-semibold text-white">{cap.title}</h3>
-                <p class="text-xs leading-relaxed text-[#8f9bb0]">{cap.detail}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <!-- The Enmesh Suite -->
-      <section id="suite" class="border-b border-[#1d222c] bg-[#11141a]">
-        <div class="mx-auto max-w-6xl px-6 py-20">
-          <div class="max-w-2xl">
-            <h2 class="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-              The Enmesh Suite
-            </h2>
-            <p class="mt-3 text-sm leading-relaxed text-[#9aa5b8]">
-              From browser capture and parametric CAD generation to library curation and slicer
-              handoffs—connected through clean, open HTTP APIs.
-            </p>
-          </div>
-
-          <div class="mt-10 grid grid-cols-1 gap-5 md:grid-cols-3">
-            {suiteItems.map((item) => (
-              <div class="flex flex-col justify-between rounded-xl border border-[#242a37] bg-[#151922] p-6">
+          <!-- 3-Tool Suite Stage -->
+          <div class="mt-14 grid grid-cols-1 gap-5 md:grid-cols-3">
+            {suiteCards.map((item) => (
+              <a
+                href={item.href}
+                class={`group flex flex-col justify-between rounded-2xl border p-6 transition-colors ${item.cardClass}`}
+              >
                 <div>
                   <div class="flex items-start justify-between gap-3">
                     <img
@@ -329,94 +222,237 @@ const roadmap = [
                       height="44"
                       class="size-11 rounded-xl shadow-md"
                     />
-                    <span class={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${item.statusClass}`}>
-                      {item.status}
+                    <span class={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${item.badgeClass}`}>
+                      {item.badge}
                     </span>
                   </div>
-                  <h3 class="mt-4 text-base font-semibold text-white">{item.name}</h3>
-                  <p class="mt-0.5 text-xs text-[#7f899c]">{item.role}</p>
-                  <p class="mt-3 text-xs leading-relaxed text-[#9aa5b8]">{item.description}</p>
+                  <h2 class="mt-5 text-lg font-semibold text-white">{item.name}</h2>
+                  <p class="mt-2.5 text-xs leading-relaxed text-[#9aa5b8]">{item.description}</p>
                 </div>
-                <a
-                  href={item.href}
-                  class={`mt-6 inline-flex items-center text-xs font-medium transition-colors ${item.ctaClass}`}
-                >
-                  {item.cta}
-                </a>
-              </div>
+                <div class={`mt-6 flex items-center justify-between border-t pt-3.5 text-xs ${item.dividerClass}`}>
+                  <span class={`font-medium transition-colors ${item.ctaClass}`}>{item.cta}</span>
+                  <span class={item.statusClass}>{item.status}</span>
+                </div>
+              </a>
             ))}
           </div>
 
-          <!-- Open API & Third-Party Integrations Callout -->
-          <div class="mt-6 rounded-xl border border-[#242a37] bg-[#151922] p-6 sm:p-7 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-            <div class="max-w-2xl flex flex-col gap-2">
-              <div class="flex items-center gap-2.5">
-                <h3 class="text-base font-semibold text-white">Open API &amp; Third-Party Integrations</h3>
-                <span class="rounded-md border border-[#2e3647] bg-[#1b202c] px-2 py-0.5 text-[11px] font-medium text-[#9aa5b8]">
-                  Extensible HTTP &amp; URI Hooks
-                </span>
-              </div>
-              <p class="text-xs leading-relaxed text-[#9aa5b8]">
-                Connect Enmesh Hub with desktop slicers (OrcaSlicer, Bambu Studio, PrusaSlicer, Cura)
-                and self-hosted workshop tools like Printbuddy or Spoolman via scoped API keys,
-                byte-verified <code class="text-teal-300">.gcode</code> /{" "}
-                <code class="text-teal-300">.3mf</code> handoffs, and webhook callbacks.
-              </p>
-            </div>
+          <!-- Quiet Interlocking Flow Strip -->
+          <div class="mt-5 flex flex-col items-start justify-between gap-3 rounded-xl border border-[#202633] bg-[#12151c]/85 px-5 py-3 text-xs text-[#8f9bb0] sm:flex-row sm:items-center">
+            <p>
+              <strong class="text-sky-300">Studio</strong> pushes parametric revisions &amp; G-code
+              <span class="mx-1.5 text-[#495367]">→</span>
+              <strong class="text-teal-300">Hub</strong> curates libraries &amp; rights
+              <span class="mx-1.5 text-[#495367]">←</span>
+              <strong class="text-amber-300">Capture</strong> saves web downloads
+            </p>
             <a
-              href="/docs/integrations/"
-              class="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-[#2e3647] bg-[#1a1f2b] px-4 text-xs font-semibold text-[#e2e7f0] transition-colors hover:border-[#3f4a60] hover:text-white"
+              href="https://github.com/orgs/enmesh-app/projects/1"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="shrink-0 font-medium text-[#14b8a6] hover:text-[#2dd4bf]"
             >
-              View Integration Docs
+              Roadmap &amp; Project Board ↗
             </a>
           </div>
         </div>
       </section>
 
-      <!-- Public Roadmap -->
-      <section id="roadmap" class="border-b border-[#1d222c]">
+      <!-- Enmesh Studio Spotlight -->
+      <section id="studio" class="border-b border-[#1d222c] bg-[#11141a]">
+        <div class="mx-auto max-w-6xl px-6 py-20">
+          <div class="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
+            <div class="lg:col-span-5 flex flex-col gap-5">
+              <div class="flex items-center gap-3">
+                <img src="/logos/enmesh-studio.svg" alt="" width="32" height="32" class="size-8 rounded-lg" />
+                <span class="text-xs font-semibold uppercase tracking-wider text-sky-400">
+                  Enmesh Studio
+                </span>
+              </div>
+              <h2 class="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+                Describe a part, inspect the solid, and slice with OrcaSlicer.
+              </h2>
+              <p class="text-sm leading-relaxed text-[#9aa5b8]">
+                Build real editable FreeCAD models from natural language—or import an existing
+                <code class="text-xs text-sky-300">.FCStd</code> file—click <strong>Open in FreeCAD</strong> whenever
+                you want desktop control, and generate SHA-256 verified slice reports from your
+                local OrcaSlicer preset catalog.
+              </p>
+              <ul class="flex flex-col gap-2.5 text-sm text-[#cdd5e3]">
+                <li class="flex items-start gap-2.5">
+                  <span class="mt-1.5 size-1.5 rounded-full bg-sky-400 shrink-0"></span>
+                  <span>Isolated CAD worker builds editable single-solid revisions with measured previews.</span>
+                </li>
+                <li class="flex items-start gap-2.5">
+                  <span class="mt-1.5 size-1.5 rounded-full bg-sky-400 shrink-0"></span>
+                  <span>Saving in FreeCAD Desktop automatically imports a child revision back into your thread.</span>
+                </li>
+                <li class="flex items-start gap-2.5">
+                  <span class="mt-1.5 size-1.5 rounded-full bg-sky-400 shrink-0"></span>
+                  <span>Runs locally on loopback or behind an HTTPS proxy with optional OIDC roles.</span>
+                </li>
+              </ul>
+              <div class="pt-1 flex flex-wrap items-center gap-4 text-xs font-medium">
+                <a href="/docs/studio/" class="text-sky-400 hover:text-sky-300">
+                  Read Studio docs →
+                </a>
+                <a
+                  href="https://github.com/enmesh-app/enmesh-studio"
+                  class="text-[#9aa5b8] hover:text-white"
+                >
+                  enmesh-app/enmesh-studio ↗
+                </a>
+              </div>
+            </div>
+
+            <!-- Studio Workflow Visual Card -->
+            <div class="lg:col-span-7 overflow-hidden rounded-2xl border border-[#242c3d] bg-[#121620] shadow-2xl">
+              <div class="flex items-center justify-between border-b border-[#202736] bg-[#0f131b] px-4 py-2.5">
+                <div class="flex items-center gap-2">
+                  <span class="size-2.5 rounded-full bg-[#2b3140]"></span>
+                  <span class="size-2.5 rounded-full bg-[#2b3140]"></span>
+                  <span class="size-2.5 rounded-full bg-[#2b3140]"></span>
+                  <span class="ml-2 font-mono text-[11px] text-[#7f899c]">
+                    Enmesh Studio · Design → Review → Slice
+                  </span>
+                </div>
+                <span class="rounded border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] text-sky-300">
+                  FreeCAD + OrcaSlicer
+                </span>
+              </div>
+              <div class="divide-y divide-[#1e2533] p-5">
+                {studioSteps.map((row) => (
+                  <div class="flex items-start gap-4 py-4 first:pt-1 last:pb-1">
+                    <span class="mt-0.5 rounded-md border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] font-medium text-sky-300 shrink-0">
+                      {row.step}
+                    </span>
+                    <div class="min-w-0">
+                      <div class="text-sm font-semibold text-white">{row.label}</div>
+                      <p class="mt-1 font-mono text-xs leading-relaxed text-[#9aa5b8]">
+                        {row.detail}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Enmesh Hub Spotlight -->
+      <section id="hub" class="border-b border-[#1d222c]">
         <div class="mx-auto max-w-6xl px-6 py-20">
           <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div class="max-w-2xl">
-              <h2 class="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
-                Transparent milestone roadmap
+              <div class="flex items-center gap-3">
+                <img src="/logos/enmesh-hub.svg" alt="" width="32" height="32" class="size-8 rounded-lg" />
+                <span class="text-xs font-semibold uppercase tracking-wider text-[#14b8a6]">
+                  Enmesh Hub
+                </span>
+              </div>
+              <h2 class="mt-4 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+                A visual home for every 3D model you collect or design.
               </h2>
               <p class="mt-3 text-sm leading-relaxed text-[#9aa5b8]">
-                Milestone 1 is running today. Here is what is live and what ships next.
+                Turn sprawling drives and compressed ZIP packs into a fast, searchable 3D catalog—with
+                rendered thumbnails, interactive Three.js inspection, multi-plate 3MF metadata, and
+                clear usage rights.
               </p>
             </div>
             <a
-              href="/docs/roadmap/"
-              class="text-xs font-medium text-[#14b8a6] hover:text-[#2dd4bf]"
+              href="/docs/getting-started/"
+              class="shrink-0 text-xs font-medium text-[#14b8a6] hover:text-[#2dd4bf]"
             >
-              Full roadmap in docs
+              Hub Quick Start →
             </a>
           </div>
 
-          <div class="mt-10 grid grid-cols-1 gap-4 md:grid-cols-2">
-            {roadmap.map((item) => (
-              <div
-                class={`rounded-xl border p-5 flex flex-col gap-2.5 ${
-                  item.active
-                    ? "border-teal-500/35 bg-[#121a1e]"
-                    : "border-[#232936] bg-[#13161e]"
-                }`}
-              >
-                <div class="flex items-center justify-between">
-                  <h3 class="text-sm font-semibold text-white">{item.milestone}</h3>
-                  <span
-                    class={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                      item.active
-                        ? "border-teal-500/35 bg-teal-500/15 text-teal-300"
-                        : "border-[#2c3342] bg-[#191d27] text-[#8f9bb0]"
-                    }`}
-                  >
-                    {item.state}
-                  </span>
-                </div>
-                <p class="text-xs leading-relaxed text-[#9aa5b8]">{item.scope}</p>
+          <!-- Real Hub Screenshots Pair -->
+          <div class="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div class="lg:col-span-7 overflow-hidden rounded-2xl border border-[#262c39] bg-[#14171f] shadow-2xl">
+              <div class="flex items-center justify-between border-b border-[#222732] bg-[#12151c] px-4 py-2">
+                <span class="font-mono text-[11px] text-[#7f899c]">Catalog · ZIP Contact Sheets &amp; Rights</span>
+                <span class="rounded border border-teal-500/25 bg-teal-500/10 px-2 py-0.5 font-mono text-[10px] text-teal-300">
+                  Milestone 1 Live
+                </span>
+              </div>
+              <img
+                src="/screenshots/catalog.png"
+                alt="Enmesh Hub catalog showing rendered 3D thumbnails, a 2-up ZIP contact sheet preview, physical millimeter dimensions, and workspace usage-rights badges"
+                width="1440"
+                height="900"
+                loading="lazy"
+                class="block w-full h-auto"
+              />
+            </div>
+
+            <div class="lg:col-span-5 overflow-hidden rounded-2xl border border-[#262c39] bg-[#14171f] shadow-2xl flex flex-col">
+              <div class="flex items-center justify-between border-b border-[#222732] bg-[#12151c] px-4 py-2">
+                <span class="font-mono text-[11px] text-[#7f899c]">Three.js 3D Viewer &amp; Multi-Plate 3MF</span>
+              </div>
+              <img
+                src="/screenshots/viewer-3mf.png"
+                alt="Enmesh File Detail Drawer displaying an interactive Three.js 3D viewer, 2-plate OrcaSlicer 3MF metadata with filament swatches, and the Rights & Licensing editor"
+                width="1440"
+                height="900"
+                loading="lazy"
+                class="block w-full h-auto"
+              />
+              <div class="flex-1 p-5 flex flex-col justify-center gap-2 border-t border-[#222732] bg-[#12151c]">
+                <h3 class="text-sm font-semibold text-white">Inspect plates, geometry &amp; rights before you slice</h3>
+                <p class="text-xs leading-relaxed text-[#8f9bb0]">
+                  View exact millimeter dimensions, filament color swatches, and named rights holders—then
+                  launch OrcaSlicer, Bambu Studio, PrusaSlicer, or Cura in one click.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Hub Capabilities Grid -->
+          <div class="mt-8 grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-[#232936] bg-[#232936] sm:grid-cols-2 lg:grid-cols-3">
+            {hubHighlights.map((cap) => (
+              <div class="bg-[#12151c] p-6 flex flex-col gap-2">
+                <h3 class="text-sm font-semibold text-white">{cap.title}</h3>
+                <p class="text-xs leading-relaxed text-[#8f9bb0]">{cap.detail}</p>
               </div>
             ))}
+          </div>
+        </div>
+      </section>
+
+      <!-- Open Workshop Integrations Callout -->
+      <section class="border-b border-[#1d222c] bg-[#11141a]">
+        <div class="mx-auto max-w-6xl px-6 py-16">
+          <div class="rounded-2xl border border-[#242a37] bg-[#151922] p-6 sm:p-8 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+            <div class="max-w-2xl flex flex-col gap-2">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <h2 class="text-lg font-semibold text-white">Plays well with the tools you already run</h2>
+                <span class="rounded-md border border-[#2e3647] bg-[#1b202c] px-2 py-0.5 text-[11px] font-medium text-[#9aa5b8]">
+                  Open HTTP APIs &amp; Slicer URIs
+                </span>
+              </div>
+              <p class="text-xs leading-relaxed text-[#9aa5b8]">
+                Enmesh integrates with independent external tools—including FreeCAD, OrcaSlicer,
+                Bambu Studio, PrusaSlicer, Cura, Manyfold, Printbuddy, and Spoolman—over local CLIs,
+                protocol URIs, and scoped API keys. Enmesh is an independent project and is not
+                affiliated with or endorsed by those projects.
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 shrink-0">
+              <a
+                href="/docs/integrations/"
+                class="inline-flex h-10 items-center justify-center rounded-lg border border-[#2e3647] bg-[#1a1f2b] px-4 text-xs font-semibold text-[#e2e7f0] transition-colors hover:border-[#3f4a60] hover:text-white"
+              >
+                Integration Docs
+              </a>
+              <a
+                href="/docs/roadmap/"
+                class="inline-flex h-10 items-center justify-center rounded-lg border border-[#252c3a] bg-transparent px-4 text-xs font-medium text-[#9aa5b8] transition-colors hover:border-[#3b4458] hover:text-white"
+              >
+                Public Roadmap
+              </a>
+            </div>
           </div>
         </div>
       </section>
@@ -428,13 +464,22 @@ const roadmap = [
         <div class="flex items-center gap-2.5">
           <img src="/favicon.svg" alt="" width="22" height="22" class="size-5.5 rounded" />
           <span class="font-medium text-[#cfd6e3]" translate="no">Enmesh</span>
-          <span>· Self-hosted 3D parts hub</span>
+          <span>· Self-hosted 3D printing workshop suite</span>
         </div>
         <div class="flex flex-wrap items-center gap-6">
           <a href="/docs/" class="hover:text-white">Docs</a>
-          <a href="/docs/getting-started/" class="hover:text-white">Quick Start</a>
-          <a href="/docs/integrations/" class="hover:text-white">Integrations</a>
-          <a href="https://github.com/enmesh-app/enmesh" class="hover:text-white">GitHub</a>
+          <a href="/docs/studio/" class="hover:text-white">Studio</a>
+          <a href="/docs/getting-started/" class="hover:text-white">Hub</a>
+          <a href="/docs/roadmap/" class="hover:text-white">Roadmap</a>
+          <a
+            href="https://github.com/orgs/enmesh-app/projects/1"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="hover:text-white"
+          >
+            Project Board
+          </a>
+          <a href="https://github.com/enmesh-app" class="hover:text-white">GitHub</a>
         </div>
       </div>
     </footer>
