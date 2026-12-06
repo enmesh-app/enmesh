@@ -1,6 +1,6 @@
 {
   "name": "enmesh",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Open-source, self-hosted SaaS 3D parts library, archive browser, geometry-aware deduplicator, and print workshop hub",
   "license": "Apache-2.0",

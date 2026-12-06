@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/enmesh-app/enmesh/compare/v0.1.1...v0.1.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **deploy:** allow Cargo.lock workspace version sync during Release Please builds ([#20](https://github.com/enmesh-app/enmesh/issues/20)) ([dc499f5](https://github.com/enmesh-app/enmesh/commit/dc499f583aaa51e501e5eb70aed004ff4095d575))
+
 ## [0.1.1](https://github.com/enmesh-app/enmesh/compare/v0.1.0...v0.1.1) (2026-12-06)
 
 
