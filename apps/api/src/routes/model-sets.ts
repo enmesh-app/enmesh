@@ -1,0 +1,383 @@
+import { Hono } from "hono";
+import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import {
+  CreateModelSetSchema,
+  UpdateModelSetSchema,
+  inferUsageRights,
+  isCommercialAllowed,
+  parseSearchQuery,
+} from "@enmesh/shared";
+import { requireAuth, type AppVariables } from "../auth/middleware.js";
+import {
+  creators,
+  fileEntries,
+  modelSetItems,
+  modelSetTags,
+  modelSets,
+  printRuns,
+  tags,
+  withOrgTx,
+} from "../db/index.js";
+import { z } from "zod";
+
+export const modelSetRoutes = new Hono<{ Variables: AppVariables }>();
+
+modelSetRoutes.use("*", requireAuth);
+
+modelSetRoutes.get("/", async (c) => {
+  const { orgId } = c.get("principal");
+  const q = c.req.query("q") ?? "";
+  const commercialOnly = c.req.query("commercial") === "true";
+  const licenseParam = c.req.query("license");
+  const rightsParam = c.req.query("rights");
+  const creatorId = c.req.query("creatorId");
+  const limit = Math.min(Number(c.req.query("limit") ?? 60), 200);
+  const offset = Math.max(Number(c.req.query("offset") ?? 0), 0);
+
+  const ast = parseSearchQuery(q);
+  const conditions = [eq(modelSets.orgId, orgId)];
+
+  const effectiveRights = rightsParam ?? ast.rightsFilter;
+  if (effectiveRights === "commercial_ready") {
+    conditions.push(inArray(modelSets.usageRights, ["owned", "licensed"]));
+  } else if (effectiveRights === "restricted") {
+    conditions.push(inArray(modelSets.usageRights, ["personal_only", "third_party_exclusive"]));
+  } else if (
+    effectiveRights === "owned" ||
+    effectiveRights === "licensed" ||
+    effectiveRights === "personal_only" ||
+    effectiveRights === "third_party_exclusive" ||
+    effectiveRights === "unverified"
+  ) {
+    conditions.push(eq(modelSets.usageRights, effectiveRights));
+  } else {
+    const effectiveLicense =
+      licenseParam === "commercial" || licenseParam === "non-commercial" || licenseParam === "unknown"
+        ? licenseParam
+        : commercialOnly
+          ? "commercial"
+          : ast.licenseFilter;
+
+    if (effectiveLicense === "commercial") {
+      conditions.push(inArray(modelSets.usageRights, ["owned", "licensed"]));
+    } else if (effectiveLicense === "non-commercial") {
+      conditions.push(inArray(modelSets.usageRights, ["personal_only", "third_party_exclusive"]));
+    } else if (effectiveLicense === "unknown") {
+      conditions.push(eq(modelSets.usageRights, "unverified"));
+    }
+  }
+
+  if (creatorId) {
+    conditions.push(eq(modelSets.creatorId, creatorId));
+  }
+
+  for (const term of ast.terms) {
+    const pattern = `%${term}%`;
+    conditions.push(
+      or(
+        ilike(modelSets.name, pattern),
+        ilike(modelSets.description, pattern),
+        ilike(modelSets.notes, pattern),
+      )!,
+    );
+  }
+
+  const result = await withOrgTx(orgId, async (tx) => {
+    const rows = await tx
+      .select({
+        modelSet: modelSets,
+        creatorName: creators.name,
+      })
+      .from(modelSets)
+      .leftJoin(creators, eq(modelSets.creatorId, creators.id))
+      .where(and(...conditions))
+      .orderBy(desc(modelSets.updatedAt))
+      .limit(limit)
+      .offset(offset);
+
+    const setIds = rows.map((r) => r.modelSet.id);
+    const itemCounts = new Map<string, number>();
+    const tagMap = new Map<string, string[]>();
+
+    if (setIds.length > 0) {
+      const counts = await tx
+        .select({
+          modelSetId: modelSetItems.modelSetId,
+          total: sql<number>`count(*)::int`,
+        })
+        .from(modelSetItems)
+        .where(inArray(modelSetItems.modelSetId, setIds))
+        .groupBy(modelSetItems.modelSetId);
+
+      for (const row of counts) {
+        itemCounts.set(row.modelSetId, row.total);
+      }
+
+      const tagRows = await tx
+        .select({
+          modelSetId: modelSetTags.modelSetId,
+          tagName: tags.name,
+        })
+        .from(modelSetTags)
+        .innerJoin(tags, eq(modelSetTags.tagId, tags.id))
+        .where(inArray(modelSetTags.modelSetId, setIds));
+
+      for (const row of tagRows) {
+        const list = tagMap.get(row.modelSetId) ?? [];
+        list.push(row.tagName);
+        tagMap.set(row.modelSetId, list);
+      }
+    }
+
+    const items = rows.map(({ modelSet, creatorName }) => ({
+      ...modelSet,
+      creatorName: creatorName ?? null,
+      itemCount: itemCounts.get(modelSet.id) ?? 0,
+      tags: tagMap.get(modelSet.id) ?? [],
+    }));
+
+    return { items };
+  });
+
+  return c.json({ items: result.items, limit, offset });
+});
+
+modelSetRoutes.post("/", async (c) => {
+  const { orgId } = c.get("principal");
+  const body = await c.req.json().catch(() => null);
+  const parsed = CreateModelSetSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid Model Set payload", details: parsed.error.flatten() }, 400);
+  }
+
+  const input = parsed.data;
+  const resolvedRights = inferUsageRights(input.usageRights, input.licenseSpdx);
+  const commercial = isCommercialAllowed(
+    input.commercialPrintsAllowed,
+    input.licenseSpdx,
+    resolvedRights,
+  );
+
+  const created = await withOrgTx(orgId, async (tx) => {
+    const [setRow] = await tx
+      .insert(modelSets)
+      .values({
+        orgId,
+        name: input.name,
+        description: input.description,
+        creatorId: input.creatorId ?? null,
+        sourceUrl: input.sourceUrl || null,
+        licenseSpdx: input.licenseSpdx,
+        usageRights: resolvedRights,
+        rightsHolder: input.rightsHolder?.trim() || null,
+        licenseGrantUrl: input.licenseGrantUrl || null,
+        licenseExpiresAt: input.licenseExpiresAt ? new Date(input.licenseExpiresAt) : null,
+        commercialPrintsAllowed: commercial,
+        attributionRequired: input.attributionRequired,
+        sourceTermsUrl: input.sourceTermsUrl || null,
+        notes: input.notes,
+      })
+      .returning();
+
+    if (input.fileEntryIds.length > 0) {
+      await tx
+        .insert(modelSetItems)
+        .values(
+          input.fileEntryIds.map((fileEntryId, idx) => ({
+            modelSetId: setRow!.id,
+            fileEntryId,
+            sortOrder: idx,
+          })),
+        )
+        .onConflictDoNothing();
+    }
+
+    for (const rawTag of input.tags) {
+      const normalized = rawTag.trim().toLowerCase();
+      if (!normalized) continue;
+      let [tagRow] = await tx
+        .select()
+        .from(tags)
+        .where(and(eq(tags.orgId, orgId), eq(tags.name, normalized)))
+        .limit(1);
+      if (!tagRow) {
+        [tagRow] = await tx.insert(tags).values({ orgId, name: normalized }).returning();
+      }
+      if (tagRow) {
+        await tx
+          .insert(modelSetTags)
+          .values({ modelSetId: setRow!.id, tagId: tagRow.id })
+          .onConflictDoNothing();
+      }
+    }
+
+    return setRow!;
+  });
+
+  return c.json(created, 201);
+});
+
+modelSetRoutes.get("/:id", async (c) => {
+  const { orgId } = c.get("principal");
+  const id = c.req.param("id");
+
+  const data = await withOrgTx(orgId, async (tx) => {
+    const [setRow] = await tx
+      .select()
+      .from(modelSets)
+      .where(and(eq(modelSets.id, id), eq(modelSets.orgId, orgId)))
+      .limit(1);
+    if (!setRow) return null;
+
+    const files = await tx
+      .select({
+        file: fileEntries,
+        role: modelSetItems.role,
+        sortOrder: modelSetItems.sortOrder,
+      })
+      .from(modelSetItems)
+      .innerJoin(fileEntries, eq(modelSetItems.fileEntryId, fileEntries.id))
+      .where(eq(modelSetItems.modelSetId, id))
+      .orderBy(modelSetItems.sortOrder);
+
+    const tagRows = await tx
+      .select({ id: tags.id, name: tags.name, color: tags.color })
+      .from(modelSetTags)
+      .innerJoin(tags, eq(modelSetTags.tagId, tags.id))
+      .where(eq(modelSetTags.modelSetId, id));
+
+    const creator = setRow.creatorId
+      ? (
+          await tx
+            .select()
+            .from(creators)
+            .where(and(eq(creators.id, setRow.creatorId), eq(creators.orgId, orgId)))
+            .limit(1)
+        )[0] ?? null
+      : null;
+
+    return {
+      ...setRow,
+      creator,
+      tags: tagRows,
+      files: files.map((f) => ({ ...f.file, role: f.role, sortOrder: f.sortOrder })),
+    };
+  });
+
+  if (!data) return c.json({ error: "Model Set not found" }, 404);
+  return c.json(data);
+});
+
+modelSetRoutes.patch("/:id", async (c) => {
+  const { orgId } = c.get("principal");
+  const id = c.req.param("id");
+  const body = await c.req.json().catch(() => null);
+  const parsed = UpdateModelSetSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid update payload", details: parsed.error.flatten() }, 400);
+  }
+
+  const input = parsed.data;
+  const shouldUpdateRights =
+    input.usageRights !== undefined ||
+    input.commercialPrintsAllowed !== undefined ||
+    input.licenseSpdx !== undefined;
+  const resolvedRights = shouldUpdateRights
+    ? inferUsageRights(input.usageRights, input.licenseSpdx)
+    : undefined;
+  const commercial = shouldUpdateRights
+    ? isCommercialAllowed(input.commercialPrintsAllowed, input.licenseSpdx, resolvedRights)
+    : undefined;
+
+  const updated = await withOrgTx(orgId, async (tx) => {
+    const [row] = await tx
+      .update(modelSets)
+      .set({
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.creatorId !== undefined ? { creatorId: input.creatorId } : {}),
+        ...(input.sourceUrl !== undefined ? { sourceUrl: input.sourceUrl || null } : {}),
+        ...(input.licenseSpdx !== undefined ? { licenseSpdx: input.licenseSpdx } : {}),
+        ...(resolvedRights !== undefined ? { usageRights: resolvedRights } : {}),
+        ...(input.rightsHolder !== undefined
+          ? { rightsHolder: input.rightsHolder?.trim() || null }
+          : {}),
+        ...(input.licenseGrantUrl !== undefined
+          ? { licenseGrantUrl: input.licenseGrantUrl || null }
+          : {}),
+        ...(input.licenseExpiresAt !== undefined
+          ? {
+              licenseExpiresAt: input.licenseExpiresAt ? new Date(input.licenseExpiresAt) : null,
+            }
+          : {}),
+        ...(commercial !== undefined ? { commercialPrintsAllowed: commercial } : {}),
+        ...(input.attributionRequired !== undefined
+          ? { attributionRequired: input.attributionRequired }
+          : {}),
+        ...(input.sourceTermsUrl !== undefined
+          ? { sourceTermsUrl: input.sourceTermsUrl || null }
+          : {}),
+        ...(input.notes !== undefined ? { notes: input.notes } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(modelSets.id, id), eq(modelSets.orgId, orgId)))
+      .returning();
+    return row ?? null;
+  });
+
+  if (!updated) return c.json({ error: "Model Set not found" }, 404);
+  return c.json(updated);
+});
+
+modelSetRoutes.delete("/:id", async (c) => {
+  const { orgId } = c.get("principal");
+  const id = c.req.param("id");
+  const deleted = await withOrgTx(orgId, (tx) =>
+    tx
+      .delete(modelSets)
+      .where(and(eq(modelSets.id, id), eq(modelSets.orgId, orgId)))
+      .returning({ id: modelSets.id }),
+  );
+  if (deleted.length === 0) return c.json({ error: "Model Set not found" }, 404);
+  return c.json({ deleted: true, id });
+});
+
+/**
+ * Print-history callback contract (Printbuddy -> Enmesh Library, architecture.md §6.4).
+ */
+const ReportPrintRunSchema = z.object({
+  status: z.enum(["succeeded", "failed", "cancelled"]),
+  fileEntryId: z.string().uuid().optional(),
+  filamentGrams: z.number().nonnegative().optional(),
+  durationSeconds: z.number().int().nonnegative().optional(),
+  printerName: z.string().max(120).optional(),
+  notes: z.string().max(2000).optional(),
+});
+
+modelSetRoutes.post("/:id/prints", async (c) => {
+  const { orgId } = c.get("principal");
+  const modelSetId = c.req.param("id");
+  const body = await c.req.json().catch(() => null);
+  const parsed = ReportPrintRunSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid print run payload", details: parsed.error.flatten() }, 400);
+  }
+
+  const [created] = await withOrgTx(orgId, (tx) =>
+    tx
+      .insert(printRuns)
+      .values({
+        orgId,
+        modelSetId,
+        fileEntryId: parsed.data.fileEntryId ?? null,
+        status: parsed.data.status,
+        filamentGrams: parsed.data.filamentGrams ?? null,
+        durationSeconds: parsed.data.durationSeconds ?? null,
+        printerName: parsed.data.printerName ?? null,
+        notes: parsed.data.notes ?? null,
+      })
+      .returning(),
+  );
+
+  return c.json(created, 201);
+});

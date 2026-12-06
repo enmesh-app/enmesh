@@ -1,0 +1,11 @@
+{
+  "name": "@enmesh/extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Enmesh Capture Manifest V3 browser extension (Milestone 3 target; scaffolded in Milestone 1)",
+  "license": "Apache-2.0",
+  "scripts": {
+    "typecheck": "echo \"Extension scaffold ready for Milestone 3\"",
+    "test": "echo \"Extension tests scheduled for Milestone 3\""
+  }
+}

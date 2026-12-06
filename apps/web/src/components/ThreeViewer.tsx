@@ -1,0 +1,327 @@
+import { useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
+import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
+import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
+import { ThreeMFLoader } from "three/examples/jsm/loaders/3MFLoader.js";
+import { Button } from "@enmesh/ui";
+import { Eye, Grid3x3, Layers, Pause, Play, RotateCcw } from "lucide-react";
+
+type ShadingMode = "solid" | "wireframe" | "xray";
+
+interface Props {
+  url: string;
+  format: string;
+  defaultShading?: ShadingMode;
+  defaultShowGrid?: boolean;
+  defaultAutoRotate?: boolean;
+  materialColor?: string;
+  className?: string;
+}
+
+export function ThreeViewer({
+  url,
+  format,
+  defaultShading = "solid",
+  defaultShowGrid = true,
+  defaultAutoRotate = false,
+  materialColor = "#2dd4bf",
+  className = "",
+}: Props) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [shading, setShading] = useState<ShadingMode>(defaultShading);
+  const [showGrid, setShowGrid] = useState(defaultShowGrid);
+  const [autoRotate, setAutoRotate] = useState(() => {
+    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return false;
+    }
+    return defaultAutoRotate;
+  });
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const resetViewRef = useRef<(() => void) | null>(null);
+  const modelGroupRef = useRef<THREE.Group | null>(null);
+  const gridRef = useRef<THREE.GridHelper | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0d0f14);
+
+    const width = container.clientWidth || 640;
+    const height = container.clientHeight || 420;
+
+    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 5000);
+    camera.position.set(120, 95, 120);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(width, height);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    container.innerHTML = "";
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.autoRotate = autoRotate;
+    controls.autoRotateSpeed = 1.4;
+    controlsRef.current = controls;
+
+    // Studio 3-point lighting
+    scene.add(new THREE.AmbientLight(0xdbeafe, 0.7));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
+    keyLight.position.set(140, 210, 120);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x5eead4, 0.55);
+    rimLight.position.set(-140, 80, -140);
+    scene.add(rimLight);
+
+    const grid = new THREE.GridHelper(256, 24, 0x363d4d, 0x202530);
+    grid.visible = showGrid;
+    scene.add(grid);
+    gridRef.current = grid;
+
+    const modelGroup = new THREE.Group();
+    scene.add(modelGroup);
+    modelGroupRef.current = modelGroup;
+
+    const frameObject = (object: THREE.Object3D) => {
+      const box = new THREE.Box3().setFromObject(object);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z, 1);
+
+      object.position.x -= center.x;
+      object.position.z -= center.z;
+      object.position.y -= box.min.y;
+
+      const dist = maxDim * 1.75;
+      camera.position.set(dist * 0.85, dist * 0.72, dist * 0.85);
+      controls.target.set(0, size.y * 0.45, 0);
+      controls.update();
+    };
+
+    resetViewRef.current = () => {
+      if (modelGroup.children.length > 0) {
+        frameObject(modelGroup);
+      }
+    };
+
+    let cancelled = false;
+    setStatus("loading");
+    setErrorMsg(null);
+
+    const defaultMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(materialColor),
+      metalness: 0.14,
+      roughness: 0.4,
+    });
+
+    const loadModel = async () => {
+      try {
+        const res = await fetch(url, { credentials: "include" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buffer = await res.arrayBuffer();
+        if (cancelled) return;
+
+        const fmt = format.toLowerCase();
+        let rootObject: THREE.Object3D;
+
+        if (fmt === "stl") {
+          const geom = new STLLoader().parse(buffer);
+          geom.computeVertexNormals();
+          const mesh = new THREE.Mesh(geom, defaultMaterial.clone());
+          mesh.rotation.x = -Math.PI / 2;
+          rootObject = mesh;
+        } else if (fmt === "ply") {
+          const geom = new PLYLoader().parse(buffer);
+          geom.computeVertexNormals();
+          const mesh = new THREE.Mesh(geom, defaultMaterial.clone());
+          mesh.rotation.x = -Math.PI / 2;
+          rootObject = mesh;
+        } else if (fmt === "obj") {
+          const text = new TextDecoder().decode(buffer);
+          const obj = new OBJLoader().parse(text);
+          obj.traverse((child) => {
+            if (child instanceof THREE.Mesh) {
+              child.material = defaultMaterial.clone();
+            }
+          });
+          rootObject = obj;
+        } else if (fmt === "3mf") {
+          const group = new ThreeMFLoader().parse(buffer);
+          group.traverse((child) => {
+            if (child instanceof THREE.Mesh && !child.material) {
+              child.material = defaultMaterial.clone();
+            }
+          });
+          group.rotation.x = -Math.PI / 2;
+          rootObject = group;
+        } else if (fmt === "glb" || fmt === "gltf") {
+          const gltf = await new GLTFLoader().parseAsync(buffer, "");
+          rootObject = gltf.scene;
+        } else {
+          throw new Error(`Interactive preview is not supported for .${fmt} yet`);
+        }
+
+        if (cancelled) return;
+        modelGroup.clear();
+        modelGroup.add(rootObject);
+        frameObject(modelGroup);
+        setStatus("ready");
+      } catch (err) {
+        if (!cancelled) {
+          setStatus("error");
+          setErrorMsg((err as Error).message);
+        }
+      }
+    };
+
+    void loadModel();
+
+    let animId = 0;
+    const animate = () => {
+      animId = requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    const resizeObserver = new ResizeObserver(() => {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (w > 0 && h > 0) {
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      }
+    });
+    resizeObserver.observe(container);
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(animId);
+      resizeObserver.disconnect();
+      controls.dispose();
+      renderer.dispose();
+    };
+  }, [url, format, materialColor]);
+
+  useEffect(() => {
+    const group = modelGroupRef.current;
+    if (!group) return;
+    group.traverse((child) => {
+      if (child instanceof THREE.Mesh && child.material) {
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        for (const mat of mats) {
+          if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhongMaterial) {
+            mat.wireframe = shading === "wireframe";
+            mat.transparent = shading === "xray";
+            mat.opacity = shading === "xray" ? 0.35 : 1.0;
+            mat.depthWrite = shading !== "xray";
+            mat.needsUpdate = true;
+          }
+        }
+      }
+    });
+  }, [shading, status]);
+
+  useEffect(() => {
+    if (gridRef.current) gridRef.current.visible = showGrid;
+  }, [showGrid]);
+
+  useEffect(() => {
+    if (controlsRef.current) controlsRef.current.autoRotate = autoRotate;
+  }, [autoRotate]);
+
+  return (
+    <div
+      className={`relative shrink-0 rounded-xl overflow-hidden border border-border bg-[#0d0f14] ${className}`}
+    >
+      <div ref={containerRef} className="w-full h-full min-h-[340px]" />
+
+      {/* Viewport Control Bar */}
+      <div className="absolute top-3 left-3 flex items-center gap-1 bg-card/90 backdrop-blur border border-border rounded-lg p-1 shadow-md">
+        <Button
+          size="sm"
+          variant={shading === "solid" ? "primary" : "ghost"}
+          onClick={() => setShading("solid")}
+        >
+          <Layers className="size-3.5" aria-hidden="true" />
+          Solid
+        </Button>
+        <Button
+          size="sm"
+          variant={shading === "wireframe" ? "primary" : "ghost"}
+          onClick={() => setShading("wireframe")}
+        >
+          Wire
+        </Button>
+        <Button
+          size="sm"
+          variant={shading === "xray" ? "primary" : "ghost"}
+          onClick={() => setShading("xray")}
+        >
+          <Eye className="size-3.5" aria-hidden="true" />
+          X-Ray
+        </Button>
+        <div className="w-px h-4 bg-border mx-0.5" />
+        <Button
+          size="icon"
+          variant={showGrid ? "secondary" : "ghost"}
+          onClick={() => setShowGrid((v) => !v)}
+          aria-label="Toggle build plate grid"
+          title="Toggle build plate grid"
+        >
+          <Grid3x3 className="size-3.5" aria-hidden="true" />
+        </Button>
+        <Button
+          size="icon"
+          variant={autoRotate ? "secondary" : "ghost"}
+          onClick={() => setAutoRotate((v) => !v)}
+          aria-label={autoRotate ? "Pause turntable rotation" : "Start turntable rotation"}
+          title={autoRotate ? "Pause turntable" : "Turntable rotate"}
+        >
+          {autoRotate ? (
+            <Pause className="size-3.5" aria-hidden="true" />
+          ) : (
+            <Play className="size-3.5" aria-hidden="true" />
+          )}
+        </Button>
+        <Button
+          size="icon"
+          variant="ghost"
+          onClick={() => resetViewRef.current?.()}
+          aria-label="Reset camera"
+          title="Reset camera"
+        >
+          <RotateCcw className="size-3.5" aria-hidden="true" />
+        </Button>
+      </div>
+
+      {status === "loading" && (
+        <div className="absolute inset-0 flex items-center justify-center bg-[#0d0f14]/75 backdrop-blur-xs text-xs text-muted-foreground">
+          Loading 3D geometry…
+        </div>
+      )}
+
+      {status === "error" && (
+        <div className="absolute inset-0 flex items-center justify-center bg-[#0d0f14]/90 p-6 text-center">
+          <div className="flex flex-col gap-1">
+            <p className="text-sm font-medium text-foreground">3D Preview Unavailable</p>
+            <p className="text-xs text-muted-foreground">{errorMsg}</p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

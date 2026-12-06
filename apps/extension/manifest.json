@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Enmesh Capture",
+  "version": "0.1.0",
+  "description": "Capture 3D models, metadata, and creator packs directly into your Enmesh workspace.",
+  "permissions": ["storage", "activeTab", "downloads"],
+  "host_permissions": [
+    "https://www.printables.com/*",
+    "https://makerworld.com/*",
+    "https://www.thingiverse.com/*",
+    "https://www.patreon.com/*",
+    "https://cults3d.com/*",
+    "https://www.myminifactory.com/*",
+    "https://thangs.com/*",
+    "https://github.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Capture to Enmesh",
+    "default_icon": {
+      "128": "icon-128.png"
+    }
+  },
+  "icons": {
+    "128": "icon-128.png"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  }
+}

@@ -1,0 +1,150 @@
+use std::io::Cursor;
+
+use anyhow::Result;
+use image::{ImageFormat, Rgb, RgbImage};
+
+use super::{Triangle, Vec3};
+
+/// Fast pure-Rust headless isometric software Phong-shaded thumbnail rasterizer.
+/// Renders crisp studio-lit 512x512 PNG previews without requiring X11, EGL, or a GPU.
+pub fn render_mesh_thumbnail_png(triangles: &[Triangle], size: u32) -> Result<Vec<u8>> {
+    let w = size as usize;
+    let h = size as usize;
+    let mut img = RgbImage::new(size, size);
+
+    // Subtle dark studio gradient backdrop
+    for y in 0..size {
+        let t = y as f32 / size as f32;
+        let r = (24.0 - t * 10.0) as u8;
+        let g = (26.0 - t * 10.0) as u8;
+        let b = (34.0 - t * 12.0) as u8;
+        for x in 0..size {
+            img.put_pixel(x, y, Rgb([r, g, b]));
+        }
+    }
+
+    if triangles.is_empty() {
+        let mut out = Vec::new();
+        img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)?;
+        return Ok(out);
+    }
+
+    // Compute centroid & bounding radius
+    let mut min = Vec3::new(f32::INFINITY, f32::INFINITY, f32::INFINITY);
+    let mut max = Vec3::new(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+    for t in triangles {
+        for v in [t.a, t.b, t.c] {
+            min.x = min.x.min(v.x);
+            min.y = min.y.min(v.y);
+            min.z = min.z.min(v.z);
+            max.x = max.x.max(v.x);
+            max.y = max.y.max(v.y);
+            max.z = max.z.max(v.z);
+        }
+    }
+    let center = Vec3::new(
+        (min.x + max.x) * 0.5,
+        (min.y + max.y) * 0.5,
+        (min.z + max.z) * 0.5,
+    );
+
+    // Isometric camera basis (azimuth 40 deg, elevation 32 deg, Z-up)
+    let yaw = 40.0_f32.to_radians();
+    let pitch = 32.0_f32.to_radians();
+    let right = Vec3::new(-yaw.sin(), yaw.cos(), 0.0).normalize();
+    let forward = Vec3::new(
+        yaw.cos() * pitch.cos(),
+        yaw.sin() * pitch.cos(),
+        pitch.sin(),
+    )
+    .normalize();
+    let up = forward.cross(right).normalize();
+
+    let project = |v: Vec3| -> (f32, f32, f32) {
+        let p = v.sub(center);
+        (p.dot(right), p.dot(up), p.dot(forward))
+    };
+
+    let mut pmin_x = f32::INFINITY;
+    let mut pmax_x = f32::NEG_INFINITY;
+    let mut pmin_y = f32::INFINITY;
+    let mut pmax_y = f32::NEG_INFINITY;
+    for t in triangles {
+        for v in [t.a, t.b, t.c] {
+            let (px, py, _) = project(v);
+            pmin_x = pmin_x.min(px);
+            pmax_x = pmax_x.max(px);
+            pmin_y = pmin_y.min(py);
+            pmax_y = pmax_y.max(py);
+        }
+    }
+
+    let span = (pmax_x - pmin_x).max(pmax_y - pmin_y).max(1e-5);
+    let scale = (size as f32 * 0.78) / span;
+    let mid_x = (pmin_x + pmax_x) * 0.5;
+    let mid_y = (pmin_y + pmax_y) * 0.5;
+
+    let to_screen = |v: Vec3| -> (f32, f32, f32) {
+        let (px, py, pz) = project(v);
+        let sx = (px - mid_x) * scale + (size as f32 * 0.5);
+        let sy = (size as f32 * 0.5) - (py - mid_y) * scale;
+        (sx, sy, pz)
+    };
+
+    let mut zbuf = vec![f32::NEG_INFINITY; w * h];
+    let key_light = Vec3::new(0.45, -0.35, 0.82).normalize();
+    let rim_light = Vec3::new(-0.7, 0.5, 0.45).normalize();
+
+    // Base studio filament color (cool indigo-slate)
+    let base_rgb = (114.0_f32, 134.0_f32, 232.0_f32);
+
+    for t in triangles {
+        let normal = t.b.sub(t.a).cross(t.c.sub(t.a)).normalize();
+        let n_dot_l = normal.dot(key_light).abs();
+        let rim = normal.dot(rim_light).max(0.0);
+        let intensity = (0.24 + 0.68 * n_dot_l + 0.16 * rim).min(1.15);
+
+        let color = Rgb([
+            (base_rgb.0 * intensity).clamp(0.0, 255.0) as u8,
+            (base_rgb.1 * intensity).clamp(0.0, 255.0) as u8,
+            (base_rgb.2 * intensity).clamp(0.0, 255.0) as u8,
+        ]);
+
+        let (x0, y0, z0) = to_screen(t.a);
+        let (x1, y1, z1) = to_screen(t.b);
+        let (x2, y2, z2) = to_screen(t.c);
+
+        let min_x = x0.min(x1).min(x2).floor().max(0.0) as usize;
+        let max_x = x0.max(x1).max(x2).ceil().min((w - 1) as f32) as usize;
+        let min_y = y0.min(y1).min(y2).floor().max(0.0) as usize;
+        let max_y = y0.max(y1).max(y2).ceil().min((h - 1) as f32) as usize;
+
+        let denom = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2);
+        if denom.abs() < 1e-6 {
+            continue;
+        }
+        let inv_denom = 1.0 / denom;
+
+        for py in min_y..=max_y {
+            let fy = py as f32 + 0.5;
+            for px in min_x..=max_x {
+                let fx = px as f32 + 0.5;
+                let w0 = ((y1 - y2) * (fx - x2) + (x2 - x1) * (fy - y2)) * inv_denom;
+                let w1 = ((y2 - y0) * (fx - x2) + (x0 - x2) * (fy - y2)) * inv_denom;
+                let w2 = 1.0 - w0 - w1;
+                if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
+                    let z = w0 * z0 + w1 * z1 + w2 * z2;
+                    let idx = py * w + px;
+                    if z > zbuf[idx] {
+                        zbuf[idx] = z;
+                        img.put_pixel(px as u32, py as u32, color);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)?;
+    Ok(out)
+}

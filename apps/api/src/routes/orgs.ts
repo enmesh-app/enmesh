@@ -1,0 +1,160 @@
+import { Hono } from "hono";
+import { and, desc, eq, isNull } from "drizzle-orm";
+import { CreateOrganizationSchema } from "@enmesh/shared";
+import { z } from "zod";
+import { generateApiKey } from "../auth/better-auth.js";
+import { requireAuth, type AppVariables } from "../auth/middleware.js";
+import { config } from "../config.js";
+import { apiKeys, db, memberships, organizations, storageSources } from "../db/index.js";
+
+export const orgRoutes = new Hono<{ Variables: AppVariables }>();
+
+orgRoutes.use("*", requireAuth);
+
+orgRoutes.get("/auth/me", async (c) => {
+  const principal = c.get("principal");
+  const orgRows = await db
+    .select({
+      id: organizations.id,
+      name: organizations.name,
+      slug: organizations.slug,
+      isPersonal: organizations.isPersonal,
+      role: memberships.role,
+    })
+    .from(memberships)
+    .innerJoin(organizations, eq(memberships.orgId, organizations.id))
+    .where(eq(memberships.userId, principal.userId));
+
+  return c.json({
+    user: {
+      id: principal.userId,
+      email: principal.email,
+      name: principal.name,
+      isInstanceAdmin: principal.isInstanceAdmin,
+      authMethod: principal.authMethod,
+    },
+    activeOrgId: principal.orgId,
+    activeOrgRole: principal.orgRole,
+    organizations: orgRows,
+    companionUrls: config.companionUrls,
+  });
+});
+
+orgRoutes.get("/orgs", async (c) => {
+  const principal = c.get("principal");
+  const rows = await db
+    .select({
+      id: organizations.id,
+      name: organizations.name,
+      slug: organizations.slug,
+      isPersonal: organizations.isPersonal,
+      role: memberships.role,
+      createdAt: organizations.createdAt,
+    })
+    .from(memberships)
+    .innerJoin(organizations, eq(memberships.orgId, organizations.id))
+    .where(eq(memberships.userId, principal.userId));
+
+  return c.json({ items: rows });
+});
+
+orgRoutes.post("/orgs", async (c) => {
+  const principal = c.get("principal");
+  const body = await c.req.json().catch(() => null);
+  const parsed = CreateOrganizationSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid organization payload", details: parsed.error.flatten() }, 400);
+  }
+
+  const [org] = await db
+    .insert(organizations)
+    .values({
+      name: parsed.data.name,
+      slug: parsed.data.slug,
+      isPersonal: false,
+    })
+    .returning();
+
+  await db.insert(memberships).values({
+    orgId: org!.id,
+    userId: principal.userId,
+    role: "owner",
+  });
+
+  await db.insert(storageSources).values({
+    orgId: org!.id,
+    name: "Managed Inbox",
+    kind: "local_rw",
+    isManagedInbox: true,
+    configJson: { rootPath: `${config.dataDir}/${org!.slug}` },
+  });
+
+  return c.json(org, 201);
+});
+
+const CreateApiKeySchema = z.object({
+  name: z.string().min(1).max(120),
+  scopes: z.array(z.string()).default(["read", "write"]),
+});
+
+orgRoutes.get("/api-keys", async (c) => {
+  const { orgId } = c.get("principal");
+  const rows = await db
+    .select({
+      id: apiKeys.id,
+      name: apiKeys.name,
+      keyPrefix: apiKeys.keyPrefix,
+      scopes: apiKeys.scopes,
+      lastUsedAt: apiKeys.lastUsedAt,
+      expiresAt: apiKeys.expiresAt,
+      createdAt: apiKeys.createdAt,
+    })
+    .from(apiKeys)
+    .where(and(eq(apiKeys.orgId, orgId), isNull(apiKeys.revokedAt)))
+    .orderBy(desc(apiKeys.createdAt));
+
+  return c.json({ items: rows });
+});
+
+orgRoutes.post("/api-keys", async (c) => {
+  const { orgId, userId } = c.get("principal");
+  const body = await c.req.json().catch(() => null);
+  const parsed = CreateApiKeySchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid API key request", details: parsed.error.flatten() }, 400);
+  }
+
+  const { rawKey, prefix, hash } = generateApiKey();
+  const [created] = await db
+    .insert(apiKeys)
+    .values({
+      orgId,
+      userId,
+      name: parsed.data.name,
+      keyPrefix: prefix,
+      keyHash: hash,
+      scopes: parsed.data.scopes,
+    })
+    .returning({
+      id: apiKeys.id,
+      name: apiKeys.name,
+      keyPrefix: apiKeys.keyPrefix,
+      scopes: apiKeys.scopes,
+      createdAt: apiKeys.createdAt,
+    });
+
+  return c.json({ ...created, key: rawKey }, 201);
+});
+
+orgRoutes.delete("/api-keys/:id", async (c) => {
+  const { orgId } = c.get("principal");
+  const id = c.req.param("id");
+  const updated = await db
+    .update(apiKeys)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(apiKeys.id, id), eq(apiKeys.orgId, orgId)))
+    .returning({ id: apiKeys.id });
+
+  if (updated.length === 0) return c.json({ error: "API key not found" }, 404);
+  return c.json({ revoked: true, id });
+});

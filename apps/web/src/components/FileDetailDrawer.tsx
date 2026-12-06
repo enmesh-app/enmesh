@@ -1,0 +1,512 @@
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  LICENSE_TAXONOMY,
+  SLICER_PROTOCOLS,
+  USAGE_RIGHTS_OPTIONS,
+  buildSlicerUri,
+  findLicenseDefinition,
+  getUsageRightsOption,
+  is3DViewableFormat,
+  type UsageRightsStatus,
+  type UserPreferences,
+} from "@enmesh/shared";
+import {
+  Badge,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+  Field,
+  Input,
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@enmesh/ui";
+import {
+  Archive,
+  Box,
+  ChevronDown,
+  Download,
+  ExternalLink,
+  FileText,
+  Layers,
+  Scale,
+  X,
+} from "lucide-react";
+import { api, type FileEntryDto } from "../lib/api.js";
+import { ThreeViewer } from "./ThreeViewer.js";
+
+interface Props {
+  file: FileEntryDto;
+  preferences: UserPreferences;
+  onClose: () => void;
+  onSelectChild: (child: FileEntryDto) => void;
+  onNotify: (msg: string) => void;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatDim(mm: number, unit: "mm" | "in"): string {
+  if (unit === "in") return (mm / 25.4).toFixed(2);
+  return String(Math.round(mm * 10) / 10);
+}
+
+export function FileDetailDrawer({ file, preferences, onClose, onSelectChild, onNotify }: Props) {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  const detailQuery = useQuery({
+    queryKey: ["file-detail", file.id],
+    queryFn: () => api.getFile(file.id),
+  });
+
+  const entry = detailQuery.data?.entry ?? file;
+  const children = detailQuery.data?.children ?? [];
+
+  const [usageRights, setUsageRights] = useState<UsageRightsStatus>(
+    entry.usageRights ?? "unverified",
+  );
+  const [rightsHolder, setRightsHolder] = useState(entry.rightsHolder ?? "");
+  const [licenseSpdx, setLicenseSpdx] = useState(entry.licenseSpdx ?? "UNKNOWN");
+  const [licenseGrantUrl, setLicenseGrantUrl] = useState(entry.licenseGrantUrl ?? "");
+  const [licenseExpiresAt, setLicenseExpiresAt] = useState(
+    entry.licenseExpiresAt ? entry.licenseExpiresAt.slice(0, 10) : "",
+  );
+
+  useEffect(() => {
+    setUsageRights(entry.usageRights ?? "unverified");
+    setRightsHolder(entry.rightsHolder ?? "");
+    setLicenseSpdx(entry.licenseSpdx ?? "UNKNOWN");
+    setLicenseGrantUrl(entry.licenseGrantUrl ?? "");
+    setLicenseExpiresAt(entry.licenseExpiresAt ? entry.licenseExpiresAt.slice(0, 10) : "");
+  }, [
+    entry.id,
+    entry.usageRights,
+    entry.rightsHolder,
+    entry.licenseSpdx,
+    entry.licenseGrantUrl,
+    entry.licenseExpiresAt,
+  ]);
+
+  const saveRights = useMutation({
+    mutationFn: () =>
+      api.updateFile(entry.id, {
+        usageRights,
+        rightsHolder: rightsHolder.trim() || null,
+        licenseSpdx,
+        licenseGrantUrl: licenseGrantUrl.trim() || null,
+        licenseExpiresAt: licenseExpiresAt ? new Date(licenseExpiresAt).toISOString() : null,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["files"] });
+      void queryClient.invalidateQueries({ queryKey: ["file-detail", entry.id] });
+      onNotify("Rights & license saved");
+    },
+  });
+
+  const downloadUrl = api.fileDownloadUrl(entry.id);
+  const absoluteDownloadUrl = `${window.location.origin}${downloadUrl}`;
+  const isTextDocument = entry.format === "md" || entry.format === "txt";
+  const isImageAsset = ["png", "jpg", "jpeg", "webp"].includes(entry.format);
+
+  const textPreviewQuery = useQuery({
+    queryKey: ["file-text-preview", entry.id],
+    queryFn: async () => {
+      const res = await fetch(downloadUrl, { credentials: "include" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return (await res.text()).slice(0, 32_000);
+    },
+    enabled: isTextDocument,
+  });
+
+  const meta = entry.extractedMetaJson ?? {};
+  const unit = preferences.measurementUnit;
+  const primarySlicer =
+    SLICER_PROTOCOLS.find((s) => s.id === preferences.defaultSlicer) ?? SLICER_PROTOCOLS[0]!;
+  const rightsMeta = getUsageRightsOption(entry.usageRights);
+  const selectedRightsMeta = getUsageRightsOption(usageRights);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={entry.filename}
+      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-3xl h-full bg-card border-l border-border flex flex-col overflow-hidden shadow-2xl overscroll-contain">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-border">
+          <div className="min-w-0 flex flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge tone="accent" className="uppercase font-mono">
+                {entry.format}
+              </Badge>
+              {entry.usageRights !== "unverified" && (
+                <Badge tone={rightsMeta.tone}>{rightsMeta.label}</Badge>
+              )}
+              {entry.rightsHolder && (
+                <Badge tone="neutral">Holder: {entry.rightsHolder}</Badge>
+              )}
+              {entry.plateCount && entry.plateCount > 1 && (
+                <Badge tone="neutral">{entry.plateCount} Plates</Badge>
+              )}
+            </div>
+            <h2 className="text-base font-semibold text-foreground truncate">{entry.filename}</h2>
+            <p className="text-xs text-muted-foreground font-mono truncate">
+              {entry.innerPath ? `${entry.relativePath} / ${entry.innerPath}` : entry.relativePath}
+            </p>
+          </div>
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close detail drawer">
+            <X className="size-4" aria-hidden="true" />
+          </Button>
+        </div>
+
+        {/* Scrollable Body */}
+        <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-5">
+          {is3DViewableFormat(entry.format) ? (
+            <ThreeViewer
+              url={downloadUrl}
+              format={entry.format}
+              defaultShading={preferences.viewerDefaultShading}
+              defaultShowGrid={preferences.viewerShowGrid}
+              defaultAutoRotate={preferences.viewerAutoRotate}
+              materialColor={preferences.viewerMaterialColor}
+              className="h-[380px]"
+            />
+          ) : isTextDocument ? (
+            <div className="shrink-0 rounded-xl border border-border bg-background overflow-hidden">
+              <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-card/60">
+                <span className="flex items-center gap-2 text-xs font-medium text-foreground">
+                  <FileText className="size-3.5 text-primary" aria-hidden="true" />
+                  {entry.filename}
+                </span>
+                <span className="text-[11px] font-mono text-muted-foreground uppercase">
+                  {entry.format}
+                </span>
+              </div>
+              <div className="p-5 max-h-80 overflow-y-auto text-xs leading-relaxed text-foreground/90 font-mono whitespace-pre-wrap">
+                {textPreviewQuery.isLoading
+                  ? "Loading document…"
+                  : textPreviewQuery.data ?? "Unable to load document preview."}
+              </div>
+            </div>
+          ) : isImageAsset ? (
+            <div className="rounded-xl border border-border bg-[#0d0f14] overflow-hidden flex items-center justify-center max-h-[380px]">
+              <img
+                src={downloadUrl}
+                alt={entry.filename}
+                className="max-h-[380px] w-auto object-contain"
+              />
+            </div>
+          ) : (
+            <div className="h-40 rounded-xl border border-border bg-background/60 flex flex-col items-center justify-center gap-2 text-muted-foreground">
+              {entry.category === "archive" ? (
+                <Archive className="size-8 text-primary" aria-hidden="true" />
+              ) : (
+                <Box className="size-8 text-muted-foreground" aria-hidden="true" />
+              )}
+              <p className="text-xs">
+                {entry.category === "archive"
+                  ? `In-place ZIP Archive (${children.length} indexed entries)`
+                  : `Companion ${entry.format.toUpperCase()} file`}
+              </p>
+            </div>
+          )}
+
+          {/* Action Bar: Download + Primary Slicer + Slicer DropdownMenu */}
+          <div className="flex flex-wrap items-center gap-2">
+            <a href={downloadUrl} download={entry.filename}>
+              <Button variant="primary" size="sm">
+                <Download className="size-3.5" aria-hidden="true" />
+                Download ({formatBytes(entry.sizeBytes)})
+              </Button>
+            </a>
+
+            {is3DViewableFormat(entry.format) && (
+              <div className="inline-flex items-center">
+                <a
+                  href={buildSlicerUri(primarySlicer.id, absoluteDownloadUrl)}
+                  title={`Open directly in ${primarySlicer.name}`}
+                >
+                  <Button variant="outline" size="sm" className="rounded-r-none border-r-0">
+                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                    Open in {primarySlicer.name}
+                  </Button>
+                </a>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="rounded-l-none px-2"
+                      aria-label="Choose another slicer"
+                    >
+                      <ChevronDown className="size-3.5" aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    <DropdownMenuLabel>Send to Desktop Slicer</DropdownMenuLabel>
+                    <DropdownMenuGroup>
+                      {SLICER_PROTOCOLS.map((slicer) => (
+                        <DropdownMenuItem key={slicer.id} asChild>
+                          <a href={buildSlicerUri(slicer.id, absoluteDownloadUrl)}>
+                            <ExternalLink
+                              className="size-3.5 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                            <span>{slicer.name}</span>
+                            {slicer.id === primarySlicer.id && (
+                              <Badge tone="accent" className="ml-auto">
+                                Default
+                              </Badge>
+                            )}
+                          </a>
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            )}
+          </div>
+
+          {/* Geometry Metrics */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="rounded-lg border border-border bg-background/60 p-3">
+              <p className="text-[11px] text-muted-foreground">Dimensions ({unit})</p>
+              <p className="mt-1 text-sm font-mono font-medium text-foreground tabular-nums">
+                {entry.dimensionsMm
+                  ? `${formatDim(entry.dimensionsMm.x, unit)} × ${formatDim(entry.dimensionsMm.y, unit)} × ${formatDim(entry.dimensionsMm.z, unit)}`
+                  : "—"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-background/60 p-3">
+              <p className="text-[11px] text-muted-foreground">Triangles</p>
+              <p className="mt-1 text-sm font-mono font-medium text-foreground tabular-nums">
+                {meta.triangleCount ? new Intl.NumberFormat().format(meta.triangleCount) : "—"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-background/60 p-3">
+              <p className="text-[11px] text-muted-foreground">Volume</p>
+              <p className="mt-1 text-sm font-mono font-medium text-foreground tabular-nums">
+                {meta.volumeMm3 ? `${(meta.volumeMm3 / 1000).toFixed(1)} cm³` : "—"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-background/60 p-3">
+              <p className="text-[11px] text-muted-foreground">Source Format</p>
+              <p className="mt-1 text-sm font-medium text-foreground truncate">
+                {meta.slicerName ?? entry.format.toUpperCase()}
+              </p>
+            </div>
+          </div>
+
+          {/* Multi-Plate 3MF Breakdown */}
+          {meta.plates && meta.plates.length > 0 && (
+            <div className="rounded-xl border border-border bg-background/50 p-4 flex flex-col gap-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                <Layers className="size-4 text-primary" aria-hidden="true" />
+                <span>3MF Multi-Plate Configuration ({meta.plates.length} plates)</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {meta.plates.map((plate) => (
+                  <div
+                    key={plate.index}
+                    className="rounded-lg border border-border bg-card p-3 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-foreground truncate">
+                        {plate.name || `Plate ${plate.index}`}
+                      </p>
+                      <p className="text-muted-foreground font-mono tabular-nums mt-0.5">
+                        {plate.filamentGrams ? `${plate.filamentGrams.toFixed(1)} g` : ""}
+                        {plate.printTimeSeconds
+                          ? ` · ${Math.round(plate.printTimeSeconds / 60)} min`
+                          : ""}
+                      </p>
+                    </div>
+                    {plate.filamentColors && plate.filamentColors.length > 0 && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        {plate.filamentColors.slice(0, 4).map((hex, i) => (
+                          <span
+                            key={i}
+                            className="size-3.5 rounded-full border border-black/20 dark:border-white/20"
+                            style={{ backgroundColor: hex }}
+                            title={hex}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Rights & Licensing Section (Distinguishes License Terms vs. Rights Holder vs. Your Usage Rights) */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveRights.mutate();
+            }}
+            className="rounded-xl border border-border bg-background/50 p-4 flex flex-col gap-3.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                <Scale className="size-4 text-primary" aria-hidden="true" />
+                <span>Rights &amp; Licensing</span>
+              </div>
+              <Badge tone={selectedRightsMeta.tone}>{selectedRightsMeta.shortLabel}</Badge>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <Field
+                label="Usage rights (this workspace)"
+                description={selectedRightsMeta.description}
+              >
+                <Select
+                  value={usageRights}
+                  onValueChange={(v) => setUsageRights(v as UsageRightsStatus)}
+                >
+                  <SelectTrigger aria-label="Workspace usage rights">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {USAGE_RIGHTS_OPTIONS.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              <Field
+                label="Rights holder / licensor"
+                htmlFor="file-rights-holder"
+                description="Who owns the rights or granted this license (e.g., Self, creator, or client)."
+              >
+                <Input
+                  id="file-rights-holder"
+                  placeholder="Self, Creator Studio, or Client name…"
+                  value={rightsHolder}
+                  onChange={(e) => setRightsHolder(e.target.value)}
+                />
+              </Field>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <Field label="License terms (SPDX / type)">
+                <Select
+                  value={licenseSpdx}
+                  onValueChange={(spdx) => {
+                    setLicenseSpdx(spdx);
+                    if (usageRights === "unverified") {
+                      const def = findLicenseDefinition(spdx);
+                      if (def) setUsageRights(def.defaultUsageRights);
+                    }
+                  }}
+                >
+                  <SelectTrigger aria-label="License terms">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {LICENSE_TAXONOMY.map((lic) => (
+                        <SelectItem key={lic.spdx} value={lic.spdx}>
+                          {lic.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              <Field
+                label="License expiration (optional)"
+                htmlFor="file-license-exp"
+                description="Optional renewal date for merchant tiers or term grants."
+              >
+                <Input
+                  id="file-license-exp"
+                  type="date"
+                  value={licenseExpiresAt}
+                  onChange={(e) => setLicenseExpiresAt(e.target.value)}
+                />
+              </Field>
+            </div>
+
+            <Field label="License / terms URL (optional)" htmlFor="file-license-url">
+              <Input
+                id="file-license-url"
+                type="url"
+                spellCheck={false}
+                placeholder="https://patreon.com/… or contract reference…"
+                value={licenseGrantUrl}
+                onChange={(e) => setLicenseGrantUrl(e.target.value)}
+              />
+            </Field>
+
+            <div className="flex justify-end pt-1">
+              <Button type="submit" size="sm" disabled={saveRights.isPending}>
+                {saveRights.isPending ? "Saving…" : "Save Rights"}
+              </Button>
+            </div>
+          </form>
+
+          {/* In-Place ZIP Archive Members */}
+          {children.length > 0 && (
+            <div className="rounded-xl border border-border bg-background/50 p-4 flex flex-col gap-2.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                <Archive className="size-4 text-primary" aria-hidden="true" />
+                <span>In-Place Archive Contents ({children.length})</span>
+              </div>
+              <div className="divide-y divide-border max-h-64 overflow-y-auto">
+                {children.map((child) => (
+                  <button
+                    key={child.id}
+                    type="button"
+                    onClick={() => onSelectChild(child)}
+                    className="w-full flex items-center justify-between py-2 px-2 hover:bg-accent rounded-md text-left text-xs transition-colors cursor-pointer"
+                  >
+                    <div className="min-w-0 flex items-center gap-2">
+                      <Badge tone="neutral" className="uppercase font-mono shrink-0">
+                        {child.format}
+                      </Badge>
+                      <span className="text-foreground truncate">{child.innerPath}</span>
+                    </div>
+                    <span className="text-muted-foreground font-mono tabular-nums shrink-0 ml-2">
+                      {formatBytes(child.sizeBytes)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
