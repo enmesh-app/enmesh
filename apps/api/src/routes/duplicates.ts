@@ -58,6 +58,7 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
         filename: fileEntries.filename,
         category: fileEntries.category,
         parentArchiveId: fileEntries.parentArchiveId,
+        dimensionsMm: fileEntries.dimensionsMm,
         extractedMetaJson: fileEntries.extractedMetaJson,
       })
       .from(fileEntries)
@@ -187,7 +188,34 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       }
     }
 
-    // Stage 4: Canonical mesh hash
+    // Stage 4: Canonical mesh hash (auto_grouped only when physical dimensions also match within 1%)
+    const dimsById = new Map<string, [number, number, number]>();
+    for (const f of files) {
+      const d = f.dimensionsMm;
+      if (d && Number.isFinite(d.x) && Number.isFinite(d.y) && Number.isFinite(d.z)) {
+        const sorted = [d.x, d.y, d.z].sort((a, b) => a - b) as [number, number, number];
+        dimsById.set(f.id, sorted);
+      }
+    }
+    const allSameScale = (members: string[]): boolean => {
+      let ref: [number, number, number] | null = null;
+      for (const id of members) {
+        const d = dimsById.get(id);
+        if (!d) continue;
+        if (!ref) {
+          ref = d;
+          continue;
+        }
+        for (let axis = 0; axis < 3; axis++) {
+          const denom = Math.max(ref[axis]!, d[axis]!, 1e-3);
+          if (Math.abs(ref[axis]! - d[axis]!) / denom > 0.01) {
+            return false;
+          }
+        }
+      }
+      return true;
+    };
+
     const byCanonical = new Map<string, string[]>();
     for (const fp of fingerprints) {
       if (fp.canonicalMeshHash) {
@@ -198,7 +226,8 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
     }
     for (const members of byCanonical.values()) {
       if (members.length >= 2) {
-        await recordGroup(4, 0.98, "auto_grouped", members);
+        const status = allSameScale(members) ? "auto_grouped" : "open";
+        await recordGroup(4, 0.98, status, members);
       }
     }
 
@@ -268,8 +297,8 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       }
     }
 
-    // Stage 7: Folder / pack Jaccard similarity (>= 0.6)
-    const packs = new Map<string, { repId: string; stems: Set<string> }>();
+    // Stage 7: Folder / pack Jaccard similarity (>= 0.6 over normalized filename stems)
+    const packs = new Map<string, { archiveId: string | null; stems: Map<string, string> }>();
     for (const f of files) {
       if (f.category === "archive") continue;
       const stem = normalizeStem(f.filename);
@@ -285,10 +314,12 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       }
       if (!key) continue;
       const existing = packs.get(key) ?? {
-        repId: f.parentArchiveId ?? f.id,
-        stems: new Set<string>(),
+        archiveId: f.parentArchiveId ?? null,
+        stems: new Map<string, string>(),
       };
-      existing.stems.add(stem);
+      if (!existing.stems.has(stem)) {
+        existing.stems.set(stem, f.id);
+      }
       packs.set(key, existing);
     }
     const packList = [...packs.values()].filter((p) => p.stems.size >= 2);
@@ -296,13 +327,29 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       for (let j = i + 1; j < packList.length; j++) {
         const a = packList[i]!;
         const b = packList[j]!;
-        let inter = 0;
-        for (const s of a.stems) {
-          if (b.stems.has(s)) inter += 1;
+        const sharedStems: string[] = [];
+        for (const s of a.stems.keys()) {
+          if (b.stems.has(s)) sharedStems.push(s);
         }
+        const inter = sharedStems.length;
         const union = a.stems.size + b.stems.size - inter;
         if (union > 0 && inter / union >= 0.6) {
-          await recordGroup(7, inter / union, "open", [a.repId, b.repId]);
+          let members: string[];
+          if (a.archiveId && b.archiveId) {
+            members = [a.archiveId, b.archiveId];
+          } else {
+            const idSet = new Set<string>();
+            for (const s of sharedStems) {
+              const idA = a.stems.get(s);
+              const idB = b.stems.get(s);
+              if (idA) idSet.add(idA);
+              if (idB) idSet.add(idB);
+            }
+            members = [...idSet];
+          }
+          if (members.length >= 2) {
+            await recordGroup(7, inter / union, "open", members);
+          }
         }
       }
     }

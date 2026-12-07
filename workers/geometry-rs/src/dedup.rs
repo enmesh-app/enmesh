@@ -17,6 +17,7 @@ struct FileDedupRow {
     filename: String,
     category: String,
     parent_archive_id: Option<Uuid>,
+    dimensions_mm: Option<Value>,
     extracted_meta_json: Option<Value>,
 }
 
@@ -48,7 +49,7 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
 
     let files: Vec<FileDedupRow> = sqlx::query_as(
         r#"
-        SELECT id, storage_source_id, sha256, relative_path, filename, category, parent_archive_id, extracted_meta_json
+        SELECT id, storage_source_id, sha256, relative_path, filename, category, parent_archive_id, dimensions_mm, extracted_meta_json
         FROM file_entries
         WHERE org_id = $1
         ORDER BY created_at ASC
@@ -141,7 +142,11 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         }
     }
 
-    // Stage 4: Canonical mesh hash (cross-format exact geometry)
+    // Stage 4: Canonical mesh hash (auto_grouped only when physical dimensions also match within 1%)
+    let dims_by_id: HashMap<Uuid, [f64; 3]> = files
+        .iter()
+        .filter_map(|f| parse_sorted_dims(f.dimensions_mm.as_ref()).map(|d| (f.id, d)))
+        .collect();
     let mut by_canonical: HashMap<String, Vec<Uuid>> = HashMap::new();
     for row in &canonical_rows {
         by_canonical
@@ -151,7 +156,9 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
     }
     for members in by_canonical.values() {
         if members.len() >= 2 && register_group(members) {
-            insert_group(&mut tx, job.org_id, 4, 0.98, "auto_grouped", members).await?;
+            let same_scale = all_same_physical_scale(members, &dims_by_id);
+            let status = if same_scale { "auto_grouped" } else { "open" };
+            insert_group(&mut tx, job.org_id, 4, 0.98, status, members).await?;
             created_groups += 1;
         }
     }
@@ -235,7 +242,11 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
     }
 
     // Stage 7: Folder / pack Jaccard similarity (>= 0.6 over normalized filename stems)
-    let mut packs: HashMap<String, (Uuid, HashSet<String>)> = HashMap::new();
+    struct PackInfo {
+        archive_id: Option<Uuid>,
+        stems: HashMap<String, Uuid>,
+    }
+    let mut packs: HashMap<String, PackInfo> = HashMap::new();
     for f in &files {
         if f.category == "archive" {
             continue;
@@ -251,24 +262,48 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         } else {
             continue;
         };
-        let entry = packs
-            .entry(pack_key)
-            .or_insert_with(|| (f.parent_archive_id.unwrap_or(f.id), HashSet::new()));
-        entry.1.insert(stem);
+        let entry = packs.entry(pack_key).or_insert_with(|| PackInfo {
+            archive_id: f.parent_archive_id,
+            stems: HashMap::new(),
+        });
+        entry.stems.entry(stem).or_insert(f.id);
     }
-    let pack_list: Vec<(Uuid, HashSet<String>)> = packs
+    let pack_list: Vec<PackInfo> = packs
         .into_values()
-        .filter(|(_, stems)| stems.len() >= 2)
+        .filter(|p| p.stems.len() >= 2)
         .collect();
     for i in 0..pack_list.len() {
         for j in (i + 1)..pack_list.len() {
-            let inter = pack_list[i].1.intersection(&pack_list[j].1).count();
-            let union = pack_list[i].1.union(&pack_list[j].1).count();
+            let shared_stems: Vec<&String> = pack_list[i]
+                .stems
+                .keys()
+                .filter(|k| pack_list[j].stems.contains_key(*k))
+                .collect();
+            let inter = shared_stems.len();
+            let union = pack_list[i].stems.len() + pack_list[j].stems.len() - inter;
             if union > 0 {
                 let jaccard = (inter as f64) / (union as f64);
                 if jaccard >= 0.6 {
-                    let members = [pack_list[i].0, pack_list[j].0];
-                    if register_group(&members) {
+                    let members: Vec<Uuid> = match (pack_list[i].archive_id, pack_list[j].archive_id) {
+                        (Some(a), Some(b)) => vec![a, b],
+                        _ => {
+                            let mut ids = Vec::with_capacity(shared_stems.len() * 2);
+                            for stem in &shared_stems {
+                                if let Some(&id_a) = pack_list[i].stems.get(*stem) {
+                                    if !ids.contains(&id_a) {
+                                        ids.push(id_a);
+                                    }
+                                }
+                                if let Some(&id_b) = pack_list[j].stems.get(*stem) {
+                                    if !ids.contains(&id_b) {
+                                        ids.push(id_b);
+                                    }
+                                }
+                            }
+                            ids
+                        }
+                    };
+                    if members.len() >= 2 && register_group(&members) {
                         insert_group(&mut tx, job.org_id, 7, jaccard, "open", &members).await?;
                         created_groups += 1;
                     }
@@ -322,6 +357,39 @@ async fn insert_group(
     }
 
     Ok(())
+}
+
+fn parse_sorted_dims(val: Option<&Value>) -> Option<[f64; 3]> {
+    let obj = val?.as_object()?;
+    let mut d = [
+        obj.get("x")?.as_f64()?,
+        obj.get("y")?.as_f64()?,
+        obj.get("z")?.as_f64()?,
+    ];
+    if !d.iter().all(|v| v.is_finite() && *v >= 0.0) {
+        return None;
+    }
+    d.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    Some(d)
+}
+
+fn all_same_physical_scale(members: &[Uuid], dims: &HashMap<Uuid, [f64; 3]>) -> bool {
+    let mut reference: Option<[f64; 3]> = None;
+    for id in members {
+        if let Some(&d) = dims.get(id) {
+            if let Some(r) = reference {
+                for axis in 0..3 {
+                    let denom = r[axis].max(d[axis]).max(1e-3);
+                    if (r[axis] - d[axis]).abs() / denom > 0.01 {
+                        return false;
+                    }
+                }
+            } else {
+                reference = Some(d);
+            }
+        }
+    }
+    true
 }
 
 fn normalize_stem(filename: &str) -> String {
