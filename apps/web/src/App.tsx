@@ -1218,6 +1218,14 @@ export function App() {
                         key={ms.id}
                         className="rounded-xl border border-border bg-card p-4 flex flex-col gap-2.5"
                       >
+                        {ms.coverThumbnailKey && currentOrgId && (
+                          <img
+                            src={api.modelSetCoverUrl(ms.id, currentOrgId)}
+                            alt=""
+                            loading="lazy"
+                            className="aspect-video w-full rounded-lg bg-muted object-contain"
+                          />
+                        )}
                         <div className="flex items-start justify-between gap-2">
                           <h3 className="text-sm font-semibold text-foreground truncate">
                             {ms.name}

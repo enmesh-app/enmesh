@@ -20,6 +20,7 @@ import {
   withOrgTx,
 } from "../db/index.js";
 import { z } from "zod";
+import { createDerivativesDriver } from "../storage/index.js";
 
 export const modelSetRoutes = new Hono<{ Variables: AppVariables }>();
 
@@ -237,6 +238,34 @@ modelSetRoutes.post("/", async (c) => {
 
   if (!created) return c.json({ error: "Selected files or creator unavailable." }, 404);
   return c.json(created, 201);
+});
+
+modelSetRoutes.get("/:id/cover", async (c) => {
+  const id = z.string().uuid().safeParse(c.req.param("id"));
+  if (!id.success) return c.json({ error: "Invalid Model Set ID" }, 400);
+  const { orgId } = c.get("principal");
+  const [model] = await withOrgTx(orgId, (tx) =>
+    tx
+      .select({ key: modelSets.coverThumbnailKey })
+      .from(modelSets)
+      .where(and(eq(modelSets.id, id.data), eq(modelSets.orgId, orgId)))
+      .limit(1),
+  );
+  const key = model?.key;
+  const format = key?.match(/\.(png|jpg|webp)$/)?.[1];
+  if (!key || !format) return c.json({ error: "Model Set cover unavailable" }, 404);
+  try {
+    const bytes = await createDerivativesDriver().readBytes(key);
+    return new Response(new Uint8Array(bytes), {
+      headers: {
+        "Content-Type": format === "jpg" ? "image/jpeg" : `image/${format}`,
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  } catch {
+    return c.json({ error: "Model Set cover unavailable" }, 404);
+  }
 });
 
 modelSetRoutes.get("/:id", async (c) => {

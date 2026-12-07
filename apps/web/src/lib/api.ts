@@ -436,6 +436,8 @@ export const api = {
   },
   createModelSet: (input: CreateModelSetInput) =>
     apiFetch<ModelSetDto>("/api/v1/model-sets", { method: "POST", body: JSON.stringify(input) }),
+  modelSetCoverUrl: (id: string, orgId: string) =>
+    `/api/v1/model-sets/${id}/cover?org_id=${encodeURIComponent(orgId)}`,
 
   listCreators: () => apiFetch<{ items: CreatorDto[] }>("/api/v1/creators"),
   createCreator: (input: CreateCreatorInput) =>
