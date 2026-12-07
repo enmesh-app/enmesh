@@ -1,10 +1,16 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import crypto from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { triageDuplicatePair } from "../ai/typesafe.js";
 import { createApp } from "../app.js";
 import {
   apiKeys,
+  duplicateGroupItems,
+  duplicateGroups,
+  modelSetItems,
   db,
   fileEntries,
   geometryFingerprints,
@@ -523,4 +529,92 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
     expect(state?.matchConfidence).toBe(1);
     expect(state?.geometryCosineSimilarity).toBeNull();
   });
+  it("rejects read-only trash on the server and leaves the original file and catalog intact", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "enmesh-ro-"));
+    const original = Buffer.from("read-only mesh fixture");
+    try {
+      await fs.writeFile(path.join(root, "original.stl"), original);
+      const { groupId, fileIds } = await seedReview(root, "local_ro");
+      const trash = { action: "trash", fileId: fileIds[0] };
+      expect((await resolveGroup(groupId, trash, tokenB)).status).toBe(404);
+      const refused = await resolveGroup(groupId, trash);
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({ error: expect.stringContaining("Read-only") });
+      const alias = await seedReview(root, "local_rw", orgBId);
+      expect((await resolveGroup(alias.groupId, { action: "trash", fileId: alias.fileIds[0] }, tokenB)).status).toBe(403);
+      expect(await fs.readdir(root)).toEqual(["original.stl"]);
+      expect(await fs.readFile(path.join(root, "original.stl"))).toEqual(original);
+      const [file] = await withOrgTx(orgAId, tx => tx.select().from(fileEntries).where(eq(fileEntries.id, fileIds[0]!)));
+      expect(file).toMatchObject({ isHidden: false, trashState: null });
+      expect((await resolveGroup(groupId, { action: "hide", fileId: fileIds[0] })).status).toBe(200);
+      expect(await fs.readFile(path.join(root, "original.stl"))).toEqual(original);
+      const list = await app.request("/api/v1/files?q=original.stl", { headers: { "X-API-Key": tokenA } });
+      const catalog = await list.json() as { items: { id: string }[] };
+      expect(catalog.items.map(f => f.id)).not.toContain(fileIds[0]);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("moves writable files into recoverable trash and retries restore without overwriting a replacement", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "enmesh-rw-"));
+    const original = path.join(root, "original.stl");
+    try {
+      await fs.writeFile(original, "mesh");
+      const { groupId, fileIds } = await seedReview(root, "local_rw");
+      const fileId = fileIds[0]!;
+      expect((await resolveGroup(groupId, { action: "trash", fileId })).status).toBe(200);
+      await expect(fs.stat(original)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await fs.readFile(path.join(root, ".enmesh-trash", fileId), "utf8")).toBe("mesh");
+      const bytes = await app.request(`/api/v1/files/${fileId}/download`, { headers: { "X-API-Key": tokenA } });
+      expect(bytes.status).toBe(404);
+      const foreignTrash = await app.request("/api/v1/duplicates/trash", { headers: { "X-API-Key": tokenB } });
+      expect(await foreignTrash.json()).toEqual({ items: [] });
+      const request = (op: string) => app.request(`/api/v1/duplicates/trash/${fileId}/${op}`,
+        { method: "POST", headers: { "X-API-Key": tokenA } });
+      await fs.writeFile(original, "replacement");
+      expect((await request("restore")).status).toBe(409);
+      expect(await fs.readFile(original, "utf8")).toBe("replacement");
+      await fs.unlink(original);
+      expect((await request("retry")).status).toBe(200);
+      expect(await fs.readFile(original, "utf8")).toBe("mesh");
+      const [file] = await withOrgTx(orgAId, tx => tx.select().from(fileEntries).where(eq(fileEntries.id, fileId)));
+      expect(file).toMatchObject({ isHidden: false, trashState: null });
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("resolves only the reviewed group membership and creates one set on concurrent requests", async () => {
+    const { groupId, fileIds } = await seedReview("/unused", "local_ro");
+    expect((await resolveGroup(groupId, { action: "merge", name: "Test", memberIds: [fileIds[0], crypto.randomUUID()] })).status).toBe(409);
+    const merge = { action: "merge", name: "Test", memberIds: fileIds };
+    const responses = await Promise.all([resolveGroup(groupId, merge), resolveGroup(groupId, merge)]);
+    expect(responses.map(r => r.status).sort()).toEqual([200, 409]);
+    const rows = await withOrgTx(orgAId, tx => tx.select().from(modelSetItems).where(inArray(modelSetItems.fileEntryId, fileIds)));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.modelSetId).toBe(rows[1]!.modelSetId);
+    const second = await seedReview("/unused", "local_ro");
+    expect((await resolveGroup(second.groupId, { action: "keep_both", memberIds: second.fileIds })).status).toBe(200);
+  });
+
+  function resolveGroup(groupId: string, input: object, token = tokenA) {
+    return app.request(`/api/v1/duplicates/${groupId}/resolve`, {
+      method: "POST", headers: { "X-API-Key": token, "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+  }
+
+  async function seedReview(rootPath: string, kind: "local_ro" | "local_rw", orgId = orgAId) {
+    return withOrgTx(orgId, async tx => {
+      const [source] = await tx.insert(storageSources).values({ orgId, name: "Review", kind, configJson: {rootPath} }).returning();
+      const files = await tx.insert(fileEntries).values(["original.stl", "other.stl"].map(filename => ({
+        orgId, storageSourceId: source!.id, filename, relativePath: filename, format: "stl", category: "mesh",
+      }))).returning();
+      const [group] = await tx.insert(duplicateGroups).values({orgId, matchStage: 1, confidence: 1, resolutionStatus: "auto_grouped"}).returning();
+      await tx.insert(duplicateGroupItems).values(files.map(file => ({ groupId: group!.id, fileEntryId: file.id })));
+      return {groupId: group!.id, fileIds: files.map(f => f.id)};
+    });
+  }
+
 });

@@ -31,5 +31,6 @@ export interface StorageDriver {
   listObjects(prefix?: string): AsyncIterable<StorageObjectStat>;
 
   writeBytes(relativePath: string, data: Buffer): Promise<StorageObjectStat>;
+  moveRecoverably(from: string, to: string): Promise<void>;
   deleteObject(relativePath: string): Promise<void>;
 }

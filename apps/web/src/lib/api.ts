@@ -1,4 +1,5 @@
 import type {
+  ResolveDuplicate,
   CommercialMembershipStatus,
   CreateCreatorInput,
   CreateIntegrationInput,
@@ -232,7 +233,39 @@ export interface JobDto {
   createdAt: string;
 }
 
+export interface DuplicateMember {
+  fileEntryId: string;
+  filename: string;
+  relativePath: string;
+  innerPath: string | null;
+  parentArchiveId: string | null;
+  format: string;
+  sourceKind: StorageSourceKind;
+  sourceName: string;
+  dimensionsMm: DimensionsMm | null;
+  extractedMetaJson: ExtractedMeta;
+  usageRights: UsageRightsStatus;
+  rightsHolder: string | null;
+  licenseSpdx: string;
+  thumbnailKey: string | null;
+}
+
+export interface DuplicateGroup {
+  id: string;
+  matchStage: number;
+  confidence: number;
+  items: DuplicateMember[];
+}
+
 export const api = {
+  duplicateReview: (offset: number) =>
+    apiFetch<{ items: DuplicateGroup[]; total: number }>(`/api/v1/duplicates?status=review&limit=1&offset=${offset}`),
+  resolveDuplicate: (id: string, input: ResolveDuplicate) =>
+    apiFetch(`/api/v1/duplicates/${id}/resolve`, { method: "POST", body: JSON.stringify(input) }),
+  scanDuplicates: () => apiFetch("/api/v1/duplicates/scan?sync=true", { method: "POST" }),
+  listDuplicateTrash: () => apiFetch<{items: { fileId: string; filename: string; path: string; state: "trashing" | "trashed" | "restoring" }[]}>("/api/v1/duplicates/trash"),
+  recoverDuplicate: (id: string, operation: "restore" | "retry") =>
+    apiFetch(`/api/v1/duplicates/trash/${id}/${operation}`, { method: "POST" }),
   getSetupStatus: () => apiFetch<SetupStatus>("/api/v1/setup/status"),
   initSetup: (data: SetupInitRequest) =>
     apiFetch("/api/v1/setup/init", { method: "POST", body: JSON.stringify(data) }),

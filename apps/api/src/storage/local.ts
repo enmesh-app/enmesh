@@ -102,6 +102,65 @@ export class LocalStorageDriver implements StorageDriver {
     };
   }
 
+  async overlapsReadOnlyRoot(relativePath: string, readOnlyRoots: string[]): Promise<boolean> {
+    // Resolve through the nearest existing ancestor, including when Trash does not exist yet.
+    const canonical = async (filename: string): Promise<string> => {
+      try {
+        return await fsp.realpath(filename);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+        return path.join(await canonical(path.dirname(filename)), path.basename(filename));
+      }
+    };
+    const locations = await Promise.all([
+      canonical(this.resolveConfinedPath(relativePath)),
+      canonical(this.resolveConfinedPath(".enmesh-trash")),
+    ]);
+    for (const root of readOnlyRoots) {
+      const protectedPath = await canonical(path.resolve(root));
+      if (locations.some(location => location === protectedPath || location.startsWith(protectedPath + path.sep))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async moveRecoverably(from: string, to: string): Promise<void> {
+    if (this.isReadOnly) throw new ReadOnlyStorageError();
+    const root = await fsp.realpath(this.rootDir);
+    const confined = async (key: string, createTrashDir: boolean) => {
+      const full = this.resolveConfinedPath(key);
+      const directory = path.dirname(full);
+      if (createTrashDir && directory === path.join(this.rootDir, ".enmesh-trash")) {
+        await fsp.mkdir(directory, { recursive: true });
+      }
+      const parent = await fsp.realpath(directory);
+      if (parent !== root && !parent.startsWith(root + path.sep)) throw new PathConfinementError();
+      return path.join(parent, path.basename(full));
+    };
+    const source = await confined(from, false);
+    const destination = await confined(to, true);
+    const stat = async (filename: string) => {
+      try {
+        const item = await fsp.lstat(filename);
+        if (!item.isFile()) throw new Error("Trash can move regular files only.");
+        return item;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw err;
+      }
+    };
+    const original = await stat(source);
+    const copy = await stat(destination);
+    if (!original && copy) return; // A retry after unlink but before the database commit.
+    if (!original) throw new Error("The source file is missing.");
+    if (copy && (copy.dev !== original.dev || copy.ino !== original.ino)) {
+      throw new Error("Another file occupies the destination.");
+    }
+    if (!copy) await fsp.link(source, destination);
+    await fsp.unlink(source);
+  }
+
   async deleteObject(relativePath: string): Promise<void> {
     if (this.isReadOnly) {
       throw new ReadOnlyStorageError(

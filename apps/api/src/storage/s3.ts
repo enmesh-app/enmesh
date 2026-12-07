@@ -1,4 +1,11 @@
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CopyObjectCommand,
+  CreateMultipartUploadCommand,
+  UploadPartCopyCommand,
+  type CompletedPart,
+  type HeadObjectCommandOutput,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -132,6 +139,72 @@ export class S3StorageDriver implements StorageDriver {
       sizeBytes: data.byteLength,
       mtimeMs: Date.now(),
     };
+  }
+
+  async moveRecoverably(from: string, to: string): Promise<void> {
+    const head = async (key: string) => {
+      try {
+        return await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      } catch (err) {
+        if ((err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404) return null;
+        throw err;
+      }
+    };
+    const source = this.toKey(from);
+    const destination = this.toKey(to);
+    const original = await head(source);
+    const copy = await head(destination);
+    if (!original && copy) return;
+    if (!original?.ETag) throw new Error("The source object is missing.");
+    // Identify our own copy after an interrupted copy/delete operation.
+    if (copy && copy.Metadata?.["enmesh-move"] !== original.ETag.replaceAll('"', "")) {
+      throw new Error("Another object occupies the destination.");
+    }
+    if (!copy) await this.copyForMove(source, destination, original, original.ETag);
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: source, IfMatch: original.ETag }));
+  }
+
+  private async copyForMove(source: string, destination: string, original: HeadObjectCommandOutput, etag: string) {
+    const target = { Bucket: this.bucket, Key: destination };
+    const attributes = {
+      Metadata: { ...original.Metadata, "enmesh-move": etag.replaceAll('"', "") },
+      ContentType: original.ContentType, ContentDisposition: original.ContentDisposition,
+      ContentEncoding: original.ContentEncoding, ContentLanguage: original.ContentLanguage,
+      CacheControl: original.CacheControl, Expires: original.Expires,
+    };
+    const copy = {
+      CopySource: [this.bucket, ...source.split("/")].map(encodeURIComponent).join("/"),
+      CopySourceIfMatch: etag,
+    };
+    const size = original.ContentLength ?? 0;
+    const partSize = Math.max(64 * 1024 * 1024, Math.ceil(size / 10000));
+    if (size <= partSize) {
+      await this.client.send(new CopyObjectCommand({
+        ...target, ...copy, ...attributes, MetadataDirective: "REPLACE", IfNoneMatch: "*",
+      }));
+      return;
+    }
+    const { UploadId } = await this.client.send(new CreateMultipartUploadCommand({ ...target, ...attributes }));
+    if (!UploadId) throw new Error("Storage did not start the multipart copy.");
+    const upload = { ...target, UploadId };
+    try {
+      const parts: CompletedPart[] = [];
+      for (let start = 0; start < size; start += partSize) {
+        const PartNumber = parts.length + 1;
+        const result = await this.client.send(new UploadPartCopyCommand({
+          ...upload, ...copy, PartNumber,
+          CopySourceRange: `bytes=${start}-${Math.min(start + partSize, size) - 1}`,
+        }));
+        if (!result.CopyPartResult?.ETag) throw new Error("Storage did not confirm the copied part.");
+        parts.push({ PartNumber, ETag: result.CopyPartResult.ETag });
+      }
+      await this.client.send(new CompleteMultipartUploadCommand({
+        ...upload, IfNoneMatch: "*", MultipartUpload: { Parts: parts },
+      }));
+    } catch (err) {
+      await this.client.send(new AbortMultipartUploadCommand(upload)).catch(() => undefined);
+      throw err;
+    }
   }
 
   async deleteObject(relativePath: string): Promise<void> {

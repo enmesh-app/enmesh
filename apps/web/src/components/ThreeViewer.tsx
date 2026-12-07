@@ -12,7 +12,21 @@ import { ChevronDown, ChevronRight, Eye, EyeOff, Grid3x3, Layers, Pause, Play, R
 
 type ShadingMode = "solid" | "wireframe" | "xray";
 
+type CameraPose = { eye: THREE.Vector3; target: THREE.Vector3 };
+
+export class LinkedCameras {
+  pose: CameraPose | undefined;
+  listeners = new Set<(pose: CameraPose) => void>();
+
+  publish(pose: CameraPose, sender: (pose: CameraPose) => void) {
+    this.pose = pose;
+    for (const listener of this.listeners) if (listener !== sender) listener(pose);
+  }
+}
+
 interface Props {
+  linkedCameras?: LinkedCameras;
+  orgId?: string;
   url: string;
   format: string;
   assemblyParts?: AssemblyPart[];
@@ -27,6 +41,8 @@ export function ThreeViewer({
   url,
   format,
   assemblyParts,
+  linkedCameras,
+  orgId,
   defaultShading = "solid",
   defaultShowGrid = true,
   defaultAutoRotate = false,
@@ -81,7 +97,7 @@ export function ThreeViewer({
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
+    controls.enableDamping = !linkedCameras;
     controls.dampingFactor = 0.08;
     controls.autoRotate = autoRotate;
     controls.autoRotateSpeed = 1.4;
@@ -106,6 +122,27 @@ export function ThreeViewer({
     scene.add(modelGroup);
     modelGroupRef.current = modelGroup;
 
+    let modelScale = 0;
+    let receiving = false;
+    const centerTarget = new THREE.Vector3();
+    const receivePose = (pose: CameraPose) => {
+      if (!modelScale) return;
+      receiving = true;
+      camera.position.copy(pose.eye).multiplyScalar(modelScale).add(centerTarget);
+      controls.target.copy(pose.target).multiplyScalar(modelScale).add(centerTarget);
+      controls.update();
+      receiving = false;
+    };
+    const publishPose = () => {
+      if (!modelScale || receiving || !linkedCameras) return;
+      linkedCameras.publish({
+        eye: camera.position.clone().sub(centerTarget).divideScalar(modelScale),
+        target: controls.target.clone().sub(centerTarget).divideScalar(modelScale),
+      }, receivePose);
+    };
+    linkedCameras?.listeners.add(receivePose);
+    controls.addEventListener("change", publishPose);
+
     const frameObject = (object: THREE.Object3D) => {
       const box = new THREE.Box3().setFromObject(object);
       const size = box.getSize(new THREE.Vector3());
@@ -118,7 +155,11 @@ export function ThreeViewer({
 
       const dist = maxDim * 1.75;
       camera.position.set(dist * 0.85, dist * 0.72, dist * 0.85);
-      controls.target.set(0, size.y * 0.45, 0);
+      centerTarget.set(0, size.y * 0.45, 0);
+      controls.target.copy(centerTarget);
+      const initialPose = !modelScale && linkedCameras?.pose;
+      modelScale = maxDim;
+      if (initialPose) receivePose(initialPose);
       controls.update();
     };
 
@@ -140,7 +181,7 @@ export function ThreeViewer({
 
     const loadModel = async () => {
       try {
-        const res = await fetch(url, { credentials: "include" });
+        const res = await fetch(url, { credentials: "include", headers: orgId ? { "X-Enmesh-Org-Id": orgId } : undefined });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const buffer = await res.arrayBuffer();
         if (cancelled) return;
@@ -292,10 +333,20 @@ export function ThreeViewer({
       cancelled = true;
       cancelAnimationFrame(animId);
       resizeObserver.disconnect();
+      linkedCameras?.listeners.delete(receivePose);
+      controls.removeEventListener("change", publishPose);
       controls.dispose();
+      modelGroup.traverse(node => {
+        if (node instanceof THREE.Mesh) {
+          node.geometry.dispose();
+          for (const mat of Array.isArray(node.material) ? node.material : [node.material]) mat.dispose();
+        }
+      });
+      defaultMaterial.dispose();
+      grid.dispose();
       renderer.dispose();
     };
-  }, [url, format, materialColor]);
+  }, [url, format, materialColor, linkedCameras, orgId]);
 
   useEffect(() => {
     const group = modelGroupRef.current;
@@ -347,7 +398,7 @@ export function ThreeViewer({
       <div ref={containerRef} className="w-full h-full min-h-[340px]" />
 
       {/* Viewport Control Bar */}
-      <div className="absolute top-3 left-3 flex items-center gap-1 bg-card/90 backdrop-blur border border-border rounded-lg p-1 shadow-md">
+      <div className="absolute top-3 left-3 right-3 w-fit flex flex-wrap items-center gap-1 bg-card/90 backdrop-blur border border-border rounded-lg p-1 shadow-md">
         <Button
           size="sm"
           variant={shading === "solid" ? "primary" : "ghost"}
@@ -384,6 +435,7 @@ export function ThreeViewer({
         <Button
           size="icon"
           variant={autoRotate ? "secondary" : "ghost"}
+          disabled={Boolean(linkedCameras)}
           onClick={() => setAutoRotate((v) => !v)}
           aria-label={autoRotate ? "Pause turntable rotation" : "Start turntable rotation"}
           title={autoRotate ? "Pause turntable" : "Turntable rotate"}

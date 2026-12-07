@@ -56,7 +56,7 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
     let files: Vec<FileDedupRow> = sqlx::query_as(
         r#"
         SELECT id, storage_source_id, sha256, relative_path, filename, category, parent_archive_id, dimensions_mm, extracted_meta_json
-        FROM file_entries
+        FROM visible_file_entries
         WHERE org_id = $1
         ORDER BY created_at ASC
         "#,
@@ -70,6 +70,7 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         SELECT file_entry_id, canonical_mesh_hash
         FROM geometry_fingerprints
         WHERE org_id = $1 AND canonical_mesh_hash IS NOT NULL
+          AND file_entry_id IN (SELECT id FROM visible_file_entries WHERE org_id = $1)
         "#,
     )
     .bind(job.org_id)
@@ -526,11 +527,13 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
             nn.file_entry_id AS file_b,
             (1.0 - nn.dist)::float8 AS similarity
         FROM geometry_fingerprints a
+        JOIN visible_file_entries fa ON fa.id = a.file_entry_id AND fa.org_id = a.org_id
         CROSS JOIN LATERAL (
             SELECT
                 b.file_entry_id,
                 (b.shape_vector <=> a.shape_vector) AS dist
             FROM geometry_fingerprints b
+            JOIN visible_file_entries fb ON fb.id = b.file_entry_id AND fb.org_id = b.org_id
             WHERE b.org_id = a.org_id
               AND b.shape_vector IS NOT NULL
               AND b.file_entry_id <> a.file_entry_id
