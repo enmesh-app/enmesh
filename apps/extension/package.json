@@ -2,10 +2,18 @@
   "name": "@enmesh/extension",
   "version": "0.1.3",
   "private": true,
-  "description": "Enmesh Capture Manifest V3 browser extension (Milestone 3 target; scaffolded in Milestone 1)",
+  "type": "module",
+  "description": "Capture browser downloads into Enmesh Hub",
   "license": "MIT",
   "scripts": {
-    "typecheck": "echo \"Extension scaffold ready for Milestone 3\"",
-    "test": "echo \"Extension tests scheduled for Milestone 3\""
+    "build": "vite build --mode chromium && vite build --mode firefox",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@enmesh/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1"
   }
 }

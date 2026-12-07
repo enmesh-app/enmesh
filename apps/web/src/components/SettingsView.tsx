@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  CAPTURE_SCOPE,
   LICENSE_TAXONOMY,
   SLICER_PROTOCOLS,
   type AiProvider,
@@ -1968,11 +1969,13 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
   const createKey = useMutation({
     mutationFn: () => {
       const scopes =
-        scopePreset === "read_only"
-          ? ["read"]
-          : scopePreset === "studio_upload"
-            ? ["upload", "write"]
-            : ["read", "write", "upload"];
+        scopePreset === "capture"
+          ? [CAPTURE_SCOPE]
+          : scopePreset === "read_only"
+            ? ["read"]
+            : scopePreset === "studio_upload"
+              ? ["upload", "write"]
+              : ["read", "write", "upload"];
       return api.createApiKey(name, scopes);
     },
     onSuccess: (created) => {
@@ -2059,7 +2062,8 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectItem value="read_write">Read, Write &amp; Upload (Capture / Studio)</SelectItem>
+                    <SelectItem value="read_write">Read, Write &amp; Upload</SelectItem>
+                    <SelectItem value="capture">Enmesh Capture only</SelectItem>
                     <SelectItem value="studio_upload">Studio Upload (Manyfold &amp; Ingest)</SelectItem>
                     <SelectItem value="read_only">Read Only (Printbuddy Browse)</SelectItem>
                   </SelectGroup>

@@ -1,7 +1,7 @@
 import { availableBytes } from "./file-visibility.js";
 import crypto from "node:crypto";
 import { Hono } from "hono";
-import { and, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, like } from "drizzle-orm";
 import {
   ManyfoldCreateModelSchema,
   classifyFileFormat,
@@ -21,228 +21,20 @@ import {
 import { insertJobRow, publishLiveEvent } from "../jobs/queue.js";
 import { ReadOnlyStorageError, createStorageDriver } from "../storage/index.js";
 import {
-  MAX_MANYFOLD_FILE_BYTES,
   extractUploadIdFromRef,
   findWritableManagedInbox,
   inferArtifactRole,
-  parseTusUploadMetadata,
   sanitizeBundleFilename,
   shouldEnqueueGeometryJob,
 } from "./ingest-helpers.js";
 
 const MANYFOLD_MEDIA_TYPE = "application/vnd.manyfold.v0+json";
-const TUS_TTL_MS = 24 * 60 * 60 * 1000;
+import { registerTusUploadRoutes } from "./tus-uploads.js";
 
 export function createManyfoldRoutes(): Hono<{ Variables: AppVariables }> {
   const app = new Hono<{ Variables: AppVariables }>();
 
-  app.post("/upload", requireAuth, async (c) => {
-    const principal = c.get("principal");
-    if (!hasRequiredScopes(principal, ["upload", "write"], "all")) {
-      return c.json({ error: "API key requires 'upload' and 'write' scopes" }, 403);
-    }
-
-    if (c.req.header("tus-resumable") !== "1.0.0") {
-      return c.json({ error: "Tus-Resumable: 1.0.0 header is required" }, 412);
-    }
-
-    const rawLength = c.req.header("upload-length");
-    if (!rawLength || !/^\d+$/.test(rawLength.trim())) {
-      return c.json({ error: "Invalid Upload-Length header" }, 400);
-    }
-    const uploadLength = Number(rawLength.trim());
-    if (!Number.isSafeInteger(uploadLength) || uploadLength <= 0) {
-      return c.json({ error: "Upload-Length must be a positive integer" }, 400);
-    }
-    if (uploadLength > MAX_MANYFOLD_FILE_BYTES) {
-      return c.json({ error: "Upload exceeds the 32 MiB Manyfold file limit" }, 413);
-    }
-
-    const metadata = parseTusUploadMetadata(c.req.header("upload-metadata"));
-    const safeFilename = metadata.filename ? sanitizeBundleFilename(metadata.filename) : null;
-    if (!safeFilename) {
-      return c.json({ error: "Invalid or missing Upload-Metadata filename" }, 400);
-    }
-
-    const { orgId, userId } = principal;
-    const inboxSource = await withOrgTx(orgId, (tx) => findWritableManagedInbox(tx, orgId));
-    if (!inboxSource) {
-      return c.json({ error: "No Managed Inbox storage source configured for this workspace" }, 404);
-    }
-
-    const driver = createStorageDriver(inboxSource);
-    if (driver.isReadOnly) {
-      return c.json({ error: new ReadOnlyStorageError().message }, 403);
-    }
-
-    const uploadId = crypto.randomBytes(18).toString("base64url");
-    const relativePath = `manyfold-staging/${uploadId}/${safeFilename}`;
-    const expiresAt = new Date(Date.now() + TUS_TTL_MS);
-
-    await withOrgTx(orgId, (tx) =>
-      tx.insert(tusUploads).values({
-        id: uploadId,
-        orgId,
-        userId,
-        storageSourceId: inboxSource.id,
-        filename: safeFilename,
-        relativePath,
-        uploadLength,
-        uploadOffset: 0,
-        expiresAt,
-      }),
-    );
-
-    return new Response(null, {
-      status: 201,
-      headers: {
-        Location: `/upload/${uploadId}`,
-        "Tus-Resumable": "1.0.0",
-        "Upload-Offset": "0",
-      },
-    });
-  });
-
-  app.get("/upload/:id", requireAuth, async (c) => {
-    const principal = c.get("principal");
-    if (!hasRequiredScopes(principal, ["upload", "write"], "all")) {
-      return c.body(null, 403);
-    }
-
-    const uploadId = c.req.param("id");
-    if (!uploadId) {
-      return c.body(null, 404);
-    }
-    const { orgId } = principal;
-    const [row] = await withOrgTx(orgId, (tx) =>
-      tx
-        .select()
-        .from(tusUploads)
-        .where(
-          and(
-            eq(tusUploads.id, uploadId),
-            eq(tusUploads.orgId, orgId),
-            isNull(tusUploads.consumedAt),
-            gt(tusUploads.expiresAt, new Date()),
-          ),
-        )
-        .limit(1),
-    );
-
-    if (!row) {
-      return c.body(null, 404);
-    }
-
-    return new Response(null, {
-      status: 200,
-      headers: {
-        "Tus-Resumable": "1.0.0",
-        "Upload-Offset": String(row.uploadOffset),
-        "Upload-Length": String(row.uploadLength),
-        "Cache-Control": "no-store",
-      },
-    });
-  });
-
-  app.patch("/upload/:id", requireAuth, async (c) => {
-    const principal = c.get("principal");
-    if (!hasRequiredScopes(principal, ["upload", "write"], "all")) {
-      return c.json({ error: "API key requires 'upload' and 'write' scopes" }, 403);
-    }
-
-    if (c.req.header("tus-resumable") !== "1.0.0") {
-      return c.json({ error: "Tus-Resumable: 1.0.0 header is required" }, 412);
-    }
-
-    const contentType = (c.req.header("content-type") ?? "").toLowerCase();
-    if (!contentType.startsWith("application/offset+octet-stream")) {
-      return c.json({ error: "Content-Type must be application/offset+octet-stream" }, 415);
-    }
-
-    const rawOffset = c.req.header("upload-offset");
-    if (!rawOffset || !/^\d+$/.test(rawOffset.trim())) {
-      return c.json({ error: "Invalid Upload-Offset header" }, 400);
-    }
-    const requestedOffset = Number(rawOffset.trim());
-
-    const uploadId = c.req.param("id");
-    if (!uploadId) {
-      return c.json({ error: "Missing upload ID" }, 400);
-    }
-    const { orgId } = principal;
-    const found = await withOrgTx(orgId, async (tx) => {
-      const [row] = await tx
-        .select()
-        .from(tusUploads)
-        .where(
-          and(
-            eq(tusUploads.id, uploadId),
-            eq(tusUploads.orgId, orgId),
-            isNull(tusUploads.consumedAt),
-            gt(tusUploads.expiresAt, new Date()),
-          ),
-        )
-        .limit(1);
-      if (!row) return null;
-
-      const [source] = await tx
-        .select()
-        .from(storageSources)
-        .where(and(eq(storageSources.id, row.storageSourceId), eq(storageSources.orgId, orgId)))
-        .limit(1);
-      if (!source) return null;
-
-      return { row, source };
-    });
-
-    if (!found) {
-      return c.json({ error: "Upload session not found or expired" }, 404);
-    }
-
-    const driver = createStorageDriver(found.source);
-    if (driver.isReadOnly) {
-      return c.json({ error: new ReadOnlyStorageError().message }, 403);
-    }
-
-    if (requestedOffset !== found.row.uploadOffset) {
-      return c.json({ error: "Upload-Offset mismatch" }, 409);
-    }
-
-    const chunk = Buffer.from(await c.req.arrayBuffer());
-    const newOffset = found.row.uploadOffset + chunk.length;
-    if (newOffset > found.row.uploadLength) {
-      return c.json({ error: "Uploaded chunk exceeds declared Upload-Length" }, 413);
-    }
-
-    let combined = chunk;
-    if (found.row.uploadOffset > 0) {
-      const existingBytes = await driver.readBytes(found.row.relativePath);
-      combined = Buffer.concat([existingBytes, chunk]);
-    }
-
-    await driver.writeBytes(found.row.relativePath, combined);
-
-    const isComplete = newOffset === found.row.uploadLength;
-    const sha256 = isComplete ? crypto.createHash("sha256").update(combined).digest("hex") : null;
-
-    await withOrgTx(orgId, (tx) =>
-      tx
-        .update(tusUploads)
-        .set({
-          uploadOffset: newOffset,
-          ...(isComplete ? { sha256, completedAt: new Date() } : {}),
-        })
-        .where(and(eq(tusUploads.id, uploadId), eq(tusUploads.orgId, orgId))),
-    );
-
-    return new Response(null, {
-      status: 204,
-      headers: {
-        "Tus-Resumable": "1.0.0",
-        "Upload-Offset": String(newOffset),
-      },
-    });
-  });
+  registerTusUploadRoutes(app, "manyfold");
 
   app.post("/models", requireAuth, async (c) => {
     const principal = c.get("principal");
@@ -296,6 +88,7 @@ export function createManyfoldRoutes(): Hono<{ Variables: AppVariables }> {
           and(
             eq(tusUploads.orgId, orgId),
             inArray(tusUploads.id, uploadIds),
+            like(tusUploads.relativePath, "manyfold-staging/%"),
             isNotNull(tusUploads.completedAt),
             isNull(tusUploads.consumedAt),
             gt(tusUploads.expiresAt, new Date()),

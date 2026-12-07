@@ -18,7 +18,7 @@
     "dev:web": "pnpm --filter @enmesh/web dev",
     "dev:site": "pnpm --filter @enmesh/site dev",
     "dev:worker": "cargo run --manifest-path workers/geometry-rs/Cargo.toml",
-    "build": "pnpm --filter @enmesh/shared build && pnpm --filter @enmesh/ui build && pnpm --filter @enmesh/api build && pnpm --filter @enmesh/web build",
+    "build": "pnpm --filter @enmesh/shared build && pnpm --filter @enmesh/ui build && pnpm --filter @enmesh/api build && pnpm --filter @enmesh/web build && pnpm --filter @enmesh/extension build",
     "build:site": "pnpm --filter @enmesh/site build",
     "build:worker": "cargo build --release --manifest-path workers/geometry-rs/Cargo.toml",
     "typecheck": "pnpm --filter @enmesh/shared build && pnpm --filter @enmesh/ui build && pnpm -r typecheck",

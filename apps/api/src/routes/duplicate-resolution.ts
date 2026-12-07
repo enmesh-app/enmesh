@@ -13,8 +13,8 @@ import {
   storageSources,
   withOrgTx,
 } from "../db/index.js";
-import { config } from "../config.js";
-import { createStorageDriver, LocalStorageDriver } from "../storage/index.js";
+import { createStorageDriver } from "../storage/index.js";
+import { overlapsReadOnlyLibrary } from "../storage/local-guard.js";
 import { visibleFile } from "./file-visibility.js";
 
 export const resolutionRoutes = new Hono<{ Variables: AppVariables }>();
@@ -28,23 +28,6 @@ const requireWrite = createMiddleware<{ Variables: AppVariables }>(async (c, nex
   return next();
 });
 
-async function overlapsLibrary(
-  tx: Parameters<Parameters<typeof withOrgTx>[1]>[0],
-  source: typeof storageSources.$inferSelect,
-  relativePath: string,
-) {
-  if (source.kind !== "local_rw") return false;
-  const driver = new LocalStorageDriver(
-    String(source.configJson.rootPath ?? config.dataDir),
-    source.kind,
-  );
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('enmesh_read_only_storage'))`);
-  const roots = await tx.execute<{ roots: string[] }>(
-    sql`SELECT enmesh_read_only_roots(${config.dataDir}) AS roots`,
-  );
-  return driver.overlapsReadOnlyRoot(relativePath, roots.rows[0]!.roots);
-}
-
 // Commit the intended direction before moving bytes. A retry can complete either
 // half of a move without overwriting another object or losing the original path.
 async function finishMove(orgId: string, fileId: string) {
@@ -57,15 +40,16 @@ async function finishMove(orgId: string, fileId: string) {
         and(eq(storageSources.id, fileEntries.storageSourceId), eq(storageSources.orgId, orgId)),
       )
       .where(and(eq(fileEntries.id, fileId), eq(fileEntries.orgId, orgId)))
-      .for("update");
+      .for("update", { of: fileEntries });
     if (!item) return false;
     const { file, source } = item;
     if (file.trashState !== "trashing" && file.trashState !== "restoring") return true;
     if (source.kind === "local_ro" || file.parentArchiveId || file.innerPath) return false;
-    if (await overlapsLibrary(tx, source, file.relativePath)) return false;
     const trashKey = `.enmesh-trash/${file.id}`;
+    const driver = createStorageDriver(source);
+    if (await overlapsReadOnlyLibrary(tx, driver, [file.relativePath, trashKey])) return false;
     const restoring = file.trashState === "restoring";
-    await createStorageDriver(source).moveRecoverably(
+    await driver.moveRecoverably(
       restoring ? trashKey : file.relativePath,
       restoring ? file.relativePath : trashKey,
     );
@@ -196,7 +180,10 @@ resolutionRoutes.post("/:id/resolve", requireWrite, async (c) => {
       if (
         input.action === "trash" &&
         (file.source.kind === "local_ro" ||
-          (await overlapsLibrary(tx, file.source, file.relativePath)))
+          (await overlapsReadOnlyLibrary(tx, createStorageDriver(file.source), [
+            file.relativePath,
+            `.enmesh-trash/${file.id}`,
+          ])))
       ) {
         return {
           error: "Read-only files cannot move to Trash. Use Virtual Hide.",

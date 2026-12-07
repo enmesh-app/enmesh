@@ -6,20 +6,9 @@
   "permissions": [
     "storage",
     "activeTab",
-    "downloads"
-  ],
-  "host_permissions": [
-    "https://www.printables.com/*",
-    "https://makerworld.com/*",
-    "https://www.thingiverse.com/*",
-    "https://www.patreon.com/*",
-    "https://cults3d.com/*",
-    "https://www.myminifactory.com/*",
-    "https://thangs.com/*",
-    "https://github.com/*"
+    "scripting"
   ],
   "action": {
-    "default_popup": "popup.html",
     "default_title": "Capture to Enmesh",
     "default_icon": {
       "128": "icon-128.png"
@@ -31,5 +20,9 @@
   "background": {
     "service_worker": "background.js",
     "type": "module"
-  }
+  },
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ]
 }

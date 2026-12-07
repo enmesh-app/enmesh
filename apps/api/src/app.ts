@@ -8,6 +8,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { auth } from "./auth/better-auth.js";
 import { config } from "./config.js";
 import { pool } from "./db/index.js";
+import { captureRoutes } from "./routes/captures.js";
 import { catalogRoutes } from "./routes/catalog.js";
 import { duplicateRoutes } from "./routes/duplicates.js";
 import { filePublicDownloadRoutes, fileRoutes } from "./routes/files.js";
@@ -41,6 +42,7 @@ export function createApp(): Hono {
         "Upload-Offset",
         "Upload-Metadata",
       ],
+      exposeHeaders: ["Location", "Tus-Resumable", "Upload-Offset", "Upload-Length"],
       allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
     }),
   );
@@ -78,6 +80,7 @@ export function createApp(): Hono {
   app.route("/api/v1", orgRoutes);
   app.route("/api/v1", settingsRoutes);
   app.route("/api/v1/storage-sources", storageRoutes);
+  app.route("/api/v1/storage", captureRoutes);
   app.route("/api/v1/files", fileRoutes);
   app.route("/api/v1/duplicates", duplicateRoutes);
   app.route("/api/v1/ingest", ingestRoutes);

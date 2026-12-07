@@ -4,33 +4,62 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Enmesh Capture</title>
-    <style>
-      body {
-        width: 320px;
-        margin: 0;
-        padding: 16px;
-        font-family: system-ui, -apple-system, sans-serif;
-        background: #09090b;
-        color: #f4f4f5;
-      }
-      h1 {
-        margin: 0 0 8px;
-        font-size: 16px;
-      }
-      p {
-        margin: 0;
-        font-size: 13px;
-        color: #a1a1aa;
-        line-height: 1.5;
-      }
-    </style>
+    <script type="module" src="/src/capture.ts"></script>
   </head>
   <body>
-    <h1>Enmesh Capture</h1>
-    <p>
-      MV3 browser capture scaffold ready. Site extractors for Printables,
-      MakerWorld, Thingiverse, Patreon, Cults3D, MyMiniFactory, Thangs, and
-      GitHub Releases land in Milestone 3.
-    </p>
+    <main>
+      <header>
+        <img src="/icon-128.png" alt="" width="40" height="40" />
+        <h1>Enmesh Capture</h1>
+      </header>
+
+      <section aria-label="Hub connection">
+        <form id="pair-form">
+          <h2>Pair a Hub workspace</h2>
+          <p>Create a Capture API key in Hub under Settings → API Keys.</p>
+          <label>Hub URL <input id="hub" type="url" placeholder="https://enmesh.example.com" required /></label>
+          <label>Capture API key <input id="key" type="password" autocomplete="off" required /></label>
+          <div class="actions">
+            <button id="pair" type="submit">Test and pair</button>
+            <button id="cancel-pair" type="button" class="secondary" hidden>Cancel</button>
+          </div>
+          <p id="pair-status" role="status"></p>
+        </form>
+
+        <div id="workspace-panel" hidden>
+          <label>Workspace <select id="workspace"></select></label>
+          <div class="actions">
+            <button id="add-workspace" type="button" class="secondary">Pair another</button>
+            <button id="forget-workspace" type="button" class="secondary">Forget workspace</button>
+          </div>
+        </div>
+      </section>
+
+      <form id="capture-form" hidden>
+        <fieldset>
+          <legend>Capture to Managed Inbox</legend>
+          <label>Model name <input id="model-name" maxlength="200" required /></label>
+          <label>Download URL <input id="download" type="url" placeholder="https://example.com/model.stl" /></label>
+          <label>Or select a local model <input id="local-file" type="file" /></label>
+          <details id="capture-details">
+            <summary>Source and rights</summary>
+            <div class="details">
+              <label>Filename override <input id="filename" maxlength="255" /></label>
+              <label>Source page URL <input id="source-url" type="url" maxlength="2048" /></label>
+              <label>Creator <input id="creator" maxlength="160" /></label>
+              <label>Cover image URL <input id="cover" type="url" /></label>
+              <label>Usage rights <select id="rights"></select></label>
+              <label>Rights holder <input id="rights-holder" maxlength="200" /></label>
+              <label>License <input id="license" maxlength="64" placeholder="UNKNOWN" /></label>
+            </div>
+          </details>
+          <div class="actions">
+            <button type="submit">Capture model</button>
+            <a id="result" target="_blank" rel="noreferrer" hidden>Open in Hub</a>
+          </div>
+        </fieldset>
+        <p id="capture-status" role="status" aria-live="polite"></p>
+      </form>
+    </main>
   </body>
 </html>
