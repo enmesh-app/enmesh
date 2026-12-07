@@ -540,8 +540,8 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
       const refused = await resolveGroup(groupId, trash);
       expect(refused.status).toBe(403);
       expect(await refused.json()).toMatchObject({ error: expect.stringContaining("Read-only") });
-      const alias = await seedReview(root, "local_rw");
-      expect((await resolveGroup(alias.groupId, { action: "trash", fileId: alias.fileIds[0] })).status).toBe(403);
+      const alias = await seedReview(root, "local_rw", orgBId);
+      expect((await resolveGroup(alias.groupId, { action: "trash", fileId: alias.fileIds[0] }, tokenB)).status).toBe(403);
       expect(await fs.readdir(root)).toEqual(["original.stl"]);
       expect(await fs.readFile(path.join(root, "original.stl"))).toEqual(original);
       const [file] = await withOrgTx(orgAId, tx => tx.select().from(fileEntries).where(eq(fileEntries.id, fileIds[0]!)));
@@ -605,13 +605,13 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
     });
   }
 
-  async function seedReview(rootPath: string, kind: "local_ro" | "local_rw") {
-    return withOrgTx(orgAId, async tx => {
-      const [source] = await tx.insert(storageSources).values({ orgId: orgAId, name: "Review", kind, configJson: {rootPath} }).returning();
+  async function seedReview(rootPath: string, kind: "local_ro" | "local_rw", orgId = orgAId) {
+    return withOrgTx(orgId, async tx => {
+      const [source] = await tx.insert(storageSources).values({ orgId, name: "Review", kind, configJson: {rootPath} }).returning();
       const files = await tx.insert(fileEntries).values(["original.stl", "other.stl"].map(filename => ({
-        orgId: orgAId, storageSourceId: source!.id, filename, relativePath: filename, format: "stl", category: "mesh",
+        orgId, storageSourceId: source!.id, filename, relativePath: filename, format: "stl", category: "mesh",
       }))).returning();
-      const [group] = await tx.insert(duplicateGroups).values({orgId: orgAId, matchStage: 1, confidence: 1, resolutionStatus: "auto_grouped"}).returning();
+      const [group] = await tx.insert(duplicateGroups).values({orgId, matchStage: 1, confidence: 1, resolutionStatus: "auto_grouped"}).returning();
       await tx.insert(duplicateGroupItems).values(files.map(file => ({ groupId: group!.id, fileEntryId: file.id })));
       return {groupId: group!.id, fileIds: files.map(f => f.id)};
     });

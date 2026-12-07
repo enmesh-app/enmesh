@@ -95,7 +95,12 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
     update_job_progress(pool, job, 5, "Discovering files...").await?;
 
     let mut discovered: Vec<PathBuf> = Vec::new();
-    for entry in WalkDir::new(&root).follow_links(false).into_iter().flatten() {
+    for entry in WalkDir::new(&root)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|entry| entry.depth() == 0 || entry.file_name() != ".enmesh-trash")
+        .flatten()
+    {
         if !entry.file_type().is_file() {
             continue;
         }
@@ -126,6 +131,14 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
         let format = detect_format(&filename);
         let category = classify_format(format);
 
+        let mut tx = begin_org_tx(pool, job.org_id).await?;
+        let existing = sqlx::query_scalar::<_, bool>(
+            "SELECT trash_state IS NOT NULL FROM file_entries WHERE org_id = $1 AND storage_source_id = $2 AND relative_path = $3 AND inner_path IS NULL FOR UPDATE",
+        ).bind(job.org_id).bind(source.id).bind(&rel_path).fetch_optional(&mut *tx).await?;
+        if existing == Some(true) {
+            continue;
+        }
+
         let meta = fs::metadata(full_path)?;
         let size_bytes = meta.len() as i64;
         let mtime_ms = meta
@@ -137,7 +150,7 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
         let bytes = fs::read(full_path)?;
         let sha256 = hex::encode(Sha256::digest(&bytes));
 
-        let entry_id: Uuid = sqlx::query_scalar(
+        let entry_id: Option<Uuid> = sqlx::query_scalar(
             r#"
             INSERT INTO file_entries (
                 org_id, storage_source_id, relative_path, inner_path, filename,
@@ -150,6 +163,7 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
                 sha256 = EXCLUDED.sha256,
                 mtime_ms = EXCLUDED.mtime_ms,
                 updated_at = NOW()
+            WHERE file_entries.trash_state IS NULL
             RETURNING id
             "#,
         )
@@ -162,8 +176,10 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
         .bind(size_bytes)
         .bind(&sha256)
         .bind(mtime_ms)
-        .fetch_one(pool)
+        .fetch_optional(&mut *tx)
         .await?;
+        tx.commit().await?;
+        let Some(entry_id) = entry_id else { continue };
 
         indexed_count += 1;
 
@@ -172,8 +188,10 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
         if matches!(format, "zip" | "rar" | "7z" | "tar" | "tgz") {
             match inspect_archive_path(format, full_path) {
                 Ok(members) => {
-                    index_archive_members(pool, job.org_id, source.id, entry_id, &rel_path, members)
-                        .await?;
+                    index_archive_members(
+                        pool, job.org_id, source.id, entry_id, &rel_path, members,
+                    )
+                    .await?;
                 }
                 Err(err) => {
                     warn!(file = %rel_path, format = %format, error = %err, "failed to inspect archive headers");
@@ -251,14 +269,17 @@ async fn index_archive_members(
         "archiveMemberCount": member_count,
         "archiveManifestHash": manifest_hash,
     });
-    sqlx::query(
-        "UPDATE file_entries SET extracted_meta_json = COALESCE(extracted_meta_json, '{}'::jsonb) || $1::jsonb WHERE id = $2 AND org_id = $3",
+    let updated = sqlx::query(
+        "UPDATE file_entries SET extracted_meta_json = COALESCE(extracted_meta_json, '{}'::jsonb) || $1::jsonb WHERE id = $2 AND org_id = $3 AND trash_state IS NULL",
     )
     .bind(&archive_meta)
     .bind(archive_entry_id)
     .bind(org_id)
     .execute(&mut *tx)
     .await?;
+    if updated.rows_affected() == 0 {
+        return Ok(());
+    }
 
     for member in members {
         let member_id: Uuid = sqlx::query_scalar(
@@ -343,9 +364,9 @@ async fn handle_scan_s3_source(
         let format = detect_format(&filename);
         let category = classify_format(format);
 
-        let entry_id: Uuid = {
+        let entry_id = {
             let mut tx = begin_org_tx(pool, job.org_id).await?;
-            let id: Uuid = sqlx::query_scalar(
+            let id: Option<Uuid> = sqlx::query_scalar(
                 r#"
                 INSERT INTO file_entries (
                     org_id, storage_source_id, relative_path, inner_path, filename,
@@ -356,6 +377,7 @@ async fn handle_scan_s3_source(
                 DO UPDATE SET
                     size_bytes = EXCLUDED.size_bytes,
                     updated_at = NOW()
+                WHERE file_entries.trash_state IS NULL
                 RETURNING id
                 "#,
             )
@@ -366,12 +388,13 @@ async fn handle_scan_s3_source(
             .bind(format)
             .bind(category)
             .bind(obj.size_bytes)
-            .fetch_one(&mut *tx)
+            .fetch_optional(&mut *tx)
             .await?;
             tx.commit().await?;
             id
         };
 
+        let Some(entry_id) = entry_id else { continue };
         indexed_count += 1;
 
         if format == "zip" {
@@ -449,25 +472,38 @@ async fn handle_process_geometry(
         .ok_or_else(|| anyhow!("missing fileEntryId in process_geometry payload"))?;
     let entry_id = Uuid::parse_str(entry_id_str)?;
 
+    let mut tx = begin_org_tx(pool, job.org_id).await?;
     let entry = sqlx::query_as::<_, FileEntryRow>(
         r#"
         SELECT id, org_id, storage_source_id, parent_archive_id, relative_path, inner_path,
                filename, format, size_bytes, compressed_size, byte_offset
         FROM file_entries
-        WHERE id = $1 AND org_id = $2
+        WHERE id = $1 AND org_id = $2 AND trash_state IS NULL
+        FOR UPDATE
         "#,
     )
     .bind(entry_id)
     .bind(job.org_id)
-    .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| anyhow!("file entry {entry_id} not found"))?;
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(entry) = entry else {
+        return Ok("File is missing or in Trash".into());
+    };
+    if let Some(parent_id) = entry.parent_archive_id {
+        let parent = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM file_entries WHERE id = $1 AND org_id = $2 AND trash_state IS NULL FOR SHARE",
+        ).bind(parent_id).bind(job.org_id).fetch_optional(&mut *tx).await?;
+        if parent.is_none() {
+            return Ok("Archive is missing or in Trash".into());
+        }
+    }
 
     let source = sqlx::query_as::<_, StorageSourceRow>(
-        "SELECT id, kind::text AS kind, config_json FROM storage_sources WHERE id = $1",
+        "SELECT id, kind::text AS kind, config_json FROM storage_sources WHERE id = $1 AND org_id = $2",
     )
     .bind(entry.storage_source_id)
-    .fetch_one(pool)
+    .bind(job.org_id)
+    .fetch_one(&mut *tx)
     .await?;
 
     let bytes = if source.kind == "s3" {
@@ -597,7 +633,6 @@ async fn handle_process_geometry(
     });
 
     {
-        let mut tx = begin_org_tx(pool, entry.org_id).await?;
         sqlx::query(
             r#"
             UPDATE file_entries

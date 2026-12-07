@@ -30,7 +30,6 @@ const requireWrite = createMiddleware<{ Variables: AppVariables }>(async (c, nex
 
 async function overlapsLibrary(
   tx: Parameters<Parameters<typeof withOrgTx>[1]>[0],
-  orgId: string,
   source: typeof storageSources.$inferSelect,
   relativePath: string,
 ) {
@@ -39,14 +38,11 @@ async function overlapsLibrary(
     String(source.configJson.rootPath ?? config.dataDir),
     source.kind,
   );
-  const libraries = await tx
-    .select({ config: storageSources.configJson })
-    .from(storageSources)
-    .where(and(eq(storageSources.orgId, orgId), eq(storageSources.kind, "local_ro")));
-  return driver.overlapsReadOnlyRoot(
-    relativePath,
-    libraries.map((row) => String(row.config.rootPath ?? config.dataDir)),
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('enmesh_read_only_storage'))`);
+  const roots = await tx.execute<{ roots: string[] }>(
+    sql`SELECT enmesh_read_only_roots(${config.dataDir}) AS roots`,
   );
+  return driver.overlapsReadOnlyRoot(relativePath, roots.rows[0]!.roots);
 }
 
 // Commit the intended direction before moving bytes. A retry can complete either
@@ -66,7 +62,7 @@ async function finishMove(orgId: string, fileId: string) {
     const { file, source } = item;
     if (file.trashState !== "trashing" && file.trashState !== "restoring") return true;
     if (source.kind === "local_ro" || file.parentArchiveId || file.innerPath) return false;
-    if (await overlapsLibrary(tx, orgId, source, file.relativePath)) return false;
+    if (await overlapsLibrary(tx, source, file.relativePath)) return false;
     const trashKey = `.enmesh-trash/${file.id}`;
     const restoring = file.trashState === "restoring";
     await createStorageDriver(source).moveRecoverably(
@@ -199,7 +195,7 @@ resolutionRoutes.post("/:id/resolve", requireWrite, async (c) => {
       if (
         input.action === "trash" &&
         (file.source.kind === "local_ro" ||
-          (await overlapsLibrary(tx, orgId, file.source, file.relativePath)))
+          (await overlapsLibrary(tx, file.source, file.relativePath)))
       ) {
         return {
           error: "Read-only files cannot move to Trash. Use Virtual Hide.",
