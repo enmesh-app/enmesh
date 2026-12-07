@@ -197,11 +197,15 @@ fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Vec<Triangle> {
             let world_mat = mat4_mul(&parent_mat, &local_mat);
             if let Some(mesh_idx) = node.get("mesh").and_then(|v| v.as_u64()).map(|v| v as usize) {
                 if let Some(tris) = mesh_tris.get(mesh_idx) {
+                    let flip_winding = mat4_det3(&world_mat) < 0.0;
                     for t in tris {
-                        out.push(Triangle {
-                            a: mat4_transform_point(&world_mat, t.a),
-                            b: mat4_transform_point(&world_mat, t.b),
-                            c: mat4_transform_point(&world_mat, t.c),
+                        let a = mat4_transform_point(&world_mat, t.a);
+                        let b = mat4_transform_point(&world_mat, t.b);
+                        let c = mat4_transform_point(&world_mat, t.c);
+                        out.push(if flip_winding {
+                            Triangle { a, b: c, c: b }
+                        } else {
+                            Triangle { a, b, c }
                         });
                     }
                 }
@@ -244,6 +248,12 @@ fn mat4_mul(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
         }
     }
     out
+}
+
+fn mat4_det3(m: &[f32; 16]) -> f32 {
+    m[0] * (m[5] * m[10] - m[9] * m[6])
+        - m[4] * (m[1] * m[10] - m[9] * m[2])
+        + m[8] * (m[1] * m[6] - m[5] * m[2])
 }
 
 fn mat4_transform_point(m: &[f32; 16], v: Vec3) -> Vec3 {

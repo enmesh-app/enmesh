@@ -591,7 +591,14 @@ fn mat4_mul(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
     out
 }
 
+fn mat4_det3(m: &[f32; 16]) -> f32 {
+    m[0] * (m[5] * m[10] - m[9] * m[6])
+        - m[4] * (m[1] * m[10] - m[9] * m[2])
+        + m[8] * (m[1] * m[6] - m[5] * m[2])
+}
+
 fn transform_triangles(tris: &[Triangle], m: &[f32; 16]) -> Vec<Triangle> {
+    let flip_winding = mat4_det3(m) < 0.0;
     let xf = |v: Vec3| -> Vec3 {
         Vec3::new(
             m[0] * v.x + m[4] * v.y + m[8] * v.z + m[12],
@@ -600,10 +607,15 @@ fn transform_triangles(tris: &[Triangle], m: &[f32; 16]) -> Vec<Triangle> {
         )
     };
     tris.iter()
-        .map(|t| Triangle {
-            a: xf(t.a),
-            b: xf(t.b),
-            c: xf(t.c),
+        .map(|t| {
+            let a = xf(t.a);
+            let b = xf(t.b);
+            let c = xf(t.c);
+            if flip_winding {
+                Triangle { a, b: c, c: b }
+            } else {
+                Triangle { a, b, c }
+            }
         })
         .collect()
 }
