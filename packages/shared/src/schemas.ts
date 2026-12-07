@@ -455,3 +455,17 @@ export const BulkFileEditSchema = z.object({
 }).strict().refine(({ fileIds, ...changes }) =>
   new Set(fileIds).size === fileIds.length && Object.keys(changes).length > 0);
 export type BulkFileEdit = z.infer<typeof BulkFileEditSchema>;
+
+export const CAPTURE_SCOPE = "capture:write";
+const CaptureUploadIdSchema = z.string().regex(/^[A-Za-z0-9_-]{24}$/);
+export const CompleteCaptureSchema = z.object({
+  uploadId: CaptureUploadIdSchema,
+  coverUploadId: CaptureUploadIdSchema.optional(),
+  name: z.string().trim().min(1).max(200),
+  creatorName: z.string().trim().min(1).max(160).optional(),
+  sourceUrl: z.string().url().max(2048).refine(value => /^https?:\/\//i.test(value)).optional(),
+  usageRights: UsageRightsStatusSchema.default("unverified"),
+  rightsHolder: z.string().trim().min(1).max(200).optional(),
+  licenseSpdx: z.string().trim().min(1).max(64).default("UNKNOWN"),
+}).strict().refine(value => value.uploadId !== value.coverUploadId);
+export type CompleteCapture = z.input<typeof CompleteCaptureSchema>;

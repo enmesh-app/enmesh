@@ -606,4 +606,104 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect(await matches()).toBe(1);
   });
 
+  it("limits Capture keys and commits a chunked model with source and rights once", async () => {
+    const keyPayload = await app.request("/api/v1/api-keys", {
+      method: "POST",
+      headers: { "X-API-Key": orgAFullKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Capture fixture", scopes: ["capture:write"] }),
+    });
+    expect(keyPayload.status).toBe(201);
+    const { key } = await keyPayload.json() as { key: string };
+    const requested = (url: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers);
+      headers.set("X-API-Key", key);
+      return app.request(url, { ...init, headers });
+    };
+    const me = await requested("/api/v1/auth/me");
+    expect(await me.json()).toMatchObject({ activeOrgId: orgAId, canCapture: true, organizations: [{ id: orgAId }] });
+    expect((await requested("/api/v1/files")).status).toBe(403);
+    expect((await requested("/api/v1/api-keys", { method: "POST" })).status).toBe(403);
+    expect((await requested("/api/v1/auth/me", { headers: { "X-Enmesh-Org-Id": orgBId } })).status).toBe(403);
+
+    const file = makeBinaryStl();
+    const createUpload = (filename: string, bytes: Buffer) =>
+      requested("/api/v1/storage/upload", { method: "POST", headers: {
+        "Tus-Resumable": "1.0.0", "Upload-Length": String(bytes.length),
+        "Upload-Metadata": `filename ${Buffer.from(filename).toString("base64")}`,
+      } });
+    const created = await createUpload("capture-fixture.stl", file);
+    expect(created.status).toBe(201);
+    const url = created.headers.get("Location")!;
+    const uploadId = url.split("/").pop()!;
+    const chunk = (offset: number, bytes: Buffer, path = url) => requested(path, {
+      method: "PATCH", headers: { "Tus-Resumable": "1.0.0", "Upload-Offset": String(offset),
+        "Content-Type": "application/offset+octet-stream" }, body: new Uint8Array(bytes),
+    });
+
+    const staging = path.join(orgAInboxDir, ".capture-staging");
+    const [readOnlyStaging] = await withOrgTx(orgBId, (tx) =>
+      tx.insert(storageSources).values({
+        orgId: orgBId,
+        name: "Read-only Capture staging",
+        kind: "local_ro",
+        configJson: { rootPath: staging },
+      }).returning({ id: storageSources.id }),
+    );
+    try {
+      expect((await chunk(0, file)).status).toBe(403);
+      expect((await requested(url, { method: "HEAD" })).headers.get("Upload-Offset")).toBe("0");
+      await expect(fs.stat(path.join(staging, uploadId))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await withOrgTx(orgBId, (tx) =>
+        tx.delete(storageSources).where(eq(storageSources.id, readOnlyStaging!.id)),
+      );
+    }
+
+    const first = await Promise.all([chunk(0, file.subarray(0, 60)), chunk(0, file.subarray(0, 60))]);
+    expect(first.map(response => response.status).sort()).toEqual([204, 409]);
+    expect((await requested(url, { method: "HEAD" })).headers.get("Upload-Offset")).toBe("60");
+    expect((await chunk(60, file.subarray(60))).status).toBe(204);
+
+    const cover = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR42mNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const coverResponse = await createUpload("cover.png", cover);
+    expect(coverResponse.status).toBe(201);
+    const coverUrl = coverResponse.headers.get("Location")!;
+    expect((await chunk(0, cover, coverUrl)).status).toBe(204);
+    const coverUploadId = coverUrl.split("/").pop()!;
+
+    const payload = { uploadId, coverUploadId, name: "Captured bracket", creatorName: "Capture Creator",
+      sourceUrl: "https://example.test/bracket", usageRights: "personal_only", rightsHolder: "Capture Creator",
+      licenseSpdx: "CC-BY-NC-4.0" };
+    const finish = () => requested("/api/v1/storage/captures", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const [one, two] = await Promise.all([finish(), finish()]);
+    expect([one.status, two.status].sort()).toEqual([200, 201]);
+    const { modelSetId } = await one.json() as { modelSetId: string };
+    expect(await two.json()).toEqual({ modelSetId });
+    const listUrl = `/api/v1/model-sets?modelSetId=${modelSetId}`;
+    const mine = await app.request(listUrl, { headers: { "X-API-Key": orgAFullKey } });
+    expect(await mine.json()).toMatchObject({ items: [{ id: modelSetId }] });
+    const foreign = await app.request(listUrl, { headers: { "X-API-Key": orgBFullKey } });
+    expect(await foreign.json()).toMatchObject({ items: [] });
+    const modelCoverUrl = `/api/v1/model-sets/${modelSetId}/cover`;
+    const image = await app.request(modelCoverUrl, { headers: { "X-API-Key": orgAFullKey } });
+    expect(image.status).toBe(200);
+    expect(image.headers.get("content-type")).toBe("image/png");
+    expect(image.headers.get("cache-control")).toBe("private, no-store");
+    expect(Buffer.from(await image.arrayBuffer())).toEqual(cover);
+    expect((await app.request(modelCoverUrl, { headers: { "X-API-Key": orgBFullKey } })).status)
+      .toBe(404);
+    expect((await app.request(modelCoverUrl)).status).toBe(401);
+    const [model] = await withOrgTx(orgAId, tx => tx.select().from(modelSets).where(eq(modelSets.id, modelSetId)));
+    expect(model).toMatchObject({ name: payload.name, sourceUrl: payload.sourceUrl,
+      usageRights: payload.usageRights, rightsHolder: payload.rightsHolder,
+      licenseSpdx: payload.licenseSpdx, commercialPrintsAllowed: false, creatorId: expect.any(String) });
+    expect(await fs.readFile(path.join(orgAInboxDir, "capture", uploadId, "capture-fixture.stl"))).toEqual(file);
+    await expect(fs.stat(path.join(orgAInboxDir, ".capture-staging", uploadId, "capture-fixture.stl")))
+      .rejects.toMatchObject({ code: "ENOENT" });
+  });
+
 });

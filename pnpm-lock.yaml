@@ -70,7 +70,15 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.20.7)(jsdom@26.1.0)(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
-  apps/extension: {}
+  apps/extension:
+    dependencies:
+      '@enmesh/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+    devDependencies:
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
 
   apps/site:
     dependencies:

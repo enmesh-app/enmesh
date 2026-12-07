@@ -1,3 +1,4 @@
+import { CAPTURE_SCOPE } from "@enmesh/shared";
 import crypto from "node:crypto";
 import type { Context, Next } from "hono";
 import { and, eq, isNull } from "drizzle-orm";
@@ -141,6 +142,20 @@ export async function requireAuth(c: Context<{ Variables: AppVariables }>, next:
       return c.json({ error: "Invalid or expired API key" }, 401);
     }
 
+    const scopes = Array.isArray(keyRow.scopes) ? keyRow.scopes : [];
+    if (scopes.includes(CAPTURE_SCOPE)) {
+      const path = c.req.path;
+      const isCaptureRequest =
+        (path === "/api/v1/auth/me" && c.req.method === "GET") ||
+        (path === "/api/v1/storage/upload" && c.req.method === "POST") ||
+        (/^\/api\/v1\/storage\/upload\/[A-Za-z0-9_-]{24}$/.test(path) &&
+          ["GET", "HEAD", "PATCH"].includes(c.req.method)) ||
+        (path === "/api/v1/storage/captures" && c.req.method === "POST");
+      if (!isCaptureRequest || (requestedOrgId && requestedOrgId !== keyRow.orgId)) {
+        return c.json({ error: "This API key only permits Capture in its paired workspace." }, 403);
+      }
+    }
+
     const [user] = await db.select().from(users).where(eq(users.id, keyRow.userId)).limit(1);
     if (!user) return c.json({ error: "API key owner no longer exists" }, 401);
 
@@ -158,7 +173,7 @@ export async function requireAuth(c: Context<{ Variables: AppVariables }>, next:
       authMethod: "api_key",
       orgId: keyRow.orgId,
       orgRole: "admin",
-      apiKeyScopes: Array.isArray(keyRow.scopes) ? keyRow.scopes : [],
+      apiKeyScopes: scopes,
     });
     return next();
   }

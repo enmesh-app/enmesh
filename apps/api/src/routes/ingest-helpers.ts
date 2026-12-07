@@ -72,7 +72,8 @@ export function validateRevisionIdempotencyKey(
   return { ok: true, key: actual };
 }
 
-function getAllowedExtension(lowerName: string): string | null {
+function getAllowedExtension(lowerName: string, extensions = ALLOWED_INGEST_EXTENSIONS): string | null {
+  if (extensions.has(".tar.gz") && lowerName.endsWith(".tar.gz")) return ".tar.gz";
   if (lowerName.endsWith(".gcode.3mf")) {
     return ".3mf";
   }
@@ -81,7 +82,7 @@ function getAllowedExtension(lowerName: string): string | null {
     return null;
   }
   const ext = lowerName.slice(lastDot);
-  return ALLOWED_INGEST_EXTENSIONS.has(ext) ? ext : null;
+  return extensions.has(ext) ? ext : null;
 }
 
 /**
@@ -89,6 +90,10 @@ function getAllowedExtension(lowerName: string): string | null {
  * directory separators, traversal segments, leading dots, or unsupported file extensions.
  */
 export function sanitizeBundleFilename(raw: string): string | null {
+  return sanitizeFilenameForExtensions(raw, ALLOWED_INGEST_EXTENSIONS);
+}
+
+export function sanitizeFilenameForExtensions(raw: string, extensions: Set<string>): string | null {
   const trimmed = raw.trim();
   if (!trimmed || trimmed.includes("\0") || trimmed.includes("/") || trimmed.includes("\\")) {
     return null;
@@ -100,8 +105,8 @@ export function sanitizeBundleFilename(raw: string): string | null {
   if (!cleaned || cleaned.startsWith(".")) {
     return null;
   }
-  const ext = getAllowedExtension(cleaned.toLowerCase());
-  if (!ext) {
+  const extension = getAllowedExtension(cleaned.toLowerCase(), extensions);
+  if (!extension || !extensions.has(extension) || cleaned.length > 255) {
     return null;
   }
   return cleaned;

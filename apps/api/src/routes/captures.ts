@@ -1,0 +1,214 @@
+import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
+import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import {
+  CAPTURE_SCOPE,
+  CompleteCaptureSchema,
+  classifyFileFormat,
+  detectFileFormat,
+  isCommercialAllowed,
+} from "@enmesh/shared";
+import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
+import {
+  creators,
+  fileEntries,
+  modelSetItems,
+  modelSets,
+  storageSources,
+  tusUploads,
+  withOrgTx,
+} from "../db/index.js";
+import { insertJobRow } from "../jobs/queue.js";
+import { overlapsReadOnlyLibrary } from "../storage/local-guard.js";
+import { createDerivativesDriver, createStorageDriver } from "../storage/index.js";
+import { shouldEnqueueGeometryJob } from "./ingest-helpers.js";
+import { CAPTURE_STAGING, registerTusUploadRoutes } from "./tus-uploads.js";
+
+export const captureRoutes = new Hono<{ Variables: AppVariables }>();
+registerTusUploadRoutes(captureRoutes, "capture");
+
+function coverFormat(bytes: Buffer) {
+  if (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "png";
+  if (bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255]))) return "jpg";
+  if (bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP")
+    return "webp";
+  return null;
+}
+
+captureRoutes.post("/captures", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), async (c) => {
+  const principal = c.get("principal");
+  if (!hasRequiredScopes(principal, [CAPTURE_SCOPE])) {
+    return c.json({ error: "A Capture API key is required." }, 403);
+  }
+  const parsed = CompleteCaptureSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid Capture metadata." }, 400);
+  const { orgId, userId } = principal;
+  const input = parsed.data;
+  const ids = input.coverUploadId ? [input.uploadId, input.coverUploadId] : [input.uploadId];
+  const commercial = isCommercialAllowed(undefined, input.licenseSpdx, input.usageRights);
+
+  const result = await withOrgTx(orgId, async (tx) => {
+    const uploads = await tx
+      .select({ upload: tusUploads, source: storageSources })
+      .from(tusUploads)
+      .innerJoin(
+        storageSources,
+        and(eq(storageSources.id, tusUploads.storageSourceId), eq(storageSources.orgId, orgId)),
+      )
+      .where(
+        and(
+          eq(tusUploads.orgId, orgId),
+          eq(tusUploads.userId, userId),
+          inArray(tusUploads.id, ids),
+          like(tusUploads.relativePath, `${CAPTURE_STAGING}/%`),
+        ),
+      )
+      .orderBy(asc(tusUploads.id))
+      .for("update", { of: tusUploads });
+    const primary = uploads.find((row) => row.upload.id === input.uploadId);
+    if (primary?.upload.captureModelSetId) {
+      return { modelSetId: primary.upload.captureModelSetId, replay: true } as const;
+    }
+    if (
+      uploads.length !== ids.length ||
+      !primary ||
+      uploads.some(
+        ({ upload, source }) =>
+          !upload.completedAt ||
+          upload.consumedAt ||
+          upload.expiresAt <= new Date() ||
+          source.kind === "local_ro" ||
+          !source.isManagedInbox,
+      )
+    ) {
+      return { error: "A completed upload is unavailable.", status: 409 } as const;
+    }
+    const format = detectFileFormat(primary.upload.filename);
+    const category = classifyFileFormat(format);
+    if (!["cad", "mesh", "archive"].includes(category)) {
+      return { error: "Choose a supported model or archive.", status: 415 } as const;
+    }
+    const driver = createStorageDriver(primary.source);
+    const target = `capture/${primary.upload.id}/${primary.upload.filename}`;
+    if (await overlapsReadOnlyLibrary(tx, driver, [target, primary.upload.relativePath])) {
+      return { error: "Capture requires a writable Managed Inbox.", status: 403 } as const;
+    }
+    const bytes = await driver.readBytes(primary.upload.relativePath);
+    if (bytes.length !== primary.upload.uploadLength) {
+      return { error: "The model upload is incomplete.", status: 409 } as const;
+    }
+    let coverThumbnailKey: string | undefined;
+    const cover = uploads.find((row) => row.upload.id === input.coverUploadId);
+    if (cover) {
+      if (cover.upload.uploadLength > 8 * 1024 * 1024) {
+        return { error: "The cover image exceeds 8 MiB.", status: 413 } as const;
+      }
+      const image = await createStorageDriver(cover.source).readBytes(cover.upload.relativePath);
+      const coverExtension = coverFormat(image);
+      if (!coverExtension) return { error: "Choose a PNG, JPEG, or WebP cover.", status: 415 } as const;
+      coverThumbnailKey = `derivatives/${orgId}/capture-${primary.upload.id}.${coverExtension}`;
+      const derivatives = createDerivativesDriver();
+      if (await overlapsReadOnlyLibrary(tx, derivatives, [coverThumbnailKey])) {
+        return { error: "Cover storage overlaps a read-only library.", status: 403 } as const;
+      }
+      await derivatives.writeBytes(coverThumbnailKey, image);
+    }
+    let creatorId: string | undefined;
+    if (input.creatorName) {
+      await tx.insert(creators).values({ orgId, name: input.creatorName }).onConflictDoNothing();
+      const [creator] = await tx
+        .select({ id: creators.id })
+        .from(creators)
+        .where(and(eq(creators.orgId, orgId), eq(creators.name, input.creatorName)))
+        .for("key share");
+      creatorId = creator?.id;
+    }
+    const stat = await driver.writeBytes(target, bytes);
+    const rights = {
+      licenseSpdx: input.licenseSpdx,
+      usageRights: input.usageRights,
+      rightsHolder: input.rightsHolder,
+      commercialPrintsAllowed: commercial,
+    };
+    let [file] = await tx
+      .insert(fileEntries)
+      .values({
+        orgId,
+        storageSourceId: primary.source.id,
+        filename: primary.upload.filename,
+        relativePath: stat.relativePath,
+        format,
+        category,
+        sizeBytes: stat.sizeBytes,
+        mtimeMs: stat.mtimeMs,
+        sha256: primary.upload.sha256,
+        creatorId,
+        ...rights,
+      })
+      .onConflictDoNothing()
+      .returning({ id: fileEntries.id });
+    if (!file) {
+      [file] = await tx
+        .update(fileEntries)
+        .set({ creatorId, ...rights })
+        .where(
+          and(
+            eq(fileEntries.orgId, orgId),
+            eq(fileEntries.storageSourceId, primary.source.id),
+            eq(fileEntries.relativePath, stat.relativePath),
+            sql`${fileEntries.innerPath} IS NULL`,
+          ),
+        )
+        .returning({ id: fileEntries.id });
+    }
+    const [model] = await tx
+      .insert(modelSets)
+      .values({
+        orgId,
+        name: input.name,
+        sourceUrl: input.sourceUrl,
+        creatorId,
+        coverThumbnailKey,
+        ...rights,
+      })
+      .returning({ id: modelSets.id });
+    const modelSetId = model!.id;
+    await tx.insert(modelSetItems).values({ modelSetId, fileEntryId: file!.id, role: "part" });
+    if (category === "archive" || shouldEnqueueGeometryJob(format, category)) {
+      await insertJobRow(tx, {
+        orgId,
+        jobType: category === "archive" ? "scan_storage_source" : "process_geometry",
+        lane: "interactive",
+        payload: { fileEntryId: file!.id, storageSourceId: primary.source.id },
+      });
+    }
+    await tx
+      .update(tusUploads)
+      .set({ consumedAt: new Date(), captureModelSetId: modelSetId })
+      .where(and(eq(tusUploads.orgId, orgId), eq(tusUploads.id, input.uploadId)));
+    if (cover) {
+      await tx
+        .update(tusUploads)
+        .set({ consumedAt: new Date() })
+        .where(and(eq(tusUploads.orgId, orgId), eq(tusUploads.id, cover.upload.id)));
+    }
+    return { modelSetId, replay: false, uploads } as const;
+  });
+  if ("error" in result) return c.json({ error: result.error }, result.status);
+  if (!result.replay) {
+    await withOrgTx(orgId, async (tx) => {
+      for (const { upload, source } of result.uploads) {
+        const driver = createStorageDriver(source);
+        if (!(await overlapsReadOnlyLibrary(tx, driver, [upload.relativePath]))) {
+          await driver.deleteObject(upload.relativePath);
+        }
+      }
+    }).catch((error: unknown) => {
+      console.warn("[capture] staging cleanup failed", {
+        modelSetId: result.modelSetId,
+        error: error instanceof Error ? error.name : "Unknown",
+      });
+    });
+  }
+  return c.json({ modelSetId: result.modelSetId }, result.replay ? 200 : 201);
+});

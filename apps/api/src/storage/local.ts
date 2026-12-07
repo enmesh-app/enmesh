@@ -102,7 +102,7 @@ export class LocalStorageDriver implements StorageDriver {
     };
   }
 
-  async overlapsReadOnlyRoot(relativePath: string, readOnlyRoots: string[]): Promise<boolean> {
+  async overlapsReadOnlyRoots(relativePaths: string[], readOnlyRoots: string[]): Promise<boolean> {
     // Resolve through the nearest existing ancestor, including when Trash does not exist yet.
     const canonical = async (filename: string): Promise<string> => {
       try {
@@ -112,10 +112,13 @@ export class LocalStorageDriver implements StorageDriver {
         return path.join(await canonical(path.dirname(filename)), path.basename(filename));
       }
     };
-    const locations = await Promise.all([
+    const root = await canonical(this.rootDir);
+    const locations = await Promise.all(relativePaths.map(relativePath =>
       canonical(this.resolveConfinedPath(relativePath)),
-      canonical(this.resolveConfinedPath(".enmesh-trash")),
-    ]);
+    ));
+    if (locations.some(location => location !== root && !location.startsWith(root + path.sep))) {
+      throw new PathConfinementError();
+    }
     for (const root of readOnlyRoots) {
       const protectedPath = await canonical(path.resolve(root));
       if (locations.some(location => location === protectedPath || location.startsWith(protectedPath + path.sep))) {

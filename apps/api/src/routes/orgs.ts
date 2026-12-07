@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { CreateOrganizationSchema } from "@enmesh/shared";
+import { CAPTURE_SCOPE, CreateOrganizationSchema } from "@enmesh/shared";
 import { z } from "zod";
 import { generateApiKey } from "../auth/better-auth.js";
 import { requireAuth, type AppVariables } from "../auth/middleware.js";
@@ -13,6 +13,7 @@ orgRoutes.use("*", requireAuth);
 
 orgRoutes.get("/auth/me", async (c) => {
   const principal = c.get("principal");
+  const capture = principal.apiKeyScopes?.includes(CAPTURE_SCOPE);
   const orgRows = await db
     .select({
       id: organizations.id,
@@ -23,7 +24,7 @@ orgRoutes.get("/auth/me", async (c) => {
     })
     .from(memberships)
     .innerJoin(organizations, eq(memberships.orgId, organizations.id))
-    .where(eq(memberships.userId, principal.userId));
+    .where(and(eq(memberships.userId, principal.userId), capture ? eq(memberships.orgId, principal.orgId) : undefined));
 
   return c.json({
     user: {
@@ -34,6 +35,7 @@ orgRoutes.get("/auth/me", async (c) => {
       authMethod: principal.authMethod,
     },
     activeOrgId: principal.orgId,
+    canCapture: capture === true,
     activeOrgRole: principal.orgRole,
     organizations: orgRows,
     companionUrls: config.companionUrls,
@@ -128,6 +130,9 @@ orgRoutes.post("/api-keys", async (c) => {
     return c.json({ error: "Invalid API key request", details: parsed.error.flatten() }, 400);
   }
 
+  if (parsed.data.scopes.includes(CAPTURE_SCOPE) && parsed.data.scopes.length !== 1) {
+    return c.json({ error: "A Capture API key must use only the Capture scope." }, 400);
+  }
   const { rawKey, prefix, hash } = generateApiKey();
   const [created] = await withOrgTx(orgId, (tx) =>
     tx

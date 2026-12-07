@@ -74,6 +74,12 @@ type ActiveTab = "duplicates" | "files" | "model-sets" | "settings";
 const FORMAT_FILTERS = ["stl", "3mf", "obj", "glb", "ply", "zip"] as const;
 const DEFAULT_PREFS: UserPreferences = UserPreferencesSchema.parse({});
 
+function getInitialModelSetId() {
+  const url = new URL(window.location.href);
+  const id = url.searchParams.get("modelSetId") ?? url.pathname.match(/^\/models\/([^/]+)$/)?.[1];
+  return id && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id : null;
+}
+
 function getInitialTab(): ActiveTab {
   if (typeof window === "undefined") return "files";
   const params = new URLSearchParams(window.location.search);
@@ -106,6 +112,7 @@ export function App() {
   const [showModelSetModal, setShowModelSetModal] = useState(false);
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null);
+  const [focusedModelSetId, setFocusedModelSetId] = useState(getInitialModelSetId);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -129,6 +136,7 @@ export function App() {
     enabled: setupQuery.data?.initialized === true,
     retry: false,
   });
+  const workspaceReady = currentOrgId !== null && meQuery.data?.activeOrgId === currentOrgId;
 
   const profileQuery = useQuery({
     queryKey: ["profile"],
@@ -174,15 +182,17 @@ export function App() {
   });
 
   useEffect(() => {
-    if (meQuery.data?.activeOrgId && !currentOrgId) {
-      setActiveOrgId(meQuery.data.activeOrgId);
-      setCurrentOrgId(meQuery.data.activeOrgId);
-    }
-  }, [meQuery.data?.activeOrgId, currentOrgId]);
+    if (!meQuery.data || currentOrgId) return;
+    const requestedOrg = new URLSearchParams(window.location.search).get("org_id");
+    const linkedOrg = meQuery.data.organizations.find((org) => org.id === requestedOrg);
+    const orgId = linkedOrg?.id ?? meQuery.data.activeOrgId;
+    setActiveOrgId(orgId);
+    setCurrentOrgId(orgId);
+  }, [meQuery.data, currentOrgId]);
 
   // Live SSE progress backed by PostgreSQL LISTEN/NOTIFY
   useEffect(() => {
-    if (!meQuery.data) return;
+    if (!workspaceReady) return;
     const unsubscribe = subscribeLiveEvents((evt) => {
       setLastEvent(evt);
       if (evt.type === "thumbnail.ready" || evt.type === "job.completed") {
@@ -192,7 +202,7 @@ export function App() {
       }
     });
     return unsubscribe;
-  }, [meQuery.data, currentOrgId, queryClient]);
+  }, [workspaceReady, currentOrgId, queryClient]);
 
   const activeArchive = archiveTrail.at(-1) ?? null;
 
@@ -216,43 +226,43 @@ export function App() {
         storageSourceId: activeStorageId,
         parentArchiveId: activeArchive?.id ?? null,
       }),
-    enabled: Boolean(meQuery.data),
+    enabled: workspaceReady,
   });
 
   const modelSetsQuery = useQuery({
-    queryKey: ["model-sets", currentOrgId, searchQuery, rightsFilter],
-    queryFn: () => api.listModelSets({ q: searchQuery, rights: rightsFilter }),
-    enabled: Boolean(meQuery.data),
+    queryKey: ["model-sets", currentOrgId, searchQuery, rightsFilter, focusedModelSetId],
+    queryFn: () => api.listModelSets({ q: searchQuery, rights: rightsFilter, modelSetId: focusedModelSetId }),
+    enabled: workspaceReady,
   });
 
   const storageQuery = useQuery({
     queryKey: ["storage-sources", currentOrgId],
     queryFn: api.listStorageSources,
-    enabled: Boolean(meQuery.data),
+    enabled: workspaceReady,
   });
 
   const collectionsQuery = useQuery({
     queryKey: ["collections", currentOrgId],
     queryFn: api.listCollections,
-    enabled: Boolean(meQuery.data),
+    enabled: workspaceReady,
   });
 
   const tagsQuery = useQuery({
     queryKey: ["tags", currentOrgId],
     queryFn: api.listTags,
-    enabled: Boolean(meQuery.data),
+    enabled: workspaceReady,
   });
 
   const creatorsQuery = useQuery({
     queryKey: ["creators", currentOrgId],
     queryFn: api.listCreators,
-    enabled: Boolean(meQuery.data),
+    enabled: workspaceReady,
   });
 
   const jobsQuery = useQuery({
     queryKey: ["jobs", currentOrgId],
     queryFn: api.listJobs,
-    enabled: Boolean(meQuery.data),
+    enabled: workspaceReady,
   });
 
   const uploadMutation = useMutation({
@@ -308,6 +318,7 @@ export function App() {
     setActiveOrgId(orgId);
     setCurrentOrgId(orgId);
     setArchiveTrail([]);
+    setFocusedModelSetId(null);
     setActiveStorageId(null);
     setCheckedFileIds([]);
     setCollectionId(null);
@@ -1172,12 +1183,24 @@ export function App() {
                     disk.
                   </p>
                 </div>
-                <Button size="sm" onClick={() => setShowModelSetModal(true)}>
-                  <Plus className="size-3.5" aria-hidden="true" /> New Model Set
-                </Button>
+                {focusedModelSetId ? (
+                  <Button size="sm" variant="outline" onClick={() => setFocusedModelSetId(null)}>
+                    All Model Sets
+                  </Button>
+                ) : (
+                  <Button size="sm" onClick={() => setShowModelSetModal(true)}>
+                    <Plus className="size-3.5" aria-hidden="true" /> New Model Set
+                  </Button>
+                )}
               </div>
 
-              {(modelSetsQuery.data?.items.length ?? 0) === 0 ? (
+              {focusedModelSetId && !modelSetsQuery.data ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {modelSetsQuery.isError ? "Unable to load Model Set." : "Loading Model Set…"}
+                </p>
+              ) : focusedModelSetId && modelSetsQuery.data?.items.length === 0 ? (
+                <p role="status" className="text-sm text-muted-foreground">Model Set unavailable.</p>
+              ) : (modelSetsQuery.data?.items.length ?? 0) === 0 ? (
                 <div className="rounded-xl border border-dashed border-border bg-card/40 p-10 text-center flex flex-col items-center gap-2">
                   <Layers className="size-7 text-muted-foreground" aria-hidden="true" />
                   <p className="text-sm font-medium text-foreground">No Model Sets yet</p>
@@ -1195,6 +1218,14 @@ export function App() {
                         key={ms.id}
                         className="rounded-xl border border-border bg-card p-4 flex flex-col gap-2.5"
                       >
+                        {ms.coverThumbnailKey && currentOrgId && (
+                          <img
+                            src={api.modelSetCoverUrl(ms.id, currentOrgId)}
+                            alt=""
+                            loading="lazy"
+                            className="aspect-video w-full rounded-lg bg-muted object-contain"
+                          />
+                        )}
                         <div className="flex items-start justify-between gap-2">
                           <h3 className="text-sm font-semibold text-foreground truncate">
                             {ms.name}

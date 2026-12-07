@@ -98,7 +98,10 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
     for entry in WalkDir::new(&root)
         .follow_links(false)
         .into_iter()
-        .filter_entry(|entry| entry.depth() == 0 || entry.file_name() != ".enmesh-trash")
+        .filter_entry(|entry| {
+            entry.depth() == 0
+                || (entry.file_name() != ".enmesh-trash" && entry.file_name() != ".capture-staging")
+        })
         .flatten()
     {
         if !entry.file_type().is_file() {
@@ -348,7 +351,9 @@ async fn handle_scan_s3_source(
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or(&obj.relative_path);
-            !fname.starts_with('.') && is_indexable_format(detect_format(fname))
+            !obj.relative_path.starts_with(".capture-staging/")
+                && !fname.starts_with('.')
+                && is_indexable_format(detect_format(fname))
         })
         .collect();
 

@@ -1,0 +1,232 @@
+import { USAGE_RIGHTS_OPTIONS, CompleteCaptureSchema } from "@enmesh/shared";
+import { browser, hostPermission, webUrl, type SourcePage } from "./browser.js";
+import {
+  completeCapture,
+  createUpload,
+  downloadFile,
+  hubOrigin,
+  MAX_COVER_BYTES,
+  MAX_MODEL_BYTES,
+  pair,
+  uploadChunks,
+  uploadId,
+  type Connection,
+  type Upload,
+} from "./client.js";
+import "./capture.css";
+
+const connectionsKey = "connections";
+const selectionKey = "selectedWorkspace";
+const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const input = (id: string) => byId<HTMLInputElement>(id);
+const pairForm = byId<HTMLFormElement>("pair-form");
+const captureForm = byId<HTMLFormElement>("capture-form");
+const workspace = byId<HTMLSelectElement>("workspace");
+const rights = byId<HTMLSelectElement>("rights");
+const result = byId<HTMLAnchorElement>("result");
+const pairButton = byId<HTMLButtonElement>("pair");
+const forgetButton = byId<HTMLButtonElement>("forget-workspace");
+const addButton = byId<HTMLButtonElement>("add-workspace");
+let connections: Connection[] = [];
+let busy = false;
+let pending:
+  | { fingerprint: string; model?: Upload; cover?: Upload; modelSent?: boolean; coverSent?: boolean }
+  | undefined;
+
+function setStatus(id: string, message: string, isError = false) {
+  const element = byId(id);
+  element.textContent = message;
+  element.dataset.error = String(isError);
+}
+
+function render(selection?: string) {
+  workspace.replaceChildren(
+    ...connections.map((connection) => {
+      const key = connectionId(connection);
+      return new Option(`${connection.workspaceName} · ${new URL(connection.hub).host}`, key);
+    }),
+  );
+  if (selection && connections.some((connection) => connectionId(connection) === selection))
+    workspace.value = selection;
+  const paired = connections.length > 0;
+  byId("workspace-panel").hidden = !paired;
+  captureForm.hidden = !paired;
+  pairForm.hidden = paired;
+  byId("cancel-pair").hidden = !paired;
+}
+
+function connectionId(connection: Connection) {
+  return `${connection.hub}|${connection.workspaceId}`;
+}
+
+async function allowOrigins(urls: URL[]) {
+  const origins = [...new Set(urls.map(hostPermission))];
+  if (origins.length && !(await browser.permissions.request({ origins }))) {
+    throw new Error("Grant access to the selected host to continue.");
+  }
+}
+
+function errorText(error: unknown) {
+  return error instanceof Error && !(error instanceof TypeError)
+    ? error.message
+    : "The connection failed. Check the address and try again.";
+}
+
+pairForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  pairButton.disabled = true;
+  try {
+    const hub = hubOrigin(input("hub").value);
+    const key = input("key").value.trim();
+    await allowOrigins([new URL(hub)]);
+    const connection = await pair(hub, key);
+    const id = connectionId(connection);
+    connections = [...connections.filter((previous) => connectionId(previous) !== id), connection];
+    await browser.storage.local.set({ [connectionsKey]: connections, [selectionKey]: id });
+    pairForm.reset();
+    render(id);
+    setStatus("capture-status", `Paired with ${connection.workspaceName}.`);
+    setStatus("pair-status", "");
+  } catch (error) {
+    setStatus("pair-status", errorText(error), true);
+  } finally {
+    pairButton.disabled = false;
+  }
+});
+
+addButton.addEventListener("click", () => {
+  pairForm.hidden = false;
+  input("hub").focus();
+});
+byId("cancel-pair").addEventListener("click", () => {
+  pairForm.reset();
+  pairForm.hidden = true;
+});
+workspace.addEventListener("change", () => {
+  result.hidden = true;
+  void browser.storage.local.set({ [selectionKey]: workspace.value });
+});
+forgetButton.addEventListener("click", async () => {
+  if (busy) return;
+  connections = connections.filter((connection) => connectionId(connection) !== workspace.value);
+  await browser.storage.local.set({ [connectionsKey]: connections, [selectionKey]: "" });
+  pending = undefined;
+  result.hidden = true;
+  render();
+});
+
+function safeSource(value: string) {
+  if (!value) return undefined;
+  const url = webUrl(value.trim());
+  url.search = "";
+  url.hash = "";
+  return url.href;
+}
+
+captureForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (busy) return;
+  const connection = connections.find((candidate) => connectionId(candidate) === workspace.value);
+  if (!connection) return;
+  busy = true;
+  const fieldset = captureForm.querySelector("fieldset")!;
+  result.hidden = true;
+  fieldset.disabled = true;
+  workspace.disabled = forgetButton.disabled = addButton.disabled = true;
+  try {
+    const local = input("local-file").files?.item(0);
+    const url = !local && input("download").value.trim() ? webUrl(input("download").value.trim()) : null;
+    if (!local && !url) throw new Error("Enter a download URL or select a local model.");
+    const coverUrl = input("cover").value.trim() ? webUrl(input("cover").value.trim()) : null;
+    await allowOrigins([...(url ? [url] : []), ...(coverUrl ? [coverUrl] : [])]);
+    const filename = input("filename").value.trim() || undefined;
+    const fingerprint = JSON.stringify([
+      connectionId(connection),
+      url?.href,
+      filename,
+      local?.name,
+      local?.lastModified,
+      local?.size,
+      coverUrl?.href,
+    ]);
+    if (pending?.fingerprint !== fingerprint) pending = { fingerprint };
+    const session = pending;
+    if (!session.model) {
+      setStatus("capture-status", local ? "Preparing model…" : "Downloading model…");
+      const file = local
+        ? filename
+          ? new File([local], filename, { type: local.type })
+          : local
+        : await downloadFile(url!, MAX_MODEL_BYTES, filename);
+      session.model = await createUpload(connection, file);
+    }
+    if (!session.modelSent) {
+      await uploadChunks(connection, session.model, (sent) =>
+        setStatus(
+          "capture-status",
+          `Uploading model… ${Math.round((100 * sent) / session.model!.file.size)}%`,
+        ),
+      );
+      session.modelSent = true;
+    }
+    if (coverUrl && !session.coverSent) {
+      setStatus("capture-status", "Uploading cover image…");
+      session.cover ??= await createUpload(
+        connection,
+        await downloadFile(coverUrl, MAX_COVER_BYTES, "cover.png"),
+      );
+      await uploadChunks(connection, session.cover, () => {});
+      session.coverSent = true;
+    }
+    const parsed = CompleteCaptureSchema.safeParse({
+      uploadId: uploadId(session.model),
+      coverUploadId: session.cover ? uploadId(session.cover) : undefined,
+      name: input("model-name").value,
+      creatorName: input("creator").value.trim() || undefined,
+      sourceUrl: safeSource(input("source-url").value) ?? (url ? safeSource(url.href) : undefined),
+      usageRights: rights.value,
+      rightsHolder: input("rights-holder").value.trim() || undefined,
+      licenseSpdx: input("license").value.trim() || "UNKNOWN",
+    });
+    if (!parsed.success) throw new Error("Check the source and rights fields.");
+    setStatus("capture-status", "Creating Model Set…");
+    const modelSetId = await completeCapture(connection, parsed.data);
+    const modelUrl = new URL(`/models/${modelSetId}`, connection.hub);
+    modelUrl.searchParams.set("org_id", connection.workspaceId);
+    result.href = modelUrl.href;
+    result.hidden = false;
+    pending = undefined;
+    setStatus("capture-status", "Model saved to Managed Inbox.");
+  } catch (error) {
+    setStatus("capture-status", errorText(error), true);
+  } finally {
+    busy = false;
+    fieldset.disabled = false;
+    workspace.disabled = forgetButton.disabled = addButton.disabled = false;
+  }
+});
+
+async function initialize() {
+  await browser.storage.local.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" });
+  rights.replaceChildren(
+    ...USAGE_RIGHTS_OPTIONS.map((option) => new Option(option.label, option.value)),
+  );
+  rights.value = "unverified";
+  const saved = await browser.storage.local.get(connectionsKey);
+  if (Array.isArray(saved[connectionsKey])) connections = saved[connectionsKey] as Connection[];
+  const selected = (await browser.storage.local.get(selectionKey))[selectionKey];
+  render(typeof selected === "string" ? selected : undefined);
+  const id = location.hash.slice(1);
+  if (!/^[a-f0-9-]{36}$/i.test(id)) return;
+  const source = (await browser.storage.session.get(id))[id] as SourcePage | undefined;
+  await browser.storage.session.remove(id);
+  if (!source) return;
+  input("model-name").value = (source.title ?? "").slice(0, 200);
+  input("source-url").value = source.url ?? "";
+  input("creator").value = (source.creator ?? "").slice(0, 160);
+  input("cover").value = source.cover ?? "";
+  const directFile = source.url && /\.(stl|3mf|obj|step|stp|zip|7z)(?:[?#]|$)/i.test(source.url);
+  input("download").value = source.download ?? (directFile ? source.url! : "");
+}
+
+void initialize().catch((error) => setStatus("pair-status", errorText(error), true));

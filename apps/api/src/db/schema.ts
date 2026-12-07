@@ -416,6 +416,7 @@ export const tusUploads = pgTable(
     sha256: text("sha256"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    captureModelSetId: uuid("capture_model_set_id").references(() => modelSets.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
