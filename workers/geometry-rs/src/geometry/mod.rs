@@ -1,10 +1,12 @@
 pub mod cad;
 pub mod fbx;
+pub mod fusion;
 pub mod glb;
 pub mod glb_writer;
 pub mod obj;
 pub mod ply;
 pub mod render;
+pub mod rhino3dm;
 pub mod stl;
 pub mod threemf;
 
@@ -122,6 +124,21 @@ pub struct CadEvalSummary {
     pub closed: Option<bool>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CadSourceMetadata {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_app: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub design_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ParsedGeometry {
     pub triangles: Vec<Triangle>,
@@ -139,6 +156,8 @@ pub struct ParsedGeometry {
     pub assembly_parts: Vec<AssemblyPart>,
     pub web_derivative_glb: Option<Vec<u8>>,
     pub cad_eval: Option<CadEvalSummary>,
+    pub layers: Vec<String>,
+    pub cad_metadata: Option<CadSourceMetadata>,
 }
 
 pub fn summarize_triangles(triangles: Vec<Triangle>, is_binary: Option<bool>) -> ParsedGeometry {
@@ -159,6 +178,8 @@ pub fn summarize_triangles(triangles: Vec<Triangle>, is_binary: Option<bool>) ->
             assembly_parts: Vec::new(),
             web_derivative_glb: None,
             cad_eval: None,
+            layers: Vec::new(),
+            cad_metadata: None,
         };
     }
 
@@ -238,6 +259,8 @@ pub fn summarize_triangles(triangles: Vec<Triangle>, is_binary: Option<bool>) ->
         assembly_parts: Vec::new(),
         web_derivative_glb: None,
         cad_eval: None,
+        layers: Vec::new(),
+        cad_metadata: None,
     }
 }
 
@@ -249,6 +272,8 @@ pub fn parse_format_bytes(format: &str, bytes: &[u8]) -> Result<ParsedGeometry> 
         "glb" => glb::parse_glb(bytes),
         "3mf" => threemf::parse_3mf(bytes),
         "fbx" => fbx::parse_fbx(bytes),
+        "3dm" => rhino3dm::parse_3dm(bytes),
+        "f3d" | "f3z" => fusion::parse_fusion(bytes),
         other => bail!("geometry parser not yet enabled for format '{other}'"),
     }
 }

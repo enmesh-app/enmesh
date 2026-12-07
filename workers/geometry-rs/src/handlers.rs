@@ -206,7 +206,19 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
 fn is_geometry_processable(format: &str) -> bool {
     matches!(
         format,
-        "stl" | "3mf" | "obj" | "ply" | "glb" | "fbx" | "step" | "stp" | "iges" | "igs"
+        "stl"
+            | "3mf"
+            | "obj"
+            | "ply"
+            | "glb"
+            | "fbx"
+            | "step"
+            | "stp"
+            | "iges"
+            | "igs"
+            | "3dm"
+            | "f3d"
+            | "f3z"
     )
 }
 
@@ -571,6 +583,8 @@ async fn handle_process_geometry(
         "assemblyParts": if parsed.assembly_parts.is_empty() { Value::Null } else { json!(parsed.assembly_parts) },
         "partCount": part_count,
         "cadEval": parsed.cad_eval,
+        "layers": if parsed.layers.is_empty() { Value::Null } else { json!(parsed.layers) },
+        "cadMetadata": parsed.cad_metadata,
     });
 
     {

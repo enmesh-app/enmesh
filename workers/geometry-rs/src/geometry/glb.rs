@@ -94,6 +94,8 @@ pub fn parse_glb(bytes: &[u8]) -> Result<ParsedGeometry> {
         assembly_parts: Vec::new(),
         web_derivative_glb: None,
         cad_eval: None,
+        layers: Vec::new(),
+        cad_metadata: None,
     })
 }
 

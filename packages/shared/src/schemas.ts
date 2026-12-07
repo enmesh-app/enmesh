@@ -45,6 +45,15 @@ export const CadEvalSummarySchema = z.object({
 });
 export type CadEvalSummary = z.infer<typeof CadEvalSummarySchema>;
 
+export const CadSourceMetadataSchema = z.object({
+  sourceApp: z.string().optional(),
+  formatVersion: z.string().optional(),
+  designName: z.string().optional(),
+  components: z.array(z.string()).optional(),
+  notes: z.string().optional(),
+});
+export type CadSourceMetadata = z.infer<typeof CadSourceMetadataSchema>;
+
 export const ExtractedMetaSchema = z.object({
   triangleCount: z.number().int().optional(),
   vertexCount: z.number().int().optional(),
@@ -68,6 +77,8 @@ export const ExtractedMetaSchema = z.object({
   assemblyParts: z.array(AssemblyPartSchema).optional(),
   partCount: z.number().int().optional(),
   cadEval: CadEvalSummarySchema.optional(),
+  layers: z.array(z.string()).optional(),
+  cadMetadata: CadSourceMetadataSchema.optional(),
   cadProvenance: z
     .object({
       projectId: z.string(),
