@@ -326,13 +326,13 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
       groupsCreated: number;
       byStage: Record<string, number>;
     };
-    expect(scanBody.groupsCreated).toBeGreaterThanOrEqual(6);
+    expect(scanBody.groupsCreated).toBeGreaterThanOrEqual(7);
     expect(scanBody.byStage["1"]).toBe(1);
     expect(scanBody.byStage["3"]).toBe(1);
     expect(scanBody.byStage["4"]).toBe(1);
     expect(scanBody.byStage["5"]).toBe(1);
     expect(scanBody.byStage["6"]).toBe(1);
-    expect(scanBody.byStage["7"]).toBe(1);
+    expect(scanBody.byStage["7"]).toBe(2);
 
     // Re-running scan is idempotent
     const rescanRes = await app.request("/api/v1/duplicates/scan?sync=true", {

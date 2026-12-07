@@ -138,14 +138,21 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                         .unwrap_or(false),
                     2 => file_by_id
                         .get(&members[0])
-                        .and_then(|f| f.parent_archive_id.and(f.sha256.as_deref()))
+                        .and_then(|f| f.sha256.as_deref())
                         .map(|first_sha| {
-                            members.iter().all(|id| {
+                            let has_archived = members.iter().any(|id| {
                                 file_by_id
                                     .get(id)
-                                    .and_then(|f| f.parent_archive_id.and(f.sha256.as_deref()))
-                                    == Some(first_sha)
-                            })
+                                    .and_then(|f| f.parent_archive_id)
+                                    .is_some()
+                            });
+                            has_archived
+                                && members.iter().all(|id| {
+                                    file_by_id
+                                        .get(id)
+                                        .and_then(|f| f.sha256.as_deref())
+                                        == Some(first_sha)
+                                })
                         })
                         .unwrap_or(false),
                     4 => canonical_by_file
@@ -180,10 +187,10 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         }
     }
 
-    // Track already-existing pairs with strongest stage/status for idempotency & upgrades
-    let existing_pairs: Vec<(Uuid, Uuid, i32, String)> = sqlx::query_as(
+    // Track already-existing pairs with strongest stage/status + open group IDs for upgrades
+    let existing_pairs: Vec<(Uuid, Uuid, Uuid, i32, String)> = sqlx::query_as(
         r#"
-        SELECT a.file_entry_id, b.file_entry_id, g.match_stage, g.resolution_status
+        SELECT g.id, a.file_entry_id, b.file_entry_id, g.match_stage, g.resolution_status
         FROM duplicate_group_items a
         JOIN duplicate_group_items b
           ON a.group_id = b.group_id AND a.file_entry_id < b.file_entry_id
@@ -195,24 +202,39 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
     .fetch_all(&mut *tx)
     .await?;
 
-    let mut seen_pairs: HashMap<(Uuid, Uuid), (i32, String)> = HashMap::new();
-    for (fa, fb, stage, status) in existing_pairs {
-        seen_pairs
-            .entry((fa, fb))
-            .and_modify(|cur| {
-                if stage < cur.0 {
-                    *cur = (stage, status.clone());
-                }
-            })
-            .or_insert((stage, status));
+    struct SeenPairMeta {
+        match_stage: i32,
+        resolution_status: String,
+        open_group_ids: HashSet<Uuid>,
+    }
+    let mut seen_pairs: HashMap<(Uuid, Uuid), SeenPairMeta> = HashMap::new();
+    for (gid, fa, fb, stage, status) in existing_pairs {
+        let entry = seen_pairs.entry((fa, fb)).or_insert_with(|| SeenPairMeta {
+            match_stage: stage,
+            resolution_status: status.clone(),
+            open_group_ids: HashSet::new(),
+        });
+        if status == "open" {
+            entry.open_group_ids.insert(gid);
+        }
+        if stage < entry.match_stage {
+            entry.match_stage = stage;
+            entry.resolution_status = status;
+        }
     }
     let mut created_groups = 0usize;
 
-    let mut register_group = |match_stage: i32, status: &str, members: &[Uuid]| -> bool {
+    // Checks whether `members` introduces a new pair or upgrades an open weaker-stage pair.
+    // Returns Some(superseded_open_group_ids) when a group should be inserted.
+    let prepare_group = |seen: &HashMap<(Uuid, Uuid), SeenPairMeta>,
+                         match_stage: i32,
+                         members: &[Uuid]|
+     -> Option<Vec<Uuid>> {
         if members.len() < 2 {
-            return false;
+            return None;
         }
         let mut any_new_or_upgraded = false;
+        let mut superseded: HashSet<Uuid> = HashSet::new();
         for i in 0..members.len() {
             for j in (i + 1)..members.len() {
                 let pair = if members[i] < members[j] {
@@ -220,21 +242,53 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                 } else {
                     (members[j], members[i])
                 };
-                let can_upgrade = seen_pairs
-                    .get(&pair)
-                    .is_some_and(|(prev_stage, prev_status)| {
-                        prev_status == "open" && match_stage < *prev_stage
-                    });
-                if !seen_pairs.contains_key(&pair) || can_upgrade {
-                    seen_pairs.insert(pair, (match_stage, status.to_string()));
-                    any_new_or_upgraded = true;
+                match seen.get(&pair) {
+                    None => any_new_or_upgraded = true,
+                    Some(prev) => {
+                        if prev.resolution_status == "open" && match_stage < prev.match_stage {
+                            superseded.extend(prev.open_group_ids.iter().copied());
+                            any_new_or_upgraded = true;
+                        }
+                    }
                 }
             }
         }
-        any_new_or_upgraded
+        if any_new_or_upgraded {
+            Some(superseded.into_iter().collect())
+        } else {
+            None
+        }
     };
 
-    // Stage 1/2: Exact SHA-256 duplicates
+    let record_seen = |seen: &mut HashMap<(Uuid, Uuid), SeenPairMeta>,
+                       group_id: Uuid,
+                       match_stage: i32,
+                       status: &str,
+                       members: &[Uuid]| {
+        for i in 0..members.len() {
+            for j in (i + 1)..members.len() {
+                let pair = if members[i] < members[j] {
+                    (members[i], members[j])
+                } else {
+                    (members[j], members[i])
+                };
+                let mut open_group_ids = HashSet::new();
+                if status == "open" {
+                    open_group_ids.insert(group_id);
+                }
+                seen.insert(
+                    pair,
+                    SeenPairMeta {
+                        match_stage,
+                        resolution_status: status.to_string(),
+                        open_group_ids,
+                    },
+                );
+            }
+        }
+    };
+
+    // Stage 1 (loose-to-loose) & Stage 2 (archive-member / cross-archive) exact SHA-256 duplicates
     let mut by_sha: HashMap<String, Vec<Uuid>> = HashMap::new();
     for f in &files {
         if let Some(sha) = f.sha256.as_deref().filter(|s| !s.is_empty()) {
@@ -242,9 +296,20 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         }
     }
     for members in by_sha.values() {
-        if members.len() >= 2 && register_group(1, "auto_grouped", members) {
-            insert_group(&mut tx, job.org_id, 1, 1.0, "auto_grouped", members).await?;
-            created_groups += 1;
+        if members.len() >= 2 {
+            let has_archived = members.iter().any(|id| {
+                file_by_id
+                    .get(id)
+                    .and_then(|f| f.parent_archive_id)
+                    .is_some()
+            });
+            let stage = if has_archived { 2 } else { 1 };
+            if let Some(superseded) = prepare_group(&seen_pairs, stage, members) {
+                retire_open_groups(&mut tx, job.org_id, &superseded).await?;
+                let gid = insert_group(&mut tx, job.org_id, stage, 1.0, "auto_grouped", members).await?;
+                record_seen(&mut seen_pairs, gid, stage, "auto_grouped", members);
+                created_groups += 1;
+            }
         }
     }
 
@@ -262,9 +327,13 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         }
     }
     for members in by_manifest.values() {
-        if members.len() >= 2 && register_group(3, "open", members) {
-            insert_group(&mut tx, job.org_id, 3, 0.95, "open", members).await?;
-            created_groups += 1;
+        if members.len() >= 2 {
+            if let Some(superseded) = prepare_group(&seen_pairs, 3, members) {
+                retire_open_groups(&mut tx, job.org_id, &superseded).await?;
+                let gid = insert_group(&mut tx, job.org_id, 3, 0.95, "open", members).await?;
+                record_seen(&mut seen_pairs, gid, 3, "open", members);
+                created_groups += 1;
+            }
         }
     }
 
@@ -280,14 +349,16 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         if members.len() >= 2 {
             let same_scale = all_same_physical_scale(members, &dims_by_id);
             let status = if same_scale { "auto_grouped" } else { "open" };
-            if register_group(4, status, members) {
-                insert_group(&mut tx, job.org_id, 4, 0.98, status, members).await?;
+            if let Some(superseded) = prepare_group(&seen_pairs, 4, members) {
+                retire_open_groups(&mut tx, job.org_id, &superseded).await?;
+                let gid = insert_group(&mut tx, job.org_id, 4, 0.98, status, members).await?;
+                record_seen(&mut seen_pairs, gid, 4, status, members);
                 created_groups += 1;
             }
         }
     }
 
-    // Stage 5: 128-dim pgvector PCA/D2 cosine similarity (>= 0.96), excluding already-grouped pairs before LIMIT
+    // Stage 5: 128-dim pgvector PCA/D2 cosine similarity (>= 0.96), excluding already-covered or resolved pairs before LIMIT
     let vector_pairs: Vec<VectorPairRow> = sqlx::query_as(
         r#"
         SELECT
@@ -310,6 +381,7 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
               WHERE g.org_id = $1
                 AND d1.file_entry_id = a.file_entry_id
                 AND d2.file_entry_id = b.file_entry_id
+                AND (g.match_stage <= 5 OR g.resolution_status <> 'open')
           )
         ORDER BY similarity DESC
         LIMIT 500
@@ -321,9 +393,11 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
 
     for vp in vector_pairs {
         let members = [vp.file_a, vp.file_b];
-        if register_group(5, "open", &members) {
+        if let Some(superseded) = prepare_group(&seen_pairs, 5, &members) {
+            retire_open_groups(&mut tx, job.org_id, &superseded).await?;
             let conf = vp.similarity.clamp(0.0, 1.0);
-            insert_group(&mut tx, job.org_id, 5, conf, "open", &members).await?;
+            let gid = insert_group(&mut tx, job.org_id, 5, conf, "open", &members).await?;
+            record_seen(&mut seen_pairs, gid, 5, "open", &members);
             created_groups += 1;
         }
     }
@@ -356,8 +430,10 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                 let jaccard = (inter as f64) / (union as f64);
                 if jaccard >= 0.5 {
                     let members = [assembly_sets[i].0, assembly_sets[j].0];
-                    if register_group(6, "open", &members) {
-                        insert_group(&mut tx, job.org_id, 6, jaccard, "open", &members).await?;
+                    if let Some(superseded) = prepare_group(&seen_pairs, 6, &members) {
+                        retire_open_groups(&mut tx, job.org_id, &superseded).await?;
+                        let gid = insert_group(&mut tx, job.org_id, 6, jaccard, "open", &members).await?;
+                        record_seen(&mut seen_pairs, gid, 6, "open", &members);
                         created_groups += 1;
                     }
                 }
@@ -408,28 +484,35 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
             if union > 0 {
                 let jaccard = (inter as f64) / (union as f64);
                 if jaccard >= 0.6 {
-                    let members: Vec<Uuid> = match (pack_list[i].archive_id, pack_list[j].archive_id) {
-                        (Some(a), Some(b)) => vec![a, b],
+                    match (pack_list[i].archive_id, pack_list[j].archive_id) {
+                        (Some(a), Some(b)) => {
+                            let members = [a, b];
+                            if let Some(superseded) = prepare_group(&seen_pairs, 7, &members) {
+                                retire_open_groups(&mut tx, job.org_id, &superseded).await?;
+                                let gid = insert_group(&mut tx, job.org_id, 7, jaccard, "open", &members).await?;
+                                record_seen(&mut seen_pairs, gid, 7, "open", &members);
+                                created_groups += 1;
+                            }
+                        }
                         _ => {
-                            let mut ids = Vec::with_capacity(shared_stems.len() * 2);
+                            // Emit one per-model pair per shared stem so unrelated parts are never conflated
                             for stem in &shared_stems {
-                                if let Some(&id_a) = pack_list[i].stems.get(*stem) {
-                                    if !ids.contains(&id_a) {
-                                        ids.push(id_a);
-                                    }
-                                }
-                                if let Some(&id_b) = pack_list[j].stems.get(*stem) {
-                                    if !ids.contains(&id_b) {
-                                        ids.push(id_b);
+                                if let (Some(&id_a), Some(&id_b)) = (
+                                    pack_list[i].stems.get(*stem),
+                                    pack_list[j].stems.get(*stem),
+                                ) {
+                                    if id_a != id_b {
+                                        let members = [id_a, id_b];
+                                        if let Some(superseded) = prepare_group(&seen_pairs, 7, &members) {
+                                            retire_open_groups(&mut tx, job.org_id, &superseded).await?;
+                                            let gid = insert_group(&mut tx, job.org_id, 7, jaccard, "open", &members).await?;
+                                            record_seen(&mut seen_pairs, gid, 7, "open", &members);
+                                            created_groups += 1;
+                                        }
                                     }
                                 }
                             }
-                            ids
                         }
-                    };
-                    if members.len() >= 2 && register_group(7, "open", &members) {
-                        insert_group(&mut tx, job.org_id, 7, jaccard, "open", &members).await?;
-                        created_groups += 1;
                     }
                 }
             }
@@ -443,6 +526,27 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
     ))
 }
 
+async fn retire_open_groups(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    org_id: Uuid,
+    superseded_ids: &[Uuid],
+) -> Result<()> {
+    if superseded_ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        r#"
+        DELETE FROM duplicate_groups
+        WHERE org_id = $1 AND resolution_status = 'open' AND id = ANY($2)
+        "#,
+    )
+    .bind(org_id)
+    .bind(superseded_ids)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 async fn insert_group(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     org_id: Uuid,
@@ -450,7 +554,7 @@ async fn insert_group(
     confidence: f64,
     resolution_status: &str,
     members: &[Uuid],
-) -> Result<()> {
+) -> Result<Uuid> {
     let group_id: Uuid = sqlx::query_scalar(
         r#"
         INSERT INTO duplicate_groups (org_id, match_stage, confidence, resolution_status)
@@ -480,7 +584,7 @@ async fn insert_group(
         .await?;
     }
 
-    Ok(())
+    Ok(group_id)
 }
 
 fn parse_sorted_dims(val: Option<&Value>) -> Option<[f64; 3]> {

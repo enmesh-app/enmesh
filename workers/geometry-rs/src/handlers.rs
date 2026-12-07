@@ -517,6 +517,7 @@ async fn handle_process_geometry(
         }
     };
 
+    let content_sha256 = hex::encode(Sha256::digest(&bytes));
     let is_cad = matches!(entry.format.as_str(), "step" | "stp" | "iges" | "igs");
     let parsed = if is_cad {
         parse_cad_with_solidcraft(&cfg.solidcraft_bin, &entry.format, &bytes).await?
@@ -600,14 +601,16 @@ async fn handle_process_geometry(
         sqlx::query(
             r#"
             UPDATE file_entries
-            SET dimensions_mm = COALESCE($1, dimensions_mm),
-                plate_count = $2,
-                thumbnail_key = COALESCE($3, thumbnail_key),
-                extracted_meta_json = COALESCE(extracted_meta_json, '{}'::jsonb) || jsonb_strip_nulls($4::jsonb),
+            SET sha256 = $1,
+                dimensions_mm = COALESCE($2, dimensions_mm),
+                plate_count = $3,
+                thumbnail_key = COALESCE($4, thumbnail_key),
+                extracted_meta_json = COALESCE(extracted_meta_json, '{}'::jsonb) || jsonb_strip_nulls($5::jsonb),
                 updated_at = NOW()
-            WHERE id = $5 AND org_id = $6
+            WHERE id = $6 AND org_id = $7
             "#,
         )
+        .bind(&content_sha256)
         .bind(parsed.dimensions_mm.as_ref().map(|d| json!(d)))
         .bind(plate_count)
         .bind(&thumbnail_key)

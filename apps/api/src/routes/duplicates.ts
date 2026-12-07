@@ -119,12 +119,10 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
         return members.every((id) => fileById.get(id)?.sha256 === firstSha);
       }
       if (matchStage === 2) {
-        const first = fileById.get(members[0]!);
-        if (!first?.sha256 || !first.parentArchiveId) return false;
-        return members.every((id) => {
-          const f = fileById.get(id);
-          return Boolean(f?.parentArchiveId) && f?.sha256 === first.sha256;
-        });
+        const firstSha = fileById.get(members[0]!)?.sha256;
+        if (!firstSha) return false;
+        const hasArchived = members.some((id) => Boolean(fileById.get(id)?.parentArchiveId));
+        return hasArchived && members.every((id) => fileById.get(id)?.sha256 === firstSha);
       }
       if (matchStage === 4) {
         const firstHash = canonicalByFileId.get(members[0]!);
@@ -147,7 +145,10 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       .from(duplicateGroups)
       .where(eq(duplicateGroups.orgId, orgId));
 
-    const seenPairs = new Map<string, { matchStage: number; resolutionStatus: string }>();
+    const seenPairs = new Map<
+      string,
+      { matchStage: number; resolutionStatus: string; openGroupIds: Set<string> }
+    >();
     if (existingGroups.length > 0) {
       const groupMeta = new Map(existingGroups.map((g) => [g.id, g]));
       const existingItems = await tx
@@ -198,11 +199,22 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
           for (let j = i + 1; j < members.length; j++) {
             const key = pairKey(members[i]!, members[j]!);
             const prev = seenPairs.get(key);
-            if (!prev || meta.matchStage < prev.matchStage) {
+            if (!prev) {
+              const openGroupIds = new Set<string>();
+              if (meta.resolutionStatus === "open") openGroupIds.add(gid);
               seenPairs.set(key, {
                 matchStage: meta.matchStage,
                 resolutionStatus: meta.resolutionStatus,
+                openGroupIds,
               });
+            } else {
+              if (meta.resolutionStatus === "open") {
+                prev.openGroupIds.add(gid);
+              }
+              if (meta.matchStage < prev.matchStage) {
+                prev.matchStage = meta.matchStage;
+                prev.resolutionStatus = meta.resolutionStatus;
+              }
             }
           }
         }
@@ -220,21 +232,40 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
     ) => {
       if (members.length < 2) return;
       let anyNewOrUpgraded = false;
+      const supersededOpenGroupIds = new Set<string>();
+      const pairKeys: string[] = [];
       for (let i = 0; i < members.length; i++) {
         for (let j = i + 1; j < members.length; j++) {
           const key = pairKey(members[i]!, members[j]!);
+          pairKeys.push(key);
           const prev = seenPairs.get(key);
           const canUpgrade =
             prev !== undefined &&
             prev.resolutionStatus === "open" &&
             matchStage < prev.matchStage;
+          if (canUpgrade) {
+            for (const gid of prev.openGroupIds) {
+              supersededOpenGroupIds.add(gid);
+            }
+          }
           if (!prev || canUpgrade) {
-            seenPairs.set(key, { matchStage, resolutionStatus });
             anyNewOrUpgraded = true;
           }
         }
       }
       if (!anyNewOrUpgraded) return;
+
+      if (supersededOpenGroupIds.size > 0) {
+        await tx
+          .delete(duplicateGroups)
+          .where(
+            and(
+              eq(duplicateGroups.orgId, orgId),
+              eq(duplicateGroups.resolutionStatus, "open"),
+              inArray(duplicateGroups.id, [...supersededOpenGroupIds]),
+            ),
+          );
+      }
 
       const [group] = await tx
         .insert(duplicateGroups)
@@ -247,6 +278,12 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
         .returning({ id: duplicateGroups.id });
 
       if (!group) return;
+
+      for (const key of pairKeys) {
+        const openGroupIds = new Set<string>();
+        if (resolutionStatus === "open") openGroupIds.add(group.id);
+        seenPairs.set(key, { matchStage, resolutionStatus, openGroupIds });
+      }
 
       await tx
         .insert(duplicateGroupItems)
@@ -263,7 +300,7 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       byStage[matchStage] = (byStage[matchStage] ?? 0) + 1;
     };
 
-    // Stage 1/2: Exact SHA-256 duplicates
+    // Stage 1 (loose-to-loose) & Stage 2 (archive-member / cross-archive) exact SHA-256 duplicates
     const bySha = new Map<string, string[]>();
     for (const f of files) {
       if (f.sha256) {
@@ -274,7 +311,9 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
     }
     for (const members of bySha.values()) {
       if (members.length >= 2) {
-        await recordGroup(1, 1.0, "auto_grouped", members);
+        const hasArchived = members.some((id) => Boolean(fileById.get(id)?.parentArchiveId));
+        const stage = hasArchived ? 2 : 1;
+        await recordGroup(stage, 1.0, "auto_grouped", members);
       }
     }
 
@@ -333,6 +372,7 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
           WHERE g.org_id = ${orgId}::uuid
             AND d1.file_entry_id = a.file_entry_id
             AND d2.file_entry_id = b.file_entry_id
+            AND (g.match_stage <= 5 OR g.resolution_status <> 'open')
         )
       ORDER BY similarity DESC
       LIMIT 500
@@ -414,21 +454,17 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
         const inter = sharedStems.length;
         const union = a.stems.size + b.stems.size - inter;
         if (union > 0 && inter / union >= 0.6) {
-          let members: string[];
           if (a.archiveId && b.archiveId) {
-            members = [a.archiveId, b.archiveId];
+            await recordGroup(7, inter / union, "open", [a.archiveId, b.archiveId]);
           } else {
-            const idSet = new Set<string>();
+            // Emit one per-model pair for each shared stem so unrelated parts are never conflated
             for (const s of sharedStems) {
               const idA = a.stems.get(s);
               const idB = b.stems.get(s);
-              if (idA) idSet.add(idA);
-              if (idB) idSet.add(idB);
+              if (idA && idB && idA !== idB) {
+                await recordGroup(7, inter / union, "open", [idA, idB]);
+              }
             }
-            members = [...idSet];
-          }
-          if (members.length >= 2) {
-            await recordGroup(7, inter / union, "open", members);
           }
         }
       }
