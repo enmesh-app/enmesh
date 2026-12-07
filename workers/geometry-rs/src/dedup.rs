@@ -86,40 +86,54 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         .filter_map(|f| parse_sorted_dims(f.dimensions_mm.as_ref()).map(|d| (f.id, d)))
         .collect();
 
-    // Revalidate existing auto_grouped groups against current file hashes/fingerprints so
-    // replaced files do not linger in stale automatic duplicate groups.
-    let existing_auto_groups: Vec<(Uuid, i32)> = sqlx::query_as(
+    // Revalidate existing active hash-bucket groups (Stages 1-4, auto_grouped or open)
+    // against current file hashes/manifests/fingerprints so replaced files never linger
+    // or cause stale open groups to be reused across unrelated buckets.
+    let existing_active_bucket_groups: Vec<(Uuid, i32, String)> = sqlx::query_as(
         r#"
-        SELECT id, match_stage
+        SELECT id, match_stage, resolution_status
         FROM duplicate_groups
-        WHERE org_id = $1 AND resolution_status = 'auto_grouped'
+        WHERE org_id = $1
+          AND match_stage <= 4
+          AND resolution_status IN ('auto_grouped', 'open')
         "#,
     )
     .bind(job.org_id)
     .fetch_all(&mut *tx)
     .await?;
 
-    if !existing_auto_groups.is_empty() {
-        let auto_items: Vec<(Uuid, Uuid)> = sqlx::query_as(
+    if !existing_active_bucket_groups.is_empty() {
+        let bucket_items: Vec<(Uuid, Uuid)> = sqlx::query_as(
             r#"
             SELECT i.group_id, i.file_entry_id
             FROM duplicate_group_items i
             JOIN duplicate_groups g ON g.id = i.group_id
-            WHERE g.org_id = $1 AND g.resolution_status = 'auto_grouped'
+            WHERE g.org_id = $1
+              AND g.match_stage <= 4
+              AND g.resolution_status IN ('auto_grouped', 'open')
             "#,
         )
         .bind(job.org_id)
         .fetch_all(&mut *tx)
         .await?;
 
-        let mut auto_members: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
-        for (gid, fid) in auto_items {
-            auto_members.entry(gid).or_default().push(fid);
+        let mut bucket_members: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        for (gid, fid) in bucket_items {
+            bucket_members.entry(gid).or_default().push(fid);
         }
 
+        let manifest_hash_of = |id: &Uuid| -> Option<&str> {
+            file_by_id
+                .get(id)
+                .and_then(|f| f.extracted_meta_json.as_ref())
+                .and_then(|m| m.get("archiveManifestHash"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+        };
+
         let mut stale_ids: Vec<Uuid> = Vec::new();
-        for (gid, stage) in existing_auto_groups {
-            let members = auto_members.get(&gid).map(Vec::as_slice).unwrap_or(&[]);
+        for (gid, stage, status) in existing_active_bucket_groups {
+            let members = bucket_members.get(&gid).map(Vec::as_slice).unwrap_or(&[]);
             let valid = if members.len() < 2 {
                 false
             } else {
@@ -129,10 +143,10 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                         .and_then(|f| f.sha256.as_deref())
                         .map(|first_sha| {
                             members.iter().all(|id| {
-                                file_by_id
-                                    .get(id)
-                                    .and_then(|f| f.sha256.as_deref())
-                                    == Some(first_sha)
+                                file_by_id.get(id).is_some_and(|f| {
+                                    f.parent_archive_id.is_none()
+                                        && f.sha256.as_deref() == Some(first_sha)
+                                })
                             })
                         })
                         .unwrap_or(false),
@@ -155,14 +169,27 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                                 })
                         })
                         .unwrap_or(false),
+                    3 => manifest_hash_of(&members[0])
+                        .map(|first_manifest| {
+                            members
+                                .iter()
+                                .all(|id| manifest_hash_of(id) == Some(first_manifest))
+                        })
+                        .unwrap_or(false),
                     4 => canonical_by_file
                         .get(&members[0])
                         .copied()
                         .map(|first_hash| {
-                            members
+                            let same_canonical = members
                                 .iter()
-                                .all(|id| canonical_by_file.get(id).copied() == Some(first_hash))
-                                && all_same_physical_scale(members, &dims_by_id)
+                                .all(|id| canonical_by_file.get(id).copied() == Some(first_hash));
+                            if !same_canonical {
+                                false
+                            } else if status == "auto_grouped" {
+                                all_same_physical_scale(members, &dims_by_id)
+                            } else {
+                                true
+                            }
                         })
                         .unwrap_or(false),
                     _ => true,
@@ -734,6 +761,19 @@ async fn upsert_group(
             .execute(&mut **tx)
             .await?;
         }
+        sqlx::query(
+            r#"
+            UPDATE duplicate_groups
+            SET resolution_status = $1, confidence = $2
+            WHERE org_id = $3 AND id = $4
+            "#,
+        )
+        .bind(resolution_status)
+        .bind(confidence)
+        .bind(org_id)
+        .bind(target_id)
+        .execute(&mut **tx)
+        .await?;
         for file_id in members {
             sqlx::query(
                 r#"

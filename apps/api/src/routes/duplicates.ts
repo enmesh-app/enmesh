@@ -111,12 +111,25 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       return true;
     };
 
-    const isAutoGroupStillValid = (matchStage: number, members: string[]): boolean => {
+    const manifestHashOf = (id: string): string | null => {
+      const meta = (fileById.get(id)?.extractedMetaJson ?? {}) as Record<string, unknown>;
+      return typeof meta.archiveManifestHash === "string" && meta.archiveManifestHash.length > 0
+        ? meta.archiveManifestHash
+        : null;
+    };
+
+    const isHashBucketGroupStillValid = (
+      matchStage: number,
+      resolutionStatus: string,
+      members: string[],
+    ): boolean => {
       if (members.length < 2) return false;
       if (matchStage === 1) {
         const firstSha = fileById.get(members[0]!)?.sha256;
         if (!firstSha) return false;
-        return members.every((id) => fileById.get(id)?.sha256 === firstSha);
+        return members.every(
+          (id) => !fileById.get(id)?.parentArchiveId && fileById.get(id)?.sha256 === firstSha,
+        );
       }
       if (matchStage === 2) {
         const firstSha = fileById.get(members[0]!)?.sha256;
@@ -124,13 +137,17 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
         const hasArchived = members.some((id) => Boolean(fileById.get(id)?.parentArchiveId));
         return hasArchived && members.every((id) => fileById.get(id)?.sha256 === firstSha);
       }
+      if (matchStage === 3) {
+        const firstManifest = manifestHashOf(members[0]!);
+        if (!firstManifest) return false;
+        return members.every((id) => manifestHashOf(id) === firstManifest);
+      }
       if (matchStage === 4) {
         const firstHash = canonicalByFileId.get(members[0]!);
         if (!firstHash) return false;
-        return (
-          members.every((id) => canonicalByFileId.get(id) === firstHash) &&
-          allSameScale(members)
-        );
+        const sameCanonical = members.every((id) => canonicalByFileId.get(id) === firstHash);
+        if (!sameCanonical) return false;
+        return resolutionStatus === "auto_grouped" ? allSameScale(members) : true;
       }
       return true;
     };
@@ -171,23 +188,29 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
         byGroup.set(item.groupId, list);
       }
 
-      const staleAutoGroupIds: string[] = [];
+      const staleGroupIds: string[] = [];
       for (const g of existingGroups) {
         const members = byGroup.get(g.id) ?? [];
-        if (g.resolutionStatus === "auto_grouped" && !isAutoGroupStillValid(g.matchStage, members)) {
-          staleAutoGroupIds.push(g.id);
+        const isActiveHashBucket =
+          g.matchStage <= 4 &&
+          (g.resolutionStatus === "auto_grouped" || g.resolutionStatus === "open");
+        if (
+          isActiveHashBucket &&
+          !isHashBucketGroupStillValid(g.matchStage, g.resolutionStatus, members)
+        ) {
+          staleGroupIds.push(g.id);
         }
       }
-      if (staleAutoGroupIds.length > 0) {
+      if (staleGroupIds.length > 0) {
         await tx
           .delete(duplicateGroups)
           .where(
             and(
               eq(duplicateGroups.orgId, orgId),
-              inArray(duplicateGroups.id, staleAutoGroupIds),
+              inArray(duplicateGroups.id, staleGroupIds),
             ),
           );
-        const staleSet = new Set(staleAutoGroupIds);
+        const staleSet = new Set(staleGroupIds);
         for (const gid of staleSet) {
           byGroup.delete(gid);
         }
@@ -306,6 +329,10 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
               ),
             );
         }
+        await tx
+          .update(duplicateGroups)
+          .set({ resolutionStatus, confidence })
+          .where(and(eq(duplicateGroups.orgId, orgId), eq(duplicateGroups.id, groupId)));
         await tx
           .insert(duplicateGroupItems)
           .values(
