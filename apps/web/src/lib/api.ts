@@ -1,4 +1,12 @@
 import type {
+  CreatePrintQueueItem,
+  CreatePrintRun,
+  FilamentInput,
+  PrintBatchInput,
+  PrintQueueStatus,
+  PrintStats,
+  UpdatePrintQueueItem,
+  UpdatePrintRun,
   ResolveDuplicate,
   BulkFileEdit,
   CreateCollectionInput,
@@ -221,8 +229,53 @@ export interface ModelSetDto {
   attributionRequired: boolean;
   notes: string | null;
   itemCount: number;
+  printStats?: PrintStats;
   tags: string[];
   updatedAt: string;
+}
+
+export type PrintTarget = { fileEntryId: string; modelSetId?: never } |
+  { modelSetId: string; fileEntryId?: never };
+export interface PrintBatchDto { id: string; name: string }
+export interface FilamentDto extends Omit<FilamentInput, "remainingGrams"> {
+  id: string;
+  remainingGrams: number | null;
+}
+export interface QueueItemDto {
+  id: string;
+  batchId: string | null;
+  filamentId: string | null;
+  fileEntryId: string | null;
+  modelSetId: string | null;
+  quantity: number;
+  completedCount: number;
+  status: PrintQueueStatus;
+  notes: string | null;
+  filename: string | null;
+  modelName: string | null;
+  filamentName: string | null;
+  filamentColor: string | null;
+  filamentMaterial: string | null;
+}
+export interface PrintRunDto {
+  id: string;
+  status: CreatePrintRun["status"];
+  filamentId: string | null;
+  filamentName: string | null;
+  filamentGrams: number | null;
+  durationSeconds: number | null;
+  printerName: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+export interface PlateFilamentDto {
+  plateIndex: number;
+  slotIndex: number;
+  filamentId: string;
+}
+
+function workshopWrite(path: string, method: "POST" | "PATCH" | "PUT" | "DELETE", data?: object) {
+  return apiFetch<{ id: string }>(`/api/v1/${path}`, { method, body: data ? JSON.stringify(data) : undefined });
 }
 
 export interface JobDto {
@@ -354,6 +407,41 @@ export const api = {
     });
   },
 
+  listPrintQueue: () => apiFetch<{ items: QueueItemDto[] }>("/api/v1/print-queue"),
+  printQueueCsvUrl: (orgId: string, batch: string) => {
+    const params = new URLSearchParams({ org_id: orgId });
+    if (batch !== "all") params.set("batch", batch);
+    return `/api/v1/print-queue/checklist.csv?${params}`;
+  },
+  addToPrintQueue: (input: CreatePrintQueueItem) => workshopWrite("print-queue", "POST", input),
+  updatePrintQueueItem: (id: string, input: UpdatePrintQueueItem) =>
+    workshopWrite(`print-queue/${id}`, "PATCH", input),
+  deletePrintQueueItem: (id: string) => workshopWrite(`print-queue/${id}`, "DELETE"),
+  listPrintBatches: () => apiFetch<{ items: PrintBatchDto[] }>("/api/v1/print-batches"),
+  createPrintBatch: (input: PrintBatchInput) => workshopWrite("print-batches", "POST", input),
+  updatePrintBatch: (id: string, input: PrintBatchInput) =>
+    workshopWrite(`print-batches/${id}`, "PATCH", input),
+  deletePrintBatch: (id: string) => workshopWrite(`print-batches/${id}`, "DELETE"),
+  listFilaments: () => apiFetch<{ items: FilamentDto[] }>("/api/v1/filaments"),
+  createFilament: (input: FilamentInput) => workshopWrite("filaments", "POST", input),
+  updateFilament: (id: string, input: FilamentInput) => workshopWrite(`filaments/${id}`, "PATCH", input),
+  deleteFilament: (id: string) => workshopWrite(`filaments/${id}`, "DELETE"),
+  listPlateFilaments: (fileId: string) =>
+    apiFetch<{ items: PlateFilamentDto[] }>(`/api/v1/plate-filaments/${fileId}`),
+  setPlateFilament: (fileId: string, plateIndex: number, slotIndex: number, filamentId: string | null) =>
+    workshopWrite(`plate-filaments/${fileId}/${plateIndex}/${slotIndex}`, "PUT", { filamentId }),
+  listPrintRuns: (target: PrintTarget, offset = 0) => {
+    const params = new URLSearchParams({ offset: String(offset) });
+    if (target.fileEntryId) params.set("fileEntryId", target.fileEntryId);
+    if (target.modelSetId) params.set("modelSetId", target.modelSetId);
+    return apiFetch<{ items: PrintRunDto[]; stats: PrintStats & { total: number }; limit: number }>(
+      `/api/v1/print-runs?${params}`,
+    );
+  },
+  recordPrintRun: (input: CreatePrintRun) => workshopWrite("print-runs", "POST", input),
+  updatePrintRun: (id: string, input: UpdatePrintRun) => workshopWrite(`print-runs/${id}`, "PATCH", input),
+  deletePrintRun: (id: string) => workshopWrite(`print-runs/${id}`, "DELETE"),
+
   // Catalog
   listFiles: (params: {
     q?: string;
@@ -478,6 +566,7 @@ export function subscribeLiveEvents(onEvent: (event: LiveEvent) => void): () => 
     "job.failed",
     "scan.file_indexed",
     "thumbnail.ready",
+    "prints.changed",
   ];
 
   for (const type of eventTypes) {

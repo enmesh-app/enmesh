@@ -1,0 +1,265 @@
+import { and, asc, eq, isNull } from "drizzle-orm";
+import { Hono } from "hono";
+import { createMiddleware } from "hono/factory";
+import { z } from "zod";
+import {
+  CreatePrintQueueItemSchema, FilamentSchema, PlateFilamentInputSchema, PlateFilamentSlotSchema,
+  PRINT_QUEUE_TRANSITIONS, PrintBatchSchema, PrintQueueStatusSchema,
+  UpdateFilamentSchema, UpdatePrintQueueItemSchema,
+} from "@enmesh/shared";
+import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
+import {
+  fileEntries, filaments, modelSets, plateFilaments, printBatches, printQueueItems, withOrgTx,
+} from "../db/index.js";
+import { printTargetsExist } from "./print-history.js";
+
+type OrgTx = Parameters<Parameters<typeof withOrgTx>[1]>[0];
+const uuid = z.string().uuid();
+export const workshopRoutes = new Hono<{ Variables: AppVariables }>();
+
+const requireWorkshopAccess = createMiddleware<{ Variables: AppVariables }>(async (c, next) => {
+  if (["GET", "HEAD"].includes(c.req.method) ||
+    hasRequiredScopes(c.get("principal"), ["write", "prints:write"], "any")) {
+    return next();
+  }
+  return c.json({ error: "Print write permission required." }, 403);
+});
+for (const path of ["/print-queue/*", "/print-batches/*", "/filaments/*", "/plate-filaments/*"]) {
+  workshopRoutes.use(path, requireAuth, requireWorkshopAccess);
+}
+
+async function batchExists(tx: OrgTx, orgId: string, batchId?: string | null) {
+  if (!batchId) return true;
+  const [row] = await tx.select({ id: printBatches.id }).from(printBatches)
+    .where(and(eq(printBatches.id, batchId), eq(printBatches.orgId, orgId))).for("key share");
+  return Boolean(row);
+}
+
+async function listQueue(orgId: string, batchId?: string) {
+  const rows = await withOrgTx(orgId, (tx) => tx.select({
+    item: printQueueItems,
+    batchName: printBatches.name,
+    filename: fileEntries.filename,
+    modelName: modelSets.name,
+    filamentName: filaments.colorName,
+    filamentColor: filaments.colorHex,
+    filamentMaterial: filaments.material,
+  }).from(printQueueItems)
+    .leftJoin(printBatches, and(eq(printBatches.orgId, orgId), eq(printBatches.id, printQueueItems.batchId)))
+    .leftJoin(fileEntries, and(eq(fileEntries.orgId, orgId), eq(fileEntries.id, printQueueItems.fileEntryId)))
+    .leftJoin(modelSets, and(eq(modelSets.orgId, orgId), eq(modelSets.id, printQueueItems.modelSetId)))
+    .leftJoin(filaments, and(eq(filaments.orgId, orgId), eq(filaments.id, printQueueItems.filamentId)))
+    .where(and(
+      eq(printQueueItems.orgId, orgId),
+      batchId === "none" ? isNull(printQueueItems.batchId) : batchId ? eq(printQueueItems.batchId, batchId) : undefined,
+    )).orderBy(asc(printQueueItems.createdAt), asc(printQueueItems.id)));
+  return rows.map(({ item, ...labels }) => ({ ...item, ...labels }));
+}
+
+workshopRoutes.get("/print-queue", async (c) => {
+  const { orgId } = c.get("principal");
+  return c.json({ items: await listQueue(orgId) });
+});
+
+function csvCell(value: string | number | null) {
+  let text = String(value ?? "");
+  if (typeof value === "string" && /^(?:\s*[=+@-]|[\t\r\n])/.test(text)) text = `'${text}`;
+  return `"${text.replaceAll('"', '""')}"`;
+}
+
+workshopRoutes.get("/print-queue/checklist.csv", async (c) => {
+  const { orgId } = c.get("principal");
+  const filter = z.union([uuid, z.literal("none")]).optional().safeParse(c.req.query("batch"));
+  if (!filter.success) return c.json({ error: "Invalid batch filter." }, 400);
+  const items = await listQueue(orgId, filter.data);
+  const rows = [
+    ["Model", "Batch", "Status", "Quantity", "Completed", "Filament", "Notes"],
+    ...items.map(item => [
+      item.modelName ?? item.filename ?? "Deleted model", item.batchName ?? "Unbatched",
+      item.status, item.quantity, item.completedCount,
+      [item.filamentMaterial, item.filamentName].filter(Boolean).join(" "), item.notes,
+    ]),
+  ];
+  const csv = rows.map(row => row.map(csvCell).join(",")).join("\r\n");
+  return c.body(`\uFEFF${csv}\r\n`, 200, {
+    "Content-Type": "text/csv; charset=utf-8",
+    "Content-Disposition": 'attachment; filename="print-checklist.csv"',
+    "Cache-Control": "private, no-store",
+  });
+});
+
+workshopRoutes.post("/print-queue", async (c) => {
+  const { orgId } = c.get("principal");
+  const parsed = CreatePrintQueueItemSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Choose one model and enter a valid quantity." }, 400);
+  const input = parsed.data;
+  const item = await withOrgTx(orgId, async (tx) => {
+    if (!(await batchExists(tx, orgId, input.batchId)) ||
+      !(await printTargetsExist(tx, orgId, input))) return undefined;
+    const [row] = await tx.insert(printQueueItems).values({ ...input, orgId }).returning();
+    return row;
+  });
+  return item ? c.json(item, 201) : c.json({ error: "Model, batch, or filament not found." }, 404);
+});
+
+workshopRoutes.patch("/print-queue/:id", async (c) => {
+  const { orgId } = c.get("principal");
+  const id = uuid.safeParse(c.req.param("id"));
+  const parsed = UpdatePrintQueueItemSchema.safeParse(await c.req.json().catch(() => null));
+  if (!id.success || !parsed.success) return c.json({ error: "Invalid queue update." }, 400);
+  const { expectedStatus, ...input } = parsed.data;
+  const where = and(eq(printQueueItems.orgId, orgId), eq(printQueueItems.id, id.data));
+  const result = await withOrgTx(orgId, async (tx) => {
+    if (!(await batchExists(tx, orgId, input.batchId)) ||
+      !(await printTargetsExist(tx, orgId, input))) {
+      return { message: "Batch or filament not found.", status: 404 } as const;
+    }
+    const [item] = await tx.select().from(printQueueItems).where(where).for("update");
+    if (!item) return { message: "Queue item not found.", status: 404 } as const;
+    const current = PrintQueueStatusSchema.safeParse(item.status);
+    if (!current.success) return { message: "This item has an unsupported status.", status: 409 } as const;
+    if (expectedStatus && current.data !== expectedStatus) {
+      return { message: "This item changed. Refresh the queue and try again.", status: 409 } as const;
+    }
+    const status = input.status ?? current.data;
+    if (status !== current.data && !PRINT_QUEUE_TRANSITIONS[current.data].includes(status)) {
+      return { message: "This move is unavailable. Start or requeue the item first.", status: 409 } as const;
+    }
+    const quantity = input.quantity ?? item.quantity;
+    let completedCount = input.completedCount ?? item.completedCount;
+    if (status === "done") completedCount = quantity;
+    if (status === "queued" && current.data === "done") completedCount = 0;
+    if (completedCount > quantity) {
+      return { message: "Completed units cannot exceed the quantity.", status: 400 } as const;
+    }
+    const [updated] = await tx.update(printQueueItems)
+      .set({ ...input, status, quantity, completedCount }).where(where).returning();
+    return { item: updated } as const;
+  });
+  return "message" in result ? c.json({ error: result.message }, result.status) : c.json(result.item);
+});
+
+workshopRoutes.delete("/print-queue/:id", async (c) => {
+  const { orgId } = c.get("principal");
+  const id = uuid.safeParse(c.req.param("id"));
+  if (!id.success) return c.json({ error: "Invalid queue item ID." }, 400);
+  const [row] = await withOrgTx(orgId, (tx) => tx.delete(printQueueItems)
+    .where(and(eq(printQueueItems.orgId, orgId), eq(printQueueItems.id, id.data))).returning({ id: printQueueItems.id }));
+  return row ? c.json(row) : c.json({ error: "Queue item not found." }, 404);
+});
+
+workshopRoutes.get("/print-batches", async (c) => {
+  const { orgId } = c.get("principal");
+  const items = await withOrgTx(orgId, (tx) => tx.select().from(printBatches)
+    .where(eq(printBatches.orgId, orgId)).orderBy(asc(printBatches.name), asc(printBatches.id)));
+  return c.json({ items });
+});
+
+workshopRoutes.post("/print-batches", async (c) => {
+  const { orgId } = c.get("principal");
+  const parsed = PrintBatchSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Enter a batch name." }, 400);
+  const [batch] = await withOrgTx(orgId, (tx) =>
+    tx.insert(printBatches).values({ ...parsed.data, orgId }).onConflictDoNothing().returning());
+  return batch ? c.json(batch, 201) : c.json({ error: "That batch name already exists." }, 409);
+});
+
+workshopRoutes.patch("/print-batches/:id", async (c) => {
+  const { orgId } = c.get("principal");
+  const id = uuid.safeParse(c.req.param("id"));
+  const parsed = PrintBatchSchema.safeParse(await c.req.json().catch(() => null));
+  if (!id.success || !parsed.success) return c.json({ error: "Invalid batch update." }, 400);
+  try {
+    const [batch] = await withOrgTx(orgId, (tx) => tx.update(printBatches).set(parsed.data)
+      .where(and(eq(printBatches.orgId, orgId), eq(printBatches.id, id.data))).returning());
+    return batch ? c.json(batch) : c.json({ error: "Batch not found." }, 404);
+  } catch (error) {
+    if ((error as { cause?: { code?: string } }).cause?.code === "23505") {
+      return c.json({ error: "That batch name already exists." }, 409);
+    }
+    throw error;
+  }
+});
+
+workshopRoutes.delete("/print-batches/:id", async (c) => {
+  const { orgId } = c.get("principal");
+  const id = uuid.safeParse(c.req.param("id"));
+  if (!id.success) return c.json({ error: "Invalid batch ID." }, 400);
+  const [row] = await withOrgTx(orgId, (tx) => tx.delete(printBatches)
+    .where(and(eq(printBatches.orgId, orgId), eq(printBatches.id, id.data))).returning({ id: printBatches.id }));
+  return row ? c.json(row) : c.json({ error: "Batch not found." }, 404);
+});
+
+workshopRoutes.get("/filaments", async (c) => {
+  const { orgId } = c.get("principal");
+  const items = await withOrgTx(orgId, (tx) => tx.select().from(filaments)
+    .where(eq(filaments.orgId, orgId))
+    .orderBy(asc(filaments.material), asc(filaments.brand), asc(filaments.colorName), asc(filaments.id)));
+  return c.json({ items });
+});
+
+workshopRoutes.post("/filaments", async (c) => {
+  const { orgId } = c.get("principal");
+  const parsed = FilamentSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Enter a valid material, brand, color, and weight." }, 400);
+  const [row] = await withOrgTx(orgId, (tx) => tx.insert(filaments).values({ ...parsed.data, orgId }).returning());
+  return c.json(row, 201);
+});
+
+workshopRoutes.patch("/filaments/:id", async (c) => {
+  const { orgId } = c.get("principal");
+  const id = uuid.safeParse(c.req.param("id"));
+  const parsed = UpdateFilamentSchema.safeParse(await c.req.json().catch(() => null));
+  if (!id.success || !parsed.success) return c.json({ error: "Invalid filament update." }, 400);
+  const [row] = await withOrgTx(orgId, (tx) => tx.update(filaments).set(parsed.data)
+    .where(and(eq(filaments.orgId, orgId), eq(filaments.id, id.data))).returning());
+  return row ? c.json(row) : c.json({ error: "Filament not found." }, 404);
+});
+
+workshopRoutes.delete("/filaments/:id", async (c) => {
+  const { orgId } = c.get("principal");
+  const id = uuid.safeParse(c.req.param("id"));
+  if (!id.success) return c.json({ error: "Invalid filament ID." }, 400);
+  const [row] = await withOrgTx(orgId, (tx) => tx.delete(filaments)
+    .where(and(eq(filaments.orgId, orgId), eq(filaments.id, id.data))).returning({ id: filaments.id }));
+  return row ? c.json(row) : c.json({ error: "Filament not found." }, 404);
+});
+
+workshopRoutes.get("/plate-filaments/:fileEntryId", async (c) => {
+  const { orgId } = c.get("principal");
+  const id = uuid.safeParse(c.req.param("fileEntryId"));
+  if (!id.success) return c.json({ error: "Invalid file ID." }, 400);
+  const items = await withOrgTx(orgId, (tx) => tx.select().from(plateFilaments)
+    .where(and(eq(plateFilaments.orgId, orgId), eq(plateFilaments.fileEntryId, id.data))));
+  return c.json({ items });
+});
+
+workshopRoutes.put("/plate-filaments/:fileEntryId/:plateIndex/:slotIndex", async (c) => {
+  const { orgId } = c.get("principal");
+  const slot = PlateFilamentSlotSchema.safeParse(c.req.param());
+  const input = PlateFilamentInputSchema.safeParse(await c.req.json().catch(() => null));
+  if (!slot.success || !input.success) return c.json({ error: "Invalid filament assignment." }, 400);
+  const { fileEntryId, plateIndex, slotIndex } = slot.data;
+  const { filamentId } = input.data;
+  const updated = await withOrgTx(orgId, async (tx) => {
+    if (!(await printTargetsExist(tx, orgId, { filamentId }))) return false;
+    const [file] = await tx.select({ metadata: fileEntries.extractedMetaJson }).from(fileEntries)
+      .where(and(eq(fileEntries.id, fileEntryId), eq(fileEntries.orgId, orgId))).for("key share");
+    const plate = file?.metadata.plates?.find((entry) => entry.index === plateIndex);
+    if (!plate?.filamentColors?.[slotIndex]) return false;
+    if (filamentId) {
+      await tx.insert(plateFilaments).values({ orgId, fileEntryId, plateIndex, slotIndex, filamentId })
+        .onConflictDoUpdate({
+          target: [plateFilaments.orgId, plateFilaments.fileEntryId, plateFilaments.plateIndex, plateFilaments.slotIndex],
+          set: { filamentId },
+        });
+    } else {
+      await tx.delete(plateFilaments).where(and(
+        eq(plateFilaments.orgId, orgId), eq(plateFilaments.fileEntryId, fileEntryId),
+        eq(plateFilaments.plateIndex, plateIndex), eq(plateFilaments.slotIndex, slotIndex),
+      ));
+    }
+    return true;
+  });
+  return updated ? c.json({ ...slot.data, filamentId }) : c.json({ error: "Plate, slot, or filament not found." }, 404);
+});

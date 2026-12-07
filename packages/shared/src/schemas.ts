@@ -188,6 +188,7 @@ export const LiveEventSchema = z.object({
     "job.failed",
     "scan.file_indexed",
     "thumbnail.ready",
+    "prints.changed",
   ]),
   orgId: z.string().uuid(),
   jobId: z.string().uuid().optional(),

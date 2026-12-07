@@ -722,4 +722,92 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       .rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("plans batches, links spools to plates, and records workspace-scoped print history", async () => {
+    const call = (url: string, method = "GET", body?: object, key = orgAFullKey) =>
+      app.request(`/api/v1${url}`, {
+        method,
+        headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    const add = async (url: string, body: object, key = orgAFullKey) => {
+      const response = await call(url, "POST", body, key);
+      expect(response.status).toBe(201);
+      return await response.json() as { id: string };
+    };
+    const spoolInput = { brand: "Test Workshop", material: "PETG", colorName: "Teal", colorHex: "#0f766e", remainingGrams: 670 };
+    expect((await call("/filaments", "POST", spoolInput, orgAReadKey)).status).toBe(403);
+    const spool = await add("/filaments", spoolInput);
+    const foreignSpool = await add("/filaments", spoolInput, orgBFullKey);
+    expect((await call(`/filaments/${spool.id}`, "PATCH", { remainingGrams: 600 }, orgBFullKey)).status).toBe(404);
+    expect(await (await call(`/filaments/${spool.id}`, "PATCH", { remainingGrams: 610 })).json())
+      .toMatchObject({ id: spool.id, remainingGrams: 610 });
+
+    const batch = await add("/print-batches", { name: "Enclosure build" });
+    expect((await call("/print-batches", "POST", { name: "Enclosure build" })).status).toBe(409);
+    expect(await (await call(`/print-batches/${batch.id}`, "PATCH", { name: "Enclosures" })).json())
+      .toMatchObject({ name: "Enclosures" });
+    const [file] = await withOrgTx(orgAId, (tx) => tx.insert(fileEntries).values({
+      orgId: orgAId, storageSourceId: orgARoSourceId, filename: "print-enclosure.3mf",
+      relativePath: "print-enclosure.3mf", format: "3mf", category: "archive",
+      extractedMetaJson: { plates: [
+        { index: 1, filamentColors: ["#0f766e", "#ffffff"] },
+        { index: 2, filamentColors: ["#000000"] },
+      ] },
+    }).returning({ id: fileEntries.id }));
+    const fileId = file!.id;
+    const model = await add("/model-sets", { name: "Print enclosure", fileEntryIds: [fileId] });
+    const slot = `/plate-filaments/${fileId}/1/1`;
+    expect((await call(slot, "PUT", { filamentId: foreignSpool.id })).status).toBe(404);
+    expect((await call(`/plate-filaments/${fileId}/2/1`, "PUT", { filamentId: spool.id })).status).toBe(404);
+    expect((await call(slot, "PUT", { filamentId: spool.id })).status).toBe(200);
+    expect(await (await call(`/plate-filaments/${fileId}`)).json()).toMatchObject({
+      items: [{ plateIndex: 1, slotIndex: 1, filamentId: spool.id }],
+    });
+    expect(await (await call(`/plate-filaments/${fileId}`, "GET", undefined, orgBFullKey)).json()).toEqual({ items: [] });
+
+    const queueInput = { fileEntryId: fileId, batchId: batch.id, filamentId: spool.id, quantity: 3 };
+    expect((await call("/print-queue", "POST", { ...queueInput, filamentId: foreignSpool.id })).status).toBe(404);
+    expect((await call("/print-queue", "POST", queueInput, orgBFullKey)).status).toBe(404);
+    const item = await add("/print-queue", queueInput);
+    const queueUrl = `/print-queue/${item.id}`;
+    expect((await call(queueUrl, "PATCH", { status: "done" })).status).toBe(409);
+    expect((await call(queueUrl, "PATCH", { status: "printing", expectedStatus: "queued" })).status).toBe(200);
+    expect((await call(queueUrl, "PATCH", { status: "failed", expectedStatus: "queued" })).status).toBe(409);
+    expect((await call(queueUrl, "PATCH", { completedCount: 4 })).status).toBe(400);
+    expect(await (await call(queueUrl, "PATCH", { status: "done", expectedStatus: "printing" })).json())
+      .toMatchObject({ status: "done", completedCount: 3 });
+    expect(await (await call("/print-queue")).json()).toMatchObject({ items: [{ id: item.id, batchId: batch.id, filamentName: "Teal" }] });
+    expect((await call(queueUrl, "PATCH", { notes: '=sum(1,2) "fixture"' })).status).toBe(200);
+    const exportUrl = `/print-queue/checklist.csv?batch=${batch.id}`;
+    const exported = await call(exportUrl);
+    expect(exported.status).toBe(200);
+    expect(exported.headers.get("content-type")).toContain("text/csv");
+    expect(await exported.text()).toContain('"print-enclosure.3mf","Enclosures","done","3","3","PETG Teal","\'=sum(1,2) ""fixture"""');
+    expect(await (await call(exportUrl, "GET", undefined, orgBFullKey)).text()).not.toContain("print-enclosure");
+    expect(await (await call("/print-queue/checklist.csv?batch=none")).text()).not.toContain("print-enclosure");
+    expect(await (await call("/print-queue", "GET", undefined, orgBFullKey)).json()).toEqual({ items: [] });
+    expect((await call(queueUrl, "DELETE", undefined, orgBFullKey)).status).toBe(404);
+
+    const callback = `/models/${model.id}/prints`;
+    expect((await call(callback, "POST", { status: "failed", notes: "Layer lift" }, orgAReadKey)).status).toBe(403);
+    expect((await call(callback, "POST", { status: "failed" }, orgBFullKey)).status).toBe(404);
+    const external = await add(callback, { status: "failed", notes: "Layer lift", durationSeconds: 300 });
+    const run = await add("/print-runs", { fileEntryId: fileId, status: "succeeded", filamentId: spool.id, filamentGrams: 42 });
+    const historyUrl = `/print-runs?fileEntryId=${fileId}`;
+    expect(await (await call(historyUrl)).json()).toMatchObject({ stats: { succeeded: 1, failed: 1, total: 2 } });
+    expect(await (await call(historyUrl, "GET", undefined, orgBFullKey)).json()).toMatchObject({ items: [], stats: { total: 0 } });
+    expect(await (await call(`/model-sets?modelSetId=${model.id}`)).json()).toMatchObject({
+      items: [{ printStats: { succeeded: 1, failed: 1, cancelled: 0 } }],
+    });
+    expect((await call(`/print-runs/${run.id}`, "PATCH", { status: "cancelled" }, orgBFullKey)).status).toBe(404);
+    expect((await call(`/print-runs/${run.id}`, "PATCH", { status: "cancelled" })).status).toBe(200);
+    expect((await call(`/print-runs/${external.id}`, "DELETE")).status).toBe(200);
+    expect(await (await call(historyUrl)).json()).toMatchObject({ stats: { failed: 0, cancelled: 1, total: 1 } });
+    expect((await call(`/filaments/${spool.id}`, "DELETE")).status).toBe(200);
+    expect(await (await call(`/plate-filaments/${fileId}`)).json()).toEqual({ items: [] });
+    expect((await call(`/print-batches/${batch.id}`, "DELETE")).status).toBe(200);
+    expect(await (await call("/print-queue")).json()).toMatchObject({ items: [{ id: item.id, batchId: null, filamentId: null }] });
+    expect((await call(queueUrl, "DELETE")).status).toBe(200);
+  });
+
 });
