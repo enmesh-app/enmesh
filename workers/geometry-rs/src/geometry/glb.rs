@@ -557,32 +557,85 @@ fn read_index_accessor(
         _ => return None,
     };
     let count = acc.get("count")?.as_u64()? as usize;
-    let bv_idx = acc.get("bufferView")?.as_u64()? as usize;
-    let bv = buffer_views.get(bv_idx)?;
-    let bv_offset = bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-    let acc_offset = acc.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-    let stride = bv
-        .get("byteStride")
-        .and_then(|v| v.as_u64())
-        .map(|v| v as usize)
-        .unwrap_or(elem_size);
-    if stride < elem_size {
+    if count > MAX_GLB_TRIANGLES * 3 {
         return None;
     }
-    let start = bv_offset.checked_add(acc_offset)?;
-    let mut out = Vec::with_capacity(count.min(6_000_000));
-    for i in 0..count {
-        let off = start.checked_add(i.checked_mul(stride)?)?;
-        if off + elem_size > bin.len() {
+
+    let mut out = if let Some(bv_idx) = acc.get("bufferView").and_then(|v| v.as_u64()).map(|v| v as usize) {
+        let bv = buffer_views.get(bv_idx)?;
+        let bv_offset = bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let acc_offset = acc.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let stride = bv
+            .get("byteStride")
+            .and_then(|v| v.as_u64())
+            .map(|v| v as usize)
+            .unwrap_or(elem_size);
+        if stride < elem_size {
             return None;
         }
-        let val = match comp {
-            5121 => bin[off] as usize,
-            5123 => u16::from_le_bytes(bin[off..off + 2].try_into().ok()?) as usize,
-            5125 => u32::from_le_bytes(bin[off..off + 4].try_into().ok()?) as usize,
+        let start = bv_offset.checked_add(acc_offset)?;
+        let mut buf = Vec::with_capacity(count.min(6_000_000));
+        for i in 0..count {
+            let off = start.checked_add(i.checked_mul(stride)?)?;
+            if off + elem_size > bin.len() {
+                return None;
+            }
+            let val = match comp {
+                5121 => bin[off] as usize,
+                5123 => u16::from_le_bytes(bin[off..off + 2].try_into().ok()?) as usize,
+                5125 => u32::from_le_bytes(bin[off..off + 4].try_into().ok()?) as usize,
+                _ => return None,
+            };
+            buf.push(val);
+        }
+        buf
+    } else {
+        vec![0usize; count]
+    };
+
+    if let Some(sparse) = acc.get("sparse") {
+        let sparse_count = sparse.get("count")?.as_u64()? as usize;
+        let idx_obj = sparse.get("indices")?;
+        let val_obj = sparse.get("values")?;
+
+        let idx_bv = buffer_views.get(idx_obj.get("bufferView")?.as_u64()? as usize)?;
+        let idx_comp = idx_obj.get("componentType")?.as_u64()?;
+        let idx_elem_size = match idx_comp {
+            5121 => 1usize,
+            5123 => 2usize,
+            5125 => 4usize,
             _ => return None,
         };
-        out.push(val);
+        let idx_start = (idx_bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
+            .checked_add(idx_obj.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)?;
+
+        let val_bv = buffer_views.get(val_obj.get("bufferView")?.as_u64()? as usize)?;
+        let val_start = (val_bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
+            .checked_add(val_obj.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)?;
+
+        for i in 0..sparse_count {
+            let ioff = idx_start.checked_add(i.checked_mul(idx_elem_size)?)?;
+            let voff = val_start.checked_add(i.checked_mul(elem_size)?)?;
+            if ioff + idx_elem_size > bin.len() || voff + elem_size > bin.len() {
+                return None;
+            }
+            let target_idx = match idx_comp {
+                5121 => bin[ioff] as usize,
+                5123 => u16::from_le_bytes(bin[ioff..ioff + 2].try_into().ok()?) as usize,
+                5125 => u32::from_le_bytes(bin[ioff..ioff + 4].try_into().ok()?) as usize,
+                _ => return None,
+            };
+            let val = match comp {
+                5121 => bin[voff] as usize,
+                5123 => u16::from_le_bytes(bin[voff..voff + 2].try_into().ok()?) as usize,
+                5125 => u32::from_le_bytes(bin[voff..voff + 4].try_into().ok()?) as usize,
+                _ => return None,
+            };
+            if let Some(slot) = out.get_mut(target_idx) {
+                *slot = val;
+            }
+        }
     }
+
     Some(out)
 }

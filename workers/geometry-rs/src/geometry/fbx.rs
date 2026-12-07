@@ -816,7 +816,7 @@ fn extract_quoted_fbx_name(line: &str) -> Option<String> {
 
 fn parse_floats_into(s: &str, out: &mut Vec<f32>) {
     for token in s.split(',') {
-        let trimmed = token.trim().trim_end_matches('}');
+        let trimmed = token.trim().trim_end_matches('}').trim();
         if let Ok(v) = trimmed.parse::<f32>() {
             if v.is_finite() {
                 out.push(v);
@@ -827,7 +827,7 @@ fn parse_floats_into(s: &str, out: &mut Vec<f32>) {
 
 fn parse_ints_into(s: &str, out: &mut Vec<i32>) {
     for token in s.split(',') {
-        let trimmed = token.trim().trim_end_matches('}');
+        let trimmed = token.trim().trim_end_matches('}').trim();
         if let Ok(v) = trimmed.parse::<i32>() {
             out.push(v);
         }
