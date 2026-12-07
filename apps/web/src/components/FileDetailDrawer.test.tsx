@@ -8,8 +8,21 @@ import type { FileEntryDto } from "../lib/api.js";
 const updateFileMock = vi.fn();
 
 vi.mock("./ThreeViewer.js", () => ({
-  ThreeViewer: ({ url, format }: { url: string; format: string }) => (
-    <div data-testid="three-viewer-stub" data-url={url} data-format={format} />
+  ThreeViewer: ({
+    url,
+    format,
+    assemblyParts,
+  }: {
+    url: string;
+    format: string;
+    assemblyParts?: Array<{ id: string; name: string }>;
+  }) => (
+    <div
+      data-testid="three-viewer-stub"
+      data-url={url}
+      data-format={format}
+      data-part-count={String(assemblyParts?.length ?? 0)}
+    />
   ),
 }));
 
@@ -22,6 +35,7 @@ vi.mock("../lib/api.js", async () => {
       updateFile: (...args: unknown[]) => updateFileMock(...args),
       listIntegrations: vi.fn().mockResolvedValue({ items: [] }),
       fileDownloadUrl: (id: string) => `/api/v1/files/${id}/download`,
+      fileDerivativeUrl: (id: string) => `/api/v1/files/${id}/derivative`,
       fileThumbnailUrl: (id: string) => `/api/v1/files/${id}/thumbnail`,
     },
   };
@@ -100,5 +114,48 @@ describe("FileDetailDrawer rights & licensing UI", () => {
       });
       expect(onNotify).toHaveBeenCalledWith("Rights & license saved");
     });
+  });
+
+  it("routes STEP CAD files with a web .glb derivative and assembly parts to ThreeViewer", () => {
+    const stepFile: FileEntryDto = {
+      ...SAMPLE_FILE,
+      id: "file-step-1",
+      relativePath: "cad/gearbox.step",
+      filename: "gearbox.step",
+      format: "step",
+      category: "cad",
+      extractedMetaJson: {
+        triangleCount: 2400,
+        volumeMm3: 1450.25,
+        webDerivativeKey: "derivatives/org-1/file-step-1.glb",
+        partCount: 2,
+        assemblyParts: [
+          { id: "part-0", name: "Drive Flange", colorHex: "#3380e6", triangleCount: 1200 },
+          { id: "part-1", name: "Retainer Ring", colorHex: "#e66633", triangleCount: 1200 },
+        ],
+        cadEval: { engine: "solidcraft", bodyCount: 2, totalFaces: 14, closed: true },
+      },
+    };
+    vi.mocked(api.getFile).mockResolvedValue({ entry: stepFile, children: [] });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <FileDetailDrawer
+          file={stepFile}
+          preferences={UserPreferencesSchema.parse({})}
+          onClose={vi.fn()}
+          onSelectChild={vi.fn()}
+          onNotify={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    const viewer = screen.getByTestId("three-viewer-stub");
+    expect(viewer).toHaveAttribute("data-url", "/api/v1/files/file-step-1/derivative");
+    expect(viewer).toHaveAttribute("data-format", "glb");
+    expect(viewer).toHaveAttribute("data-part-count", "2");
+    expect(screen.getByText("2 Parts")).toBeInTheDocument();
+    expect(screen.getByText("SolidCraft CAD")).toBeInTheDocument();
   });
 });

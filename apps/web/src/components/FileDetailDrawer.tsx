@@ -232,6 +232,12 @@ export function FileDetailDrawer({ file, preferences, onClose, onSelectChild, on
               {entry.plateCount && entry.plateCount > 1 && (
                 <Badge tone="neutral">{entry.plateCount} Plates</Badge>
               )}
+              {meta.partCount && meta.partCount > 1 && (
+                <Badge tone="neutral">{meta.partCount} Parts</Badge>
+              )}
+              {meta.cadEval?.engine === "solidcraft" && (
+                <Badge tone="accent">SolidCraft CAD</Badge>
+              )}
             </div>
             <h2 className="text-base font-semibold text-foreground truncate">{entry.filename}</h2>
             <p className="text-xs text-muted-foreground font-mono truncate">
@@ -244,11 +250,16 @@ export function FileDetailDrawer({ file, preferences, onClose, onSelectChild, on
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-5">
-          {is3DViewableFormat(entry.format) ? (
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 flex flex-col gap-5">
+          {is3DViewableFormat(entry.format) || Boolean(meta.webDerivativeKey) ? (
             <ThreeViewer
-              url={downloadUrl}
-              format={entry.format}
+              url={
+                is3DViewableFormat(entry.format)
+                  ? downloadUrl
+                  : api.fileDerivativeUrl(entry.id)
+              }
+              format={is3DViewableFormat(entry.format) ? entry.format : "glb"}
+              assemblyParts={meta.assemblyParts}
               defaultShading={preferences.viewerDefaultShading}
               defaultShowGrid={preferences.viewerShowGrid}
               defaultAutoRotate={preferences.viewerAutoRotate}

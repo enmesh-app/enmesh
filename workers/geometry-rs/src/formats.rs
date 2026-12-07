@@ -21,6 +21,8 @@ pub fn detect_format(filename: &str) -> &'static str {
         "ply" => "ply",
         "step" => "step",
         "stp" => "stp",
+        "iges" => "iges",
+        "igs" => "igs",
         "fbx" => "fbx",
         "3dm" => "3dm",
         "f3d" => "f3d",
@@ -47,7 +49,7 @@ pub fn detect_format(filename: &str) -> &'static str {
 pub fn classify_format(format: &str) -> &'static str {
     match format {
         "stl" | "3mf" | "obj" | "glb" | "gltf" | "ply" | "fbx" => "mesh",
-        "step" | "stp" | "3dm" | "f3d" | "f3z" => "cad",
+        "step" | "stp" | "iges" | "igs" | "3dm" | "f3d" | "f3z" => "cad",
         "zip" | "rar" | "7z" | "tar" | "tgz" => "archive",
         "gcode" | "bgcode" => "gcode",
         "png" | "jpg" | "jpeg" | "webp" | "mp4" => "media",

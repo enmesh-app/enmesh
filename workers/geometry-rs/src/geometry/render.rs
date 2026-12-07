@@ -150,6 +150,15 @@ pub fn render_mesh_thumbnail_png(triangles: &[Triangle], size: u32) -> Result<Ve
     Ok(out)
 }
 
+/// Renders a software Phong-shaded WebP thumbnail for CAD and FBX derivatives.
+pub fn render_mesh_thumbnail_webp(triangles: &[Triangle], size: u32) -> Result<Vec<u8>> {
+    let png_bytes = render_mesh_thumbnail_png(triangles, size)?;
+    let decoded = image::load_from_memory(&png_bytes)?;
+    let mut out = Vec::new();
+    decoded.write_to(&mut Cursor::new(&mut out), ImageFormat::WebP)?;
+    Ok(out)
+}
+
 /// Composites 1 to 4 member thumbnails (PNG/WebP bytes) into a 2x2 contact-sheet PNG
 /// for archive pack cards without ever touching the source archive directory.
 pub fn render_contact_sheet_2x2(tiles: &[Vec<u8>], size: u32) -> Result<Vec<u8>> {

@@ -8,6 +8,7 @@ pub struct WorkerConfig {
     pub concurrency: usize,
     pub poll_interval_ms: u64,
     pub derivatives_dir: PathBuf,
+    pub solidcraft_bin: String,
     pub f3d_bin: String,
 }
 
@@ -27,6 +28,8 @@ impl WorkerConfig {
         let derivatives_dir = PathBuf::from(
             env::var("ENMESH_DERIVATIVES_DIR").unwrap_or_else(|_| "./data/derivatives".into()),
         );
+        let solidcraft_bin =
+            env::var("SOLIDCRAFT_BIN").unwrap_or_else(|_| "solidcraft-cli".into());
         let f3d_bin = env::var("F3D_BIN").unwrap_or_else(|_| "f3d".into());
 
         Self {
@@ -35,6 +38,7 @@ impl WorkerConfig {
             concurrency,
             poll_interval_ms,
             derivatives_dir,
+            solidcraft_bin,
             f3d_bin,
         }
     }

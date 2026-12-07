@@ -16,8 +16,11 @@ use crate::archive::{
 };
 use crate::config::WorkerConfig;
 use crate::formats::{classify_format, detect_format, is_indexable_format};
+use crate::geometry::cad::parse_cad_with_solidcraft;
 use crate::geometry::parse_format_bytes;
-use crate::geometry::render::{render_contact_sheet_2x2, render_mesh_thumbnail_png};
+use crate::geometry::render::{
+    render_contact_sheet_2x2, render_mesh_thumbnail_png, render_mesh_thumbnail_webp,
+};
 use crate::queue::{notify_event, update_job_progress, ClaimedJob};
 use crate::s3_range::{RangeReader, S3RangeReader, S3SourceConfig};
 
@@ -173,7 +176,7 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
                     warn!(file = %rel_path, format = %format, error = %err, "failed to inspect archive headers");
                 }
             }
-        } else if matches!(format, "stl" | "3mf" | "obj" | "ply" | "glb") {
+        } else if is_geometry_processable(format) {
             enqueue_geometry_job(pool, job.org_id, entry_id).await?;
         }
 
@@ -198,6 +201,13 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
 
     info!(source_id = %source.id, indexed = indexed_count, "storage scan complete");
     Ok(format!("Indexed {indexed_count} files"))
+}
+
+fn is_geometry_processable(format: &str) -> bool {
+    matches!(
+        format,
+        "stl" | "3mf" | "obj" | "ply" | "glb" | "fbx" | "step" | "stp" | "iges" | "igs"
+    )
 }
 
 /// Opens a PostgreSQL transaction with `app.current_org_id` bound so Row-Level Security
@@ -261,7 +271,7 @@ async fn index_archive_members(
         .fetch_one(&mut *tx)
         .await?;
 
-        if matches!(member.format.as_str(), "stl" | "3mf" | "obj" | "ply" | "glb") {
+        if is_geometry_processable(member.format.as_str()) {
             sqlx::query(
                 r#"
                 INSERT INTO jobs (org_id, job_type, lane, priority, payload_json, status)
@@ -362,7 +372,7 @@ async fn handle_scan_s3_source(
                     warn!(file = %obj.relative_path, error = %err, "failed to inspect S3 ZIP via HTTP Range");
                 }
             }
-        } else if matches!(format, "stl" | "3mf" | "obj" | "ply" | "glb") {
+        } else if is_geometry_processable(format) {
             enqueue_geometry_job(pool, job.org_id, entry_id).await?;
         }
 
@@ -487,24 +497,49 @@ async fn handle_process_geometry(
         }
     };
 
-    let parsed = parse_format_bytes(&entry.format, &bytes)?;
-
-    // Render thumbnail (prefer embedded 3MF plate_1.png when present, otherwise software Phong rasterizer)
-    let thumb_bytes = if let Some(embedded) = parsed.embedded_thumbnail_png.as_ref() {
-        Some(embedded.clone())
-    } else if !parsed.triangles.is_empty() {
-        Some(render_mesh_thumbnail_png(&parsed.triangles, 512)?)
+    let is_cad = matches!(entry.format.as_str(), "step" | "stp" | "iges" | "igs");
+    let parsed = if is_cad {
+        parse_cad_with_solidcraft(&cfg.solidcraft_bin, &entry.format, &bytes).await?
     } else {
-        None
+        parse_format_bytes(&entry.format, &bytes)?
     };
 
-    let thumbnail_key = if let Some(png_bytes) = thumb_bytes {
-        let rel_key = format!("thumbnails/{}/{}.png", entry.org_id, entry.id);
+    // Write optimized web .glb derivative for CAD and FBX assets into ENMESH_DERIVATIVES_DIR
+    let web_derivative_key = if let Some(glb_bytes) = parsed.web_derivative_glb.as_ref() {
+        let rel_key = format!("derivatives/{}/{}.glb", entry.org_id, entry.id);
         let out_path = cfg.derivatives_dir.join(&rel_key);
         if let Some(parent) = out_path.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(&out_path, &png_bytes)?;
+        fs::write(&out_path, glb_bytes)?;
+        debug!(derivative = %out_path.display(), "wrote web .glb derivative");
+        Some(rel_key)
+    } else {
+        None
+    };
+
+    // Render thumbnail (prefer embedded 3MF plate_1.png; use WebP for CAD/FBX, PNG for legacy meshes)
+    let prefer_webp = is_cad || entry.format == "fbx";
+    let thumb_output: Option<(&'static str, Vec<u8>)> =
+        if let Some(embedded) = parsed.embedded_thumbnail_png.as_ref() {
+            Some(("png", embedded.clone()))
+        } else if !parsed.triangles.is_empty() {
+            if prefer_webp {
+                Some(("webp", render_mesh_thumbnail_webp(&parsed.triangles, 512)?))
+            } else {
+                Some(("png", render_mesh_thumbnail_png(&parsed.triangles, 512)?))
+            }
+        } else {
+            None
+        };
+
+    let thumbnail_key = if let Some((ext, thumb_bytes)) = thumb_output {
+        let rel_key = format!("thumbnails/{}/{}.{ext}", entry.org_id, entry.id);
+        let out_path = cfg.derivatives_dir.join(&rel_key);
+        if let Some(parent) = out_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&out_path, &thumb_bytes)?;
         debug!(thumb = %out_path.display(), "wrote thumbnail derivative");
         Some(rel_key)
     } else {
@@ -517,6 +552,12 @@ async fn handle_process_geometry(
         Some(parsed.plates.len() as i32)
     };
 
+    let part_count: Option<usize> = if parsed.assembly_parts.is_empty() {
+        None
+    } else {
+        Some(parsed.assembly_parts.len())
+    };
+
     let extracted_meta = json!({
         "triangleCount": parsed.triangle_count,
         "vertexCount": parsed.vertex_count,
@@ -526,54 +567,63 @@ async fn handle_process_geometry(
         "plates": parsed.plates,
         "filaments": parsed.filaments,
         "slicerName": parsed.slicer_name,
+        "webDerivativeKey": web_derivative_key,
+        "assemblyParts": if parsed.assembly_parts.is_empty() { Value::Null } else { json!(parsed.assembly_parts) },
+        "partCount": part_count,
+        "cadEval": parsed.cad_eval,
     });
 
-    sqlx::query(
-        r#"
-        UPDATE file_entries
-        SET dimensions_mm = COALESCE($1, dimensions_mm),
-            plate_count = $2,
-            thumbnail_key = COALESCE($3, thumbnail_key),
-            extracted_meta_json = COALESCE(extracted_meta_json, '{}'::jsonb) || $4::jsonb,
-            updated_at = NOW()
-        WHERE id = $5
-        "#,
-    )
-    .bind(parsed.dimensions_mm.as_ref().map(|d| json!(d)))
-    .bind(plate_count)
-    .bind(&thumbnail_key)
-    .bind(&extracted_meta)
-    .bind(entry.id)
-    .execute(pool)
-    .await?;
-
-    // Store Stage-4 canonical mesh hash & bounding-box ratios for Milestone 2 dedup
-    if let Some(canonical_hash) = parsed.canonical_mesh_hash.as_deref() {
-        let bbox_ratios = parsed.dimensions_mm.as_ref().map(|d| {
-            let max_d = d.x.max(d.y).max(d.z).max(1e-6);
-            json!([d.x / max_d, d.y / max_d, d.z / max_d])
-        });
-
+    {
+        let mut tx = begin_org_tx(pool, entry.org_id).await?;
         sqlx::query(
             r#"
-            INSERT INTO geometry_fingerprints (org_id, file_entry_id, canonical_mesh_hash, tri_count, volume_mm3, bbox_ratios)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            ON CONFLICT (file_entry_id)
-            DO UPDATE SET
-                canonical_mesh_hash = EXCLUDED.canonical_mesh_hash,
-                tri_count = EXCLUDED.tri_count,
-                volume_mm3 = EXCLUDED.volume_mm3,
-                bbox_ratios = EXCLUDED.bbox_ratios
+            UPDATE file_entries
+            SET dimensions_mm = COALESCE($1, dimensions_mm),
+                plate_count = $2,
+                thumbnail_key = COALESCE($3, thumbnail_key),
+                extracted_meta_json = COALESCE(extracted_meta_json, '{}'::jsonb) || jsonb_strip_nulls($4::jsonb),
+                updated_at = NOW()
+            WHERE id = $5 AND org_id = $6
             "#,
         )
-        .bind(entry.org_id)
+        .bind(parsed.dimensions_mm.as_ref().map(|d| json!(d)))
+        .bind(plate_count)
+        .bind(&thumbnail_key)
+        .bind(&extracted_meta)
         .bind(entry.id)
-        .bind(canonical_hash)
-        .bind(parsed.triangle_count as i32)
-        .bind(parsed.volume_mm3)
-        .bind(bbox_ratios)
-        .execute(pool)
+        .bind(entry.org_id)
+        .execute(&mut *tx)
         .await?;
+
+        // Store Stage-4 canonical mesh hash & bounding-box ratios for Milestone 2 dedup
+        if let Some(canonical_hash) = parsed.canonical_mesh_hash.as_deref() {
+            let bbox_ratios = parsed.dimensions_mm.as_ref().map(|d| {
+                let max_d = d.x.max(d.y).max(d.z).max(1e-6);
+                json!([d.x / max_d, d.y / max_d, d.z / max_d])
+            });
+
+            sqlx::query(
+                r#"
+                INSERT INTO geometry_fingerprints (org_id, file_entry_id, canonical_mesh_hash, tri_count, volume_mm3, bbox_ratios)
+                VALUES ($1, $2, $3, $4, $5, $6)
+                ON CONFLICT (file_entry_id)
+                DO UPDATE SET
+                    canonical_mesh_hash = EXCLUDED.canonical_mesh_hash,
+                    tri_count = EXCLUDED.tri_count,
+                    volume_mm3 = EXCLUDED.volume_mm3,
+                    bbox_ratios = EXCLUDED.bbox_ratios
+                "#,
+            )
+            .bind(entry.org_id)
+            .bind(entry.id)
+            .bind(canonical_hash)
+            .bind(parsed.triangle_count as i32)
+            .bind(parsed.volume_mm3)
+            .bind(bbox_ratios)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
     }
 
     if thumbnail_key.is_some() {

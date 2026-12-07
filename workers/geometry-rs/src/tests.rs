@@ -472,3 +472,172 @@ fn resolves_zip64_per_entry_extra_fields_and_rejects_rar5_overflow() {
     crafted.extend_from_slice(&body);
     assert!(inspect_rar_bytes(&crafted).is_err());
 }
+
+#[test]
+fn writes_and_roundtrips_multi_part_glb_and_renders_webp_thumbnail() {
+    use crate::geometry::cad::extract_glb_assembly_parts;
+    use crate::geometry::glb_writer::{write_glb, GlbPart};
+    use crate::geometry::render::render_mesh_thumbnail_webp;
+
+    let stl = parse_format_bytes("stl", &make_unit_cube_ascii_stl()).unwrap();
+    let glb_bytes = write_glb(&[
+        GlbPart {
+            name: "Housing Base",
+            triangles: &stl.triangles[..6],
+            color_rgba: [0.2, 0.5, 0.9, 1.0],
+        },
+        GlbPart {
+            name: "Top Lid",
+            triangles: &stl.triangles[6..],
+            color_rgba: [0.9, 0.4, 0.2, 1.0],
+        },
+    ])
+    .expect("write glb");
+
+    let parsed = parse_format_bytes("glb", &glb_bytes).expect("parse glb");
+    assert_eq!(parsed.triangle_count, 12);
+    assert!(parsed.canonical_mesh_hash.is_some());
+    assert_eq!(parsed.canonical_mesh_hash, stl.canonical_mesh_hash);
+
+    let parts = extract_glb_assembly_parts(&glb_bytes);
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0].name, "Housing Base");
+    assert_eq!(parts[0].color_hex.as_deref(), Some("#3380e6"));
+    assert_eq!(parts[0].triangle_count, 6);
+    assert_eq!(parts[1].name, "Top Lid");
+    assert_eq!(parts[1].color_hex.as_deref(), Some("#e66633"));
+
+    let webp = render_mesh_thumbnail_webp(&parsed.triangles, 256).expect("render webp");
+    assert_eq!(&webp[0..4], b"RIFF");
+    assert_eq!(&webp[8..12], b"WEBP");
+}
+
+#[test]
+fn parses_ascii_fbx_into_assembly_parts_and_glb_derivative() {
+    let fbx_ascii = r#"
+; FBX 7.4.0 project file
+Objects:  {
+    Geometry: 1001, "Geometry::Bracket_Body", "Mesh" {
+        Vertices: *12 {
+            a: 0,0,0, 10,0,0, 10,10,0, 0,10,0
+        }
+        PolygonVertexIndex: *4 {
+            a: 0,1,2,-4
+        }
+    }
+    Geometry: 1002, "Geometry::Mounting_Pin", "Mesh" {
+        Vertices: *9 {
+            a: 0,0,5, 10,0,5, 5,10,5
+        }
+        PolygonVertexIndex: *3 {
+            a: 0,1,-3
+        }
+    }
+}
+"#;
+
+    let parsed = parse_format_bytes("fbx", fbx_ascii.as_bytes()).expect("parse ascii fbx");
+    assert_eq!(parsed.triangle_count, 3);
+    assert_eq!(parsed.assembly_parts.len(), 2);
+    assert_eq!(parsed.assembly_parts[0].name, "Bracket_Body");
+    assert_eq!(parsed.assembly_parts[1].name, "Mounting_Pin");
+    assert!(parsed.canonical_mesh_hash.is_some());
+    let glb = parsed.web_derivative_glb.expect("fbx glb derivative");
+    let glb_parsed = parse_format_bytes("glb", &glb).expect("parse fbx glb");
+    assert_eq!(glb_parsed.triangle_count, 3);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn parses_step_and_iges_via_solidcraft_and_handles_malformed_cad() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use crate::geometry::cad::parse_cad_with_solidcraft;
+    use crate::geometry::glb_writer::{write_glb, GlbPart};
+
+    let stl = parse_format_bytes("stl", &make_unit_cube_ascii_stl()).unwrap();
+    let sample_glb = write_glb(&[
+        GlbPart {
+            name: "Part 1",
+            triangles: &stl.triangles[..6],
+            color_rgba: [0.3, 0.6, 0.85, 1.0],
+        },
+        GlbPart {
+            name: "Part 2",
+            triangles: &stl.triangles[6..],
+            color_rgba: [0.85, 0.5, 0.3, 1.0],
+        },
+    ])
+    .unwrap();
+
+    let dir = std::env::temp_dir().join(format!("enmesh-sc-mock-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let glb_fixture = dir.join("fixture.glb");
+    std::fs::write(&glb_fixture, &sample_glb).unwrap();
+
+    let mock_bin = dir.join("mock-solidcraft-cli.sh");
+    let script = format!(
+        r#"#!/bin/sh
+set -e
+IN_FILE=""
+OUT_GLB=""
+OUT_JSON=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --in) IN_FILE="$2"; shift 2 ;;
+    --out) OUT_GLB="$2"; shift 2 ;;
+    --json-out) OUT_JSON="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+if grep -q "MALFORMED" "$IN_FILE"; then
+  echo "invalid STEP entity header" >&2
+  exit 1
+fi
+cp "{}" "$OUT_GLB"
+cat <<'JSON' > "$OUT_JSON"
+{{
+  "body_count": 2,
+  "bodies": [
+    {{ "name": "Drive Flange", "closed": true, "bbox": {{ "min": [0.0, 0.0, 0.0], "max": [20.0, 10.0, 5.0] }} }},
+    {{ "name": "Retainer Ring", "closed": true, "bbox": {{ "min": [0.0, 0.0, 5.0], "max": [20.0, 10.0, 12.0] }} }}
+  ],
+  "total": {{ "volume_mm3": 1450.25, "area_mm2": 980.5, "faces": 14, "edges": 32 }}
+}}
+JSON
+"#,
+        glb_fixture.display()
+    );
+    std::fs::write(&mock_bin, script).unwrap();
+    let mut perms = std::fs::metadata(&mock_bin).unwrap().permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&mock_bin, perms).unwrap();
+
+    let parsed = parse_cad_with_solidcraft(
+        mock_bin.to_str().unwrap(),
+        "step",
+        b"ISO-10303-21;\nHEADER;\nEND-ISO-10303-21;\n",
+    )
+    .await
+    .expect("parse valid STEP via mock solidcraft");
+
+    let dims = parsed.dimensions_mm.expect("cad dims");
+    assert_eq!((dims.x, dims.y, dims.z), (20.0, 10.0, 12.0));
+    assert_eq!(parsed.volume_mm3, Some(1450.25));
+    assert_eq!(parsed.assembly_parts.len(), 2);
+    assert_eq!(parsed.assembly_parts[0].name, "Drive Flange");
+    assert_eq!(parsed.assembly_parts[1].name, "Retainer Ring");
+    let eval = parsed.cad_eval.expect("cad eval");
+    assert_eq!(eval.engine, "solidcraft");
+    assert_eq!(eval.body_count, 2);
+    assert_eq!(eval.total_faces, Some(14));
+    assert_eq!(eval.closed, Some(true));
+    assert!(parsed.web_derivative_glb.is_some());
+
+    let err = parse_cad_with_solidcraft(mock_bin.to_str().unwrap(), "iges", b"MALFORMED")
+        .await
+        .expect_err("malformed IGES must fail cleanly");
+    assert!(err.to_string().contains("invalid STEP entity header"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

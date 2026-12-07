@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -6,14 +6,16 @@ import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { ThreeMFLoader } from "three/examples/jsm/loaders/3MFLoader.js";
+import type { AssemblyPart } from "@enmesh/shared";
 import { Button } from "@enmesh/ui";
-import { Eye, Grid3x3, Layers, Pause, Play, RotateCcw } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, EyeOff, Grid3x3, Layers, Pause, Play, RotateCcw } from "lucide-react";
 
 type ShadingMode = "solid" | "wireframe" | "xray";
 
 interface Props {
   url: string;
   format: string;
+  assemblyParts?: AssemblyPart[];
   defaultShading?: ShadingMode;
   defaultShowGrid?: boolean;
   defaultAutoRotate?: boolean;
@@ -24,6 +26,7 @@ interface Props {
 export function ThreeViewer({
   url,
   format,
+  assemblyParts,
   defaultShading = "solid",
   defaultShowGrid = true,
   defaultAutoRotate = false,
@@ -41,11 +44,20 @@ export function ThreeViewer({
   });
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [sceneParts, setSceneParts] = useState<AssemblyPart[]>([]);
+  const [hiddenPartIds, setHiddenPartIds] = useState<Record<string, boolean>>({});
+  const [partsOpen, setPartsOpen] = useState(true);
 
   const resetViewRef = useRef<(() => void) | null>(null);
   const modelGroupRef = useRef<THREE.Group | null>(null);
   const gridRef = useRef<THREE.GridHelper | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
+  const partNodesRef = useRef<Map<string, THREE.Object3D>>(new Map());
+
+  const effectiveParts = useMemo(
+    () => (assemblyParts && assemblyParts.length > 0 ? assemblyParts : sceneParts),
+    [assemblyParts, sceneParts],
+  );
 
   useEffect(() => {
     const container = containerRef.current;
@@ -168,6 +180,35 @@ export function ThreeViewer({
           rootObject = group;
         } else if (fmt === "glb" || fmt === "gltf") {
           const gltf = await new GLTFLoader().parseAsync(buffer, "");
+          const discovered: AssemblyPart[] = [];
+          const nodeMap = new Map<string, THREE.Object3D>();
+          let partIdx = 0;
+          gltf.scene.traverse((child) => {
+            if (child instanceof THREE.Mesh) {
+              if (!child.material) {
+                child.material = defaultMaterial.clone();
+              }
+              const partId = `part-${partIdx}`;
+              const rawName = child.name || child.parent?.name || `Part ${partIdx + 1}`;
+              let colorHex: string | undefined;
+              const mat = Array.isArray(child.material) ? child.material[0] : child.material;
+              if (mat && "color" in mat && mat.color instanceof THREE.Color) {
+                colorHex = `#${mat.color.getHexString()}`;
+              }
+              nodeMap.set(partId, child);
+              nodeMap.set(rawName, child);
+              discovered.push({
+                id: partId,
+                name: rawName,
+                colorHex,
+                visibleByDefault: true,
+              });
+              partIdx += 1;
+            }
+          });
+          partNodesRef.current = nodeMap;
+          setSceneParts(discovered);
+          setHiddenPartIds({});
           rootObject = gltf.scene;
         } else {
           throw new Error(`Interactive preview is not supported for .${fmt} yet`);
@@ -243,6 +284,22 @@ export function ThreeViewer({
     if (controlsRef.current) controlsRef.current.autoRotate = autoRotate;
   }, [autoRotate]);
 
+  useEffect(() => {
+    const nodeMap = partNodesRef.current;
+    if (nodeMap.size === 0) return;
+    for (const part of effectiveParts) {
+      const target = nodeMap.get(part.id) ?? nodeMap.get(part.name);
+      if (target) {
+        target.visible = !hiddenPartIds[part.id];
+      }
+    }
+  }, [hiddenPartIds, effectiveParts, status]);
+
+  const hiddenCount = effectiveParts.filter((p) => hiddenPartIds[p.id]).length;
+  const togglePartVisibility = (partId: string) => {
+    setHiddenPartIds((prev) => ({ ...prev, [partId]: !prev[partId] }));
+  };
+
   return (
     <div
       className={`relative shrink-0 rounded-xl overflow-hidden border border-border bg-[#0d0f14] ${className}`}
@@ -307,6 +364,75 @@ export function ThreeViewer({
           <RotateCcw className="size-3.5" aria-hidden="true" />
         </Button>
       </div>
+
+      {/* Assembly Parts Tree Overlay (STEP / IGES / FBX / multi-part GLB) */}
+      {effectiveParts.length > 1 && (
+        <div
+          data-testid="assembly-parts-panel"
+          className="absolute top-3 right-3 w-56 max-h-[280px] flex flex-col bg-card/90 backdrop-blur border border-border rounded-lg shadow-md overflow-hidden"
+        >
+          <div className="flex items-center justify-between gap-1 px-2.5 py-1.5 border-b border-border/70">
+            <button
+              type="button"
+              onClick={() => setPartsOpen((v) => !v)}
+              className="flex items-center gap-1.5 text-[11px] font-medium text-foreground hover:text-primary transition-colors min-w-0"
+              aria-expanded={partsOpen}
+            >
+              {partsOpen ? (
+                <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span className="truncate">
+                Parts ({effectiveParts.length - hiddenCount}/{effectiveParts.length})
+              </span>
+            </button>
+            {hiddenCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setHiddenPartIds({})}
+                className="text-[10px] font-medium text-primary hover:underline shrink-0"
+              >
+                Show all
+              </button>
+            )}
+          </div>
+          {partsOpen && (
+            <div className="min-h-0 overflow-y-auto p-1 flex flex-col gap-0.5">
+              {effectiveParts.map((part) => {
+                const isHidden = Boolean(hiddenPartIds[part.id]);
+                return (
+                  <button
+                    key={part.id}
+                    type="button"
+                    onClick={() => togglePartVisibility(part.id)}
+                    aria-label={`${isHidden ? "Show" : "Hide"} ${part.name}`}
+                    aria-pressed={!isHidden}
+                    className={`flex items-center justify-between gap-2 px-2 py-1 rounded text-left text-[11px] transition-colors ${
+                      isHidden
+                        ? "text-muted-foreground/60 hover:bg-muted/40 line-through"
+                        : "text-foreground hover:bg-muted/60"
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="size-2.5 rounded-full shrink-0 border border-white/20"
+                        style={{ backgroundColor: part.colorHex ?? materialColor }}
+                      />
+                      <span className="truncate">{part.name}</span>
+                    </span>
+                    {isHidden ? (
+                      <EyeOff className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    ) : (
+                      <Eye className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {status === "loading" && (
         <div className="absolute inset-0 flex items-center justify-center bg-[#0d0f14]/75 backdrop-blur-xs text-xs text-muted-foreground">

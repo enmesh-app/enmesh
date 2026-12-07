@@ -9,14 +9,29 @@ COPY workers/geometry-rs ./workers/geometry-rs
 RUN cargo build --release --manifest-path workers/geometry-rs/Cargo.toml
 
 FROM debian:bookworm-slim AS runtime
+ARG TARGETARCH
+ARG SOLIDCRAFT_VERSION=0.57.0
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
+    curl \
     libssl3 \
     libarchive13 \
     libarchive-tools \
     p7zip-full \
     libgl1-mesa-dri \
     libosmesa6 \
+    && case "${TARGETARCH:-amd64}" in \
+         amd64) SC_ARCH="x86_64"; SC_SHA="4550745e78cf9b00a900ab34af0cf15d080a86d4bec911172d19a7765cb6887d" ;; \
+         arm64) SC_ARCH="aarch64"; SC_SHA="d985ad05bc4d8427711a8ba5355514a78bbb25bf0fc8eb77700abe759ce4452b" ;; \
+         *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+       esac \
+    && curl -fsSL "https://github.com/tangency-labs/solidcraft/releases/download/v${SOLIDCRAFT_VERSION}/solidcraft-cli-${SOLIDCRAFT_VERSION}-linux-${SC_ARCH}.tar.gz" -o /tmp/solidcraft-cli.tar.gz \
+    && echo "${SC_SHA}  /tmp/solidcraft-cli.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/solidcraft-cli.tar.gz -C /tmp \
+    && find /tmp -maxdepth 3 -type f -name 'solidcraft-cli' -exec install -m 0755 {} /usr/local/bin/solidcraft-cli \; \
+    && rm -rf /tmp/solidcraft-cli* \
+    && solidcraft-cli --version \
+    && apt-get purge -y --auto-remove curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

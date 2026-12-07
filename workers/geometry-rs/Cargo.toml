@@ -11,6 +11,7 @@ anyhow = "1.0"
 async-trait = "0.1"
 chrono = { version = "0.4", features = ["serde"] }
 dotenvy = "0.15"
+fbxcel-dom = "0.0.10"
 flate2 = "1.1"
 hex = "0.4"
 hmac = "0.12"

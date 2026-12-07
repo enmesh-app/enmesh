@@ -629,6 +629,51 @@ fileRoutes.get("/:id/thumbnail", async (c) => {
 });
 
 /**
+ * Serves the worker-generated optimized web `.glb` derivative (for STEP, IGES, FBX)
+ * from ENMESH_DERIVATIVES_DIR with strict org-scoped RLS isolation.
+ */
+fileRoutes.get("/:id/derivative", async (c) => {
+  const { orgId } = c.get("principal");
+  const id = c.req.param("id");
+  if (!UuidSchema.safeParse(id).success) {
+    return c.json({ error: "File entry not found" }, 404);
+  }
+
+  const [entry] = await withOrgTx(orgId, (tx) =>
+    tx
+      .select({
+        filename: fileEntries.filename,
+        extractedMetaJson: fileEntries.extractedMetaJson,
+      })
+      .from(fileEntries)
+      .where(and(eq(fileEntries.id, id), eq(fileEntries.orgId, orgId)))
+      .limit(1),
+  );
+
+  const meta = (entry?.extractedMetaJson ?? {}) as Record<string, unknown>;
+  const derivativeKey =
+    typeof meta.webDerivativeKey === "string" ? meta.webDerivativeKey : null;
+  if (!derivativeKey || !derivativeKey.startsWith(`derivatives/${orgId}/`)) {
+    return c.json({ error: "Web 3D derivative not ready" }, 404);
+  }
+
+  try {
+    const derivatives = createDerivativesDriver();
+    const bytes = await derivatives.readBytes(derivativeKey);
+    return new Response(new Uint8Array(bytes), {
+      status: 200,
+      headers: {
+        "Content-Type": "model/gltf-binary",
+        "Content-Disposition": `inline; filename="${encodeURIComponent(path.basename(derivativeKey))}"`,
+        "Cache-Control": "private, max-age=86400",
+      },
+    });
+  } catch {
+    return c.json({ error: "Web 3D derivative file missing on disk" }, 404);
+  }
+});
+
+/**
  * Mints a short-lived, single-use signed download URL scoped to `(org_id, file_id)`
  * so desktop slicers (`orcaslicer://`, `bambustudio://`, `prusaslicer://`, `cura://`)
  * can fetch files without session cookies.
