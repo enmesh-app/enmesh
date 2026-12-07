@@ -76,10 +76,10 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
     .fetch_all(&mut *tx)
     .await?;
 
-    // Track already-existing pairs in duplicate_group_items for idempotency
-    let existing_pairs: Vec<(Uuid, Uuid)> = sqlx::query_as(
+    // Track already-existing pairs with strongest stage/status for idempotency & upgrades
+    let existing_pairs: Vec<(Uuid, Uuid, i32, String)> = sqlx::query_as(
         r#"
-        SELECT a.file_entry_id, b.file_entry_id
+        SELECT a.file_entry_id, b.file_entry_id, g.match_stage, g.resolution_status
         FROM duplicate_group_items a
         JOIN duplicate_group_items b
           ON a.group_id = b.group_id AND a.file_entry_id < b.file_entry_id
@@ -91,14 +91,24 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
     .fetch_all(&mut *tx)
     .await?;
 
-    let mut seen_pairs: HashSet<(Uuid, Uuid)> = existing_pairs.into_iter().collect();
+    let mut seen_pairs: HashMap<(Uuid, Uuid), (i32, String)> = HashMap::new();
+    for (fa, fb, stage, status) in existing_pairs {
+        seen_pairs
+            .entry((fa, fb))
+            .and_modify(|cur| {
+                if stage < cur.0 {
+                    *cur = (stage, status.clone());
+                }
+            })
+            .or_insert((stage, status));
+    }
     let mut created_groups = 0usize;
 
-    let mut register_group = |members: &[Uuid]| -> bool {
+    let mut register_group = |match_stage: i32, status: &str, members: &[Uuid]| -> bool {
         if members.len() < 2 {
             return false;
         }
-        let mut any_new = false;
+        let mut any_new_or_upgraded = false;
         for i in 0..members.len() {
             for j in (i + 1)..members.len() {
                 let pair = if members[i] < members[j] {
@@ -106,12 +116,18 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                 } else {
                     (members[j], members[i])
                 };
-                if seen_pairs.insert(pair) {
-                    any_new = true;
+                let can_upgrade = seen_pairs
+                    .get(&pair)
+                    .is_some_and(|(prev_stage, prev_status)| {
+                        prev_status == "open" && match_stage < *prev_stage
+                    });
+                if !seen_pairs.contains_key(&pair) || can_upgrade {
+                    seen_pairs.insert(pair, (match_stage, status.to_string()));
+                    any_new_or_upgraded = true;
                 }
             }
         }
-        any_new
+        any_new_or_upgraded
     };
 
     // Stage 1/2: Exact SHA-256 duplicates
@@ -122,7 +138,7 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         }
     }
     for members in by_sha.values() {
-        if members.len() >= 2 && register_group(members) {
+        if members.len() >= 2 && register_group(1, "auto_grouped", members) {
             insert_group(&mut tx, job.org_id, 1, 1.0, "auto_grouped", members).await?;
             created_groups += 1;
         }
@@ -142,7 +158,7 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         }
     }
     for members in by_manifest.values() {
-        if members.len() >= 2 && register_group(members) {
+        if members.len() >= 2 && register_group(3, "open", members) {
             insert_group(&mut tx, job.org_id, 3, 0.95, "open", members).await?;
             created_groups += 1;
         }
@@ -161,11 +177,13 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
             .push(row.file_entry_id);
     }
     for members in by_canonical.values() {
-        if members.len() >= 2 && register_group(members) {
+        if members.len() >= 2 {
             let same_scale = all_same_physical_scale(members, &dims_by_id);
             let status = if same_scale { "auto_grouped" } else { "open" };
-            insert_group(&mut tx, job.org_id, 4, 0.98, status, members).await?;
-            created_groups += 1;
+            if register_group(4, status, members) {
+                insert_group(&mut tx, job.org_id, 4, 0.98, status, members).await?;
+                created_groups += 1;
+            }
         }
     }
 
@@ -203,7 +221,7 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
 
     for vp in vector_pairs {
         let members = [vp.file_a, vp.file_b];
-        if register_group(&members) {
+        if register_group(5, "open", &members) {
             let conf = vp.similarity.clamp(0.0, 1.0);
             insert_group(&mut tx, job.org_id, 5, conf, "open", &members).await?;
             created_groups += 1;
@@ -238,7 +256,7 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                 let jaccard = (inter as f64) / (union as f64);
                 if jaccard >= 0.5 {
                     let members = [assembly_sets[i].0, assembly_sets[j].0];
-                    if register_group(&members) {
+                    if register_group(6, "open", &members) {
                         insert_group(&mut tx, job.org_id, 6, jaccard, "open", &members).await?;
                         created_groups += 1;
                     }
@@ -309,7 +327,7 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                             ids
                         }
                     };
-                    if members.len() >= 2 && register_group(&members) {
+                    if members.len() >= 2 && register_group(7, "open", &members) {
                         insert_group(&mut tx, job.org_id, 7, jaccard, "open", &members).await?;
                         created_groups += 1;
                     }

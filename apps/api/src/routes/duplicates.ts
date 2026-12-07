@@ -6,7 +6,7 @@ import {
   triageDuplicatePair,
   type DuplicateTriageCandidate,
 } from "../ai/typesafe.js";
-import { requireAuth, type AppVariables } from "../auth/middleware.js";
+import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
 import { config } from "../config.js";
 import {
   duplicateGroupItems,
@@ -15,7 +15,7 @@ import {
   geometryFingerprints,
   withOrgTx,
 } from "../db/index.js";
-import { enqueueJob } from "../jobs/queue.js";
+import { insertJobRow, publishLiveEvent } from "../jobs/queue.js";
 
 const UuidSchema = z.string().uuid();
 
@@ -77,14 +77,19 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       .from(geometryFingerprints)
       .where(eq(geometryFingerprints.orgId, orgId));
 
-    // Existing pairs for idempotency
+    // Existing pairs with their strongest recorded stage & status for idempotency + upgrades
     const existingGroups = await tx
-      .select({ id: duplicateGroups.id })
+      .select({
+        id: duplicateGroups.id,
+        matchStage: duplicateGroups.matchStage,
+        resolutionStatus: duplicateGroups.resolutionStatus,
+      })
       .from(duplicateGroups)
       .where(eq(duplicateGroups.orgId, orgId));
 
-    const seenPairs = new Set<string>();
+    const seenPairs = new Map<string, { matchStage: number; resolutionStatus: string }>();
     if (existingGroups.length > 0) {
+      const groupMeta = new Map(existingGroups.map((g) => [g.id, g]));
       const existingItems = await tx
         .select({
           groupId: duplicateGroupItems.groupId,
@@ -103,10 +108,19 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
         list.push(item.fileEntryId);
         byGroup.set(item.groupId, list);
       }
-      for (const members of byGroup.values()) {
+      for (const [gid, members] of byGroup.entries()) {
+        const meta = groupMeta.get(gid);
+        if (!meta) continue;
         for (let i = 0; i < members.length; i++) {
           for (let j = i + 1; j < members.length; j++) {
-            seenPairs.add(pairKey(members[i]!, members[j]!));
+            const key = pairKey(members[i]!, members[j]!);
+            const prev = seenPairs.get(key);
+            if (!prev || meta.matchStage < prev.matchStage) {
+              seenPairs.set(key, {
+                matchStage: meta.matchStage,
+                resolutionStatus: meta.resolutionStatus,
+              });
+            }
           }
         }
       }
@@ -122,17 +136,22 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       members: string[],
     ) => {
       if (members.length < 2) return;
-      let anyNew = false;
+      let anyNewOrUpgraded = false;
       for (let i = 0; i < members.length; i++) {
         for (let j = i + 1; j < members.length; j++) {
           const key = pairKey(members[i]!, members[j]!);
-          if (!seenPairs.has(key)) {
-            seenPairs.add(key);
-            anyNew = true;
+          const prev = seenPairs.get(key);
+          const canUpgrade =
+            prev !== undefined &&
+            prev.resolutionStatus === "open" &&
+            matchStage < prev.matchStage;
+          if (!prev || canUpgrade) {
+            seenPairs.set(key, { matchStage, resolutionStatus });
+            anyNewOrUpgraded = true;
           }
         }
       }
-      if (!anyNew) return;
+      if (!anyNewOrUpgraded) return;
 
       const [group] = await tx
         .insert(duplicateGroups)
@@ -364,7 +383,11 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
 }
 
 duplicateRoutes.post("/scan", async (c) => {
-  const { orgId } = c.get("principal");
+  const principal = c.get("principal");
+  if (!hasRequiredScopes(principal, ["write", "catalog:write"], "any")) {
+    return c.json({ error: "Write permission required to run duplicate scans" }, 403);
+  }
+  const { orgId } = principal;
   const sync = c.req.query("sync") === "true";
 
   if (sync) {
@@ -372,12 +395,23 @@ duplicateRoutes.post("/scan", async (c) => {
     return c.json(result, 200);
   }
 
-  const job = await enqueueJob({
-    orgId,
-    jobType: "run_dedup_scan",
-    lane: "analysis",
-    payload: { orgId },
-  });
+  const job = await withOrgTx(orgId, (tx) =>
+    insertJobRow(tx, {
+      orgId,
+      jobType: "run_dedup_scan",
+      lane: "analysis",
+      payload: { orgId },
+    }),
+  );
+  if (job) {
+    await publishLiveEvent({
+      type: "job.queued",
+      orgId,
+      jobId: job.id,
+      message: "Queued run_dedup_scan",
+      timestamp: new Date().toISOString(),
+    });
+  }
   return c.json({ job }, 202);
 });
 
