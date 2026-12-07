@@ -120,8 +120,9 @@ fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Result<Vec<Triangle>> {
         let mut tris = Vec::new();
         if let Some(primitives) = mesh.get("primitives").and_then(|v| v.as_array()) {
             for prim in primitives {
+                // Support glTF triangle topologies: 4 = TRIANGLES, 5 = TRIANGLE_STRIP, 6 = TRIANGLE_FAN
                 let mode = prim.get("mode").and_then(|v| v.as_u64()).unwrap_or(4);
-                if mode != 4 {
+                if !matches!(mode, 4 | 5 | 6) {
                     continue;
                 }
                 let Some(pos_idx) = prim
@@ -134,7 +135,7 @@ fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Result<Vec<Triangle>> {
                 };
 
                 // Pre-check triangle budget before decoding/allocating vertex or index buffers
-                let expected_tris = if let Some(idx_acc) = prim
+                let raw_count = if let Some(idx_acc) = prim
                     .get("indices")
                     .and_then(|v| v.as_u64())
                     .map(|v| v as usize)
@@ -144,14 +145,17 @@ fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Result<Vec<Triangle>> {
                         .and_then(|a| a.get("count"))
                         .and_then(|c| c.as_u64())
                         .unwrap_or(0) as usize
-                        / 3
                 } else {
                     accessors
                         .get(pos_idx)
                         .and_then(|a| a.get("count"))
                         .and_then(|c| c.as_u64())
                         .unwrap_or(0) as usize
-                        / 3
+                };
+                let expected_tris = if mode == 4 {
+                    raw_count / 3
+                } else {
+                    raw_count.saturating_sub(2)
                 };
                 total_local_tris = total_local_tris.saturating_add(expected_tris);
                 if total_local_tris > MAX_GLB_TRIANGLES {
@@ -162,14 +166,22 @@ fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Result<Vec<Triangle>> {
                     continue;
                 };
 
-                if let Some(idx_acc) = prim
+                let verts_idx: Vec<usize> = if let Some(idx_acc) = prim
                     .get("indices")
                     .and_then(|v| v.as_u64())
                     .map(|v| v as usize)
                 {
-                    if let Some(indices) = read_index_accessor(accessors, buffer_views, bin, idx_acc)
-                    {
-                        for chunk in indices.chunks_exact(3) {
+                    match read_index_accessor(accessors, buffer_views, bin, idx_acc) {
+                        Some(indices) => indices,
+                        None => continue,
+                    }
+                } else {
+                    (0..positions.len()).collect()
+                };
+
+                match mode {
+                    4 => {
+                        for chunk in verts_idx.chunks_exact(3) {
                             if let (Some(&a), Some(&b), Some(&c)) = (
                                 positions.get(chunk[0]),
                                 positions.get(chunk[1]),
@@ -179,14 +191,34 @@ fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Result<Vec<Triangle>> {
                             }
                         }
                     }
-                } else {
-                    for chunk in positions.chunks_exact(3) {
-                        tris.push(Triangle {
-                            a: chunk[0],
-                            b: chunk[1],
-                            c: chunk[2],
-                        });
+                    5 => {
+                        for i in 0..verts_idx.len().saturating_sub(2) {
+                            let (i0, i1, i2) = if i % 2 == 0 {
+                                (verts_idx[i], verts_idx[i + 1], verts_idx[i + 2])
+                            } else {
+                                (verts_idx[i], verts_idx[i + 2], verts_idx[i + 1])
+                            };
+                            if let (Some(&a), Some(&b), Some(&c)) =
+                                (positions.get(i0), positions.get(i1), positions.get(i2))
+                            {
+                                tris.push(Triangle { a, b, c });
+                            }
+                        }
                     }
+                    6 => {
+                        if let Some(&first_idx) = verts_idx.first() {
+                            for i in 1..verts_idx.len().saturating_sub(1) {
+                                if let (Some(&a), Some(&b), Some(&c)) = (
+                                    positions.get(first_idx),
+                                    positions.get(verts_idx[i]),
+                                    positions.get(verts_idx[i + 1]),
+                                ) {
+                                    tris.push(Triangle { a, b, c });
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
         }

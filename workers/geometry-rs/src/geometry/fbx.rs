@@ -10,6 +10,7 @@ use crate::geometry::glb_writer::{default_part_color, rgba_to_hex, write_glb, Gl
 use crate::geometry::{summarize_triangles, AssemblyPart, ParsedGeometry, Triangle, Vec3};
 
 const FBX_BINARY_MAGIC: &[u8] = b"Kaydara FBX Binary  \0";
+const MAX_FBX_TRIANGLES: usize = 5_000_000;
 
 struct ExtractedPart {
     name: String,
@@ -86,7 +87,9 @@ fn parse_fbx_binary(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
         bail!("unsupported binary FBX version (expected 7.4+)");
     };
 
+    let mm_scale = read_binary_unit_mm_scale(&doc);
     let mut parts = Vec::new();
+    let mut total_tris = 0usize;
     for obj in doc.objects() {
         let TypedObjectHandle::Geometry(
             fbxcel_dom::v7400::object::geometry::TypedGeometryHandle::Mesh(mesh),
@@ -133,6 +136,15 @@ fn parse_fbx_binary(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
             .collect();
 
         if model_instances.is_empty() {
+            total_tris = total_tris.saturating_add(local_tris.len());
+            if total_tris > MAX_FBX_TRIANGLES {
+                bail!("FBX triangle count exceeds safety limit ({MAX_FBX_TRIANGLES})");
+            }
+            let scaled = if (mm_scale - 1.0).abs() > 1e-6 {
+                scale_triangles(&local_tris, mm_scale)
+            } else {
+                local_tris
+            };
             let part_idx = parts.len();
             let name = obj
                 .name()
@@ -142,13 +154,20 @@ fn parse_fbx_binary(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
                 .unwrap_or_else(|| format!("Mesh {}", part_idx + 1));
             parts.push(ExtractedPart {
                 name,
-                triangles: local_tris,
+                triangles: scaled,
                 color_rgba: default_part_color(part_idx),
             });
         } else {
             for model in model_instances {
+                total_tris = total_tris.saturating_add(local_tris.len());
+                if total_tris > MAX_FBX_TRIANGLES {
+                    bail!("FBX instanced triangle count exceeds safety limit ({MAX_FBX_TRIANGLES})");
+                }
                 let world_mat = compute_binary_model_world_matrix(model, 0);
-                let transformed = transform_triangles(&local_tris, &world_mat);
+                let mut transformed = transform_triangles(&local_tris, &world_mat);
+                if (mm_scale - 1.0).abs() > 1e-6 {
+                    transformed = scale_triangles(&transformed, mm_scale);
+                }
                 let part_idx = parts.len();
                 let name = model
                     .name()
@@ -243,6 +262,7 @@ fn parse_fbx_ascii(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
     let mut models: HashMap<i64, AsciiModel> = HashMap::new();
     let mut model_order: Vec<i64> = Vec::new();
     let mut connections: Vec<(i64, i64)> = Vec::new();
+    let mut mm_scale: f32 = 1.0;
 
     let mut cur_geom_id: Option<i64> = None;
     let mut cur_geom_name: Option<String> = None;
@@ -344,6 +364,17 @@ fn parse_fbx_ascii(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
             continue;
         }
 
+        if line.contains("\"UnitScaleFactor\"") {
+            if let Some(val) = line
+                .split(',')
+                .filter_map(|tok| tok.trim().parse::<f32>().ok())
+                .rfind(|v| v.is_finite() && *v > 0.0)
+            {
+                mm_scale = val * 10.0;
+            }
+            continue;
+        }
+
         if let Some(mid) = cur_model_id {
             if line.starts_with("P:") {
                 if let Some(model) = models.get_mut(&mid) {
@@ -403,6 +434,7 @@ fn parse_fbx_ascii(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
     }
 
     let mut parts = Vec::new();
+    let mut total_tris = 0usize;
     for geom in &geometries {
         let linked_models = geom
             .id
@@ -411,17 +443,33 @@ fn parse_fbx_ascii(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
             .unwrap_or_default();
 
         if linked_models.is_empty() {
+            total_tris = total_tris.saturating_add(geom.triangles.len());
+            if total_tris > MAX_FBX_TRIANGLES {
+                bail!("FBX triangle count exceeds safety limit ({MAX_FBX_TRIANGLES})");
+            }
+            let scaled = if (mm_scale - 1.0).abs() > 1e-6 {
+                scale_triangles(&geom.triangles, mm_scale)
+            } else {
+                geom.triangles.clone()
+            };
             let idx = parts.len();
             parts.push(ExtractedPart {
                 name: geom.name.clone(),
-                triangles: geom.triangles.clone(),
+                triangles: scaled,
                 color_rgba: default_part_color(idx),
             });
         } else {
             for mid in linked_models {
+                total_tris = total_tris.saturating_add(geom.triangles.len());
+                if total_tris > MAX_FBX_TRIANGLES {
+                    bail!("FBX instanced triangle count exceeds safety limit ({MAX_FBX_TRIANGLES})");
+                }
                 let world_mat =
                     compute_ascii_model_world_matrix(mid, &models, &parent_model, 0);
-                let transformed = transform_triangles(&geom.triangles, &world_mat);
+                let mut transformed = transform_triangles(&geom.triangles, &world_mat);
+                if (mm_scale - 1.0).abs() > 1e-6 {
+                    transformed = scale_triangles(&transformed, mm_scale);
+                }
                 let idx = parts.len();
                 let name = models
                     .get(&mid)
@@ -681,6 +729,42 @@ fn triangulate_polygon(poly: &[Vec3], out: &mut Vec<Triangle>) {
             c: poly[remaining[2]],
         });
     }
+}
+
+/// Reads GlobalSettings.UnitScaleFactor (cm per scene unit) from binary FBX and converts
+/// to a millimetre multiplier (`unit_scale_factor * 10.0`). Defaults to `1.0` when omitted.
+fn read_binary_unit_mm_scale(doc: &fbxcel_dom::v7400::Document) -> f32 {
+    if let Some(gs) = doc.tree().root().children().find(|n| n.name() == "GlobalSettings") {
+        if let Some(props) = gs.children().find(|n| n.name() == "Properties70") {
+            for prop in props.children().filter(|n| n.name() == "P") {
+                let attrs = prop.attributes();
+                if attrs.first().and_then(|a| a.get_string()) == Some("UnitScaleFactor") {
+                    if let Some(val) = attrs.get(4).and_then(|a| {
+                        a.get_f64()
+                            .map(|v| v as f32)
+                            .or_else(|| a.get_f32())
+                            .or_else(|| a.get_i64().map(|v| v as f32))
+                    }) {
+                        if val.is_finite() && val > 0.0 {
+                            return val * 10.0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    1.0
+}
+
+fn scale_triangles(tris: &[Triangle], factor: f32) -> Vec<Triangle> {
+    let sc = |v: Vec3| Vec3::new(v.x * factor, v.y * factor, v.z * factor);
+    tris.iter()
+        .map(|t| Triangle {
+            a: sc(t.a),
+            b: sc(t.b),
+            c: sc(t.c),
+        })
+        .collect()
 }
 
 fn mat4_det3(m: &[f32; 16]) -> f32 {
