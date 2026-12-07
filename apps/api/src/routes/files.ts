@@ -52,9 +52,13 @@ import { resolvePublicOrigin } from "./ingest-helpers.js";
 
 import { screenshotRoutes } from "./viewer-screenshots.js";
 import { bulkFileRoutes } from "./bulk-files.js";
-import { catalogSearchConditions } from "./catalog-search.js";
+import { catalogSearchConditions, catalogSearchRank } from "./catalog-search.js";
 
 const UuidSchema = z.string().uuid();
+const FilePageSchema = z.object({
+  limit: z.coerce.number().int().min(0).default(100).transform((limit) => Math.min(limit, 250)),
+  offset: z.coerce.number().int().default(0).transform((offset) => Math.max(offset, 0)),
+});
 
 function signSlicerToken(
   orgId: string,
@@ -295,8 +299,9 @@ fileRoutes.get("/", async (c) => {
   const licenseParam = c.req.query("license");
   const rightsParam = c.req.query("rights");
   const sort = c.req.query("sort") ?? "newest";
-  const limit = Math.min(Number(c.req.query("limit") ?? 100), 250);
-  const offset = Math.max(Number(c.req.query("offset") ?? 0), 0);
+  const page = FilePageSchema.safeParse({ limit: c.req.query("limit"), offset: c.req.query("offset") });
+  if (!page.success) return c.json({ error: "Invalid pagination." }, 400);
+  const { limit, offset } = page.data;
 
   const collectionId = c.req.query("collectionId");
   if (collectionId && !UuidSchema.safeParse(collectionId).success) {
@@ -342,9 +347,14 @@ fileRoutes.get("/", async (c) => {
           ? asc(fileEntries.format)
           : desc(fileEntries.createdAt);
 
-  const useRerank =
-    sort === "relevance" && ast.terms.length > 0 && config.typesafe.rerankEnabled;
-  const queryLimit = useRerank ? RERANK_SHORTLIST_LIMIT : limit;
+  const rankByRelevance = sort === "relevance" && ast.terms.length > 0;
+  const orderBy = rankByRelevance
+    ? [desc(catalogSearchRank(ast.terms)), orderByClause, asc(fileEntries.id)]
+    : [orderByClause, asc(fileEntries.id)];
+  // Pages that overlap the shortlist need its full order and any requested tail rows.
+  const useRerank = rankByRelevance && config.typesafe.rerankEnabled &&
+    offset < RERANK_SHORTLIST_LIMIT && limit > 0;
+  const queryLimit = useRerank ? Math.max(RERANK_SHORTLIST_LIMIT, offset + limit) : limit;
   const queryOffset = useRerank ? 0 : offset;
 
   const result = await withOrgTx(orgId, async (tx) => {
@@ -352,7 +362,7 @@ fileRoutes.get("/", async (c) => {
       .select()
       .from(fileEntries)
       .where(and(...conditions))
-      .orderBy(orderByClause)
+      .orderBy(...orderBy)
       .limit(queryLimit)
       .offset(queryOffset);
 
@@ -397,33 +407,29 @@ fileRoutes.get("/", async (c) => {
     }));
 
     return { items: enriched, total: countRow?.total ?? 0 };
-  });
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
 
-  if (useRerank && result.items.length > 0) {
+  const start = offset - queryOffset;
+  let items = result.items;
+  let reranked = false;
+  if (useRerank && items.length > 1 && start < items.length) {
     try {
-      const reranked = await rerankFileCandidates(config.typesafe, ast.terms, result.items);
-      return c.json({
-        items: reranked.items.slice(offset, offset + limit),
-        total: result.total,
-        limit,
-        offset,
-        queryAst: ast,
-        reranked: true,
-      });
+      const ranked = await rerankFileCandidates(config.typesafe, ast.terms, items);
+      items = [...ranked.items, ...items.slice(RERANK_SHORTLIST_LIMIT)];
+      reranked = true;
     } catch (err) {
-      if (err instanceof TypeSafeApiError) {
-        return c.json({ error: err.message }, 502);
-      }
-      throw err;
+      if (!(err instanceof TypeSafeApiError)) throw err;
+      // Preserve the database order on transport, timeout, and invalid response errors.
     }
   }
 
   return c.json({
-    items: result.items,
+    items: items.slice(start, start + limit),
     total: result.total,
     limit,
     offset,
     queryAst: ast,
+    ...(sort === "relevance" ? { reranked } : {}),
   });
 });
 

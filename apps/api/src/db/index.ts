@@ -28,11 +28,12 @@ export const db: NodePgDatabase<typeof schema> = drizzle(pool, { schema });
 export async function withOrgTx<T>(
   orgId: string,
   fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<T>,
+  options?: Parameters<typeof db.transaction>[1],
 ): Promise<T> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT set_config('app.current_org_id', ${orgId}, true)`);
     return fn(tx);
-  });
+  }, options);
 }
 
 export * from "./schema.js";

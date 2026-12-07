@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { count, eq, inArray, sql } from "drizzle-orm";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { RERANK_SHORTLIST_LIMIT, type FetchLike, type SystemOneRequestBody } from "../ai/typesafe.js";
 import { createApp } from "../app.js";
 import { generateApiKey } from "../auth/better-auth.js";
 import { config } from "../config.js";
@@ -604,6 +605,91 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect(await matches()).toBe(0);
     expect((await request("/files/bulk", orgAFullKey, "PATCH", { fileIds: [item!.id], removeTags: ["broken"] })).status).toBe(200);
     expect(await matches()).toBe(1);
+  });
+
+  it("paginates the full relevance result set with Jev on, off, and unavailable", async () => {
+    const term = "pagination_bracket.stl";
+    const original = { orgId: orgAId, storageSourceId: orgARoSourceId, format: "stl", category: "mesh", usageRights: "owned" };
+    const older = new Date("2024-01-01T00:00:00Z");
+    const newer = new Date("2025-01-01T00:00:00Z");
+    const [exact, ...nameMatches] = await withOrgTx(orgAId, (tx) => tx.insert(fileEntries).values([
+      { ...original, filename: term, relativePath: term, createdAt: older },
+      ...Array.from({ length: 32 }, (_, i) => ({
+        ...original, filename: `${term}-${i}.stl`, relativePath: `names/${term}-${i}.stl`, createdAt: older,
+      })),
+    ]).returning({ id: fileEntries.id, filename: fileEntries.filename }));
+    const pathMatches = await withOrgTx(orgAId, (tx) => tx.insert(fileEntries).values(
+      Array.from({ length: 12 }, (_, i) => ({
+        ...original, filename: `part-${i}.stl`, relativePath: `${term}/part-${i}.stl`, createdAt: newer,
+      })),
+    ).returning({ id: fileEntries.id }));
+    await withOrgTx(orgAId, (tx) => tx.insert(fileEntries).values([
+      { ...original, filename: `draft-${term}`, relativePath: `draft-${term}` },
+      { ...original, filename: term, relativePath: `other-format/${term}`, format: "3mf" },
+      { ...original, filename: term, relativePath: `unverified/${term}`, usageRights: "unverified" },
+      { ...original, filename: term, relativePath: `hidden/${term}`, isHidden: true },
+      { ...original, filename: "paginationXbracket.stl", relativePath: "paginationXbracket.stl" },
+    ]));
+
+    const rankedNames = nameMatches.sort((a, b) => a.id.localeCompare(b.id));
+    const dbRankedIds = [exact!.id, ...rankedNames.map(({ id }) => id), ...pathMatches.map(({ id }) => id).sort()];
+    const shortlist = RERANK_SHORTLIST_LIMIT;
+    const jevRankedIds = [...dbRankedIds.slice(0, shortlist).reverse(), ...dbRankedIds.slice(shortlist)];
+    const request = async (offset: number, limit: number) => {
+      const params = new URLSearchParams({
+        q: `${term} format:stl rights:owned -draft`, sort: "relevance", offset: String(offset), limit: String(limit),
+      });
+      const res = await app.request(`/api/v1/files?${params}`, { headers: { "X-API-Key": orgAReadKey } });
+      expect(res.status).toBe(200);
+      const body = await res.json() as { items: { id: string }[]; total: number; reranked: boolean };
+      expect(body.total).toBe(dbRankedIds.length);
+      return { ids: body.items.map(({ id }) => id), reranked: body.reranked };
+    };
+
+    const settings = { ...config.typesafe };
+    const fetchImpl = vi.fn<FetchLike>();
+    vi.stubGlobal("fetch", fetchImpl);
+    try {
+      Object.assign(config.typesafe, { apiKey: "test-key", baseUrl: "https://api.typesafe.ai", rerankEnabled: false });
+      expect(await request(0, 100)).toEqual({ ids: dbRankedIds, reranked: false });
+      expect(await request(shortlist, 7)).toEqual({ ids: dbRankedIds.slice(shortlist, shortlist + 7), reranked: false });
+      expect(fetchImpl).not.toHaveBeenCalled();
+
+      config.typesafe.rerankEnabled = true;
+      fetchImpl.mockImplementation(async (_input, init) => {
+        const { questions } = JSON.parse(String(init?.body)) as SystemOneRequestBody;
+        expect(Object.values(questions).map(({ instructions }) =>
+          (instructions as { candidate: { filename: string } }).candidate.filename,
+        )).toEqual([term, ...rankedNames.slice(0, shortlist - 1).map(({ filename }) => filename)]);
+        return Response.json({ answers: Object.fromEntries(Object.keys(questions).map((key, index) =>
+          [key, { type: "noul", noul: (index + 1) / shortlist }],
+        )) });
+      });
+      expect(await request(0, 100)).toEqual({ ids: jevRankedIds, reranked: true });
+      const ids: string[] = [];
+      for (const offset of [0, 11, 22, 33, 44]) {
+        const page = await request(offset, 11);
+        expect(page.reranked).toBe(offset < shortlist);
+        ids.push(...page.ids);
+      }
+      expect(ids).toEqual(jevRankedIds);
+      expect(new Set(ids).size).toBe(dbRankedIds.length);
+      const callsBeforeTailPage = fetchImpl.mock.calls.length;
+      expect(await request(shortlist, 7)).toEqual({ ids: dbRankedIds.slice(shortlist, shortlist + 7), reranked: false });
+      expect(await request(90, 7)).toEqual({ ids: [], reranked: false });
+      expect(await request(0, 0)).toEqual({ ids: [], reranked: false });
+      expect(fetchImpl).toHaveBeenCalledTimes(callsBeforeTailPage);
+
+      fetchImpl.mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockRejectedValueOnce(new TypeError("Provider unavailable"))
+        .mockResolvedValueOnce(Response.json({ answers: {} }));
+      expect(await request(0, 100)).toEqual({ ids: dbRankedIds, reranked: false });
+      expect(await request(25, 11)).toEqual({ ids: dbRankedIds.slice(25, 36), reranked: false });
+      expect(await request(10, 11)).toEqual({ ids: dbRankedIds.slice(10, 21), reranked: false });
+    } finally {
+      vi.unstubAllGlobals();
+      Object.assign(config.typesafe, settings);
+    }
   });
 
   it("limits Capture keys and commits a chunked model with source and rights once", async () => {
