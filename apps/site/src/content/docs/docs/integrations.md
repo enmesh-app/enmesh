@@ -35,3 +35,7 @@ These endpoints are live in Milestone 1 and authenticate with workspace `enm_...
 | `GET /api/v1/model-sets/:id` | Inspect Model Set files, tags, and rights | Live (M1) |
 | `GET /api/v1/files/:id/download` | Stream model bytes or single archive members | Live (M1) |
 | `POST /api/v1/model-sets/:id/prints` | Report completed, failed, or canceled print runs | Live (M1) |
+
+To report print runs, use a workspace key with the `prints:write` or `write` scope. Hub includes these runs in the file and Model Set print history.
+
+Use Print Queue to plan batches and export checklists. To save a PDF, open the checklist in the browser print dialog and select Save as PDF.
