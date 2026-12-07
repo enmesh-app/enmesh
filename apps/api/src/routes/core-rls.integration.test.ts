@@ -671,6 +671,11 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect([one.status, two.status].sort()).toEqual([200, 201]);
     const { modelSetId } = await one.json() as { modelSetId: string };
     expect(await two.json()).toEqual({ modelSetId });
+    const listUrl = `/api/v1/model-sets?modelSetId=${modelSetId}`;
+    const mine = await app.request(listUrl, { headers: { "X-API-Key": orgAFullKey } });
+    expect(await mine.json()).toMatchObject({ items: [{ id: modelSetId }] });
+    const foreign = await app.request(listUrl, { headers: { "X-API-Key": orgBFullKey } });
+    expect(await foreign.json()).toEqual({ items: [] });
     const [model] = await withOrgTx(orgAId, tx => tx.select().from(modelSets).where(eq(modelSets.id, modelSetId)));
     expect(model).toMatchObject({ name: payload.name, sourceUrl: payload.sourceUrl,
       usageRights: payload.usageRights, rightsHolder: payload.rightsHolder,

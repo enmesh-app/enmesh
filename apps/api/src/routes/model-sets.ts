@@ -27,6 +27,8 @@ modelSetRoutes.use("*", requireAuth);
 
 modelSetRoutes.get("/", async (c) => {
   const { orgId } = c.get("principal");
+  const modelSetId = z.string().uuid().optional().safeParse(c.req.query("modelSetId"));
+  if (!modelSetId.success) return c.json({ error: "Invalid Model Set ID" }, 400);
   const q = c.req.query("q") ?? "";
   const commercialOnly = c.req.query("commercial") === "true";
   const licenseParam = c.req.query("license");
@@ -37,6 +39,7 @@ modelSetRoutes.get("/", async (c) => {
 
   const ast = parseSearchQuery(q);
   const conditions = [eq(modelSets.orgId, orgId)];
+  if (modelSetId.data) conditions.push(eq(modelSets.id, modelSetId.data));
 
   const effectiveRights = rightsParam ?? ast.rightsFilter;
   if (effectiveRights === "commercial_ready") {

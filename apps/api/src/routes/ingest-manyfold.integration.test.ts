@@ -718,6 +718,10 @@ print(url)
         });
         expect(htmlRedirect.status).toBe(302);
         expect(htmlRedirect.headers.get("location")).toContain(`modelSetId=${modelBody.id}`);
+        const workspaceLink = await app.request(`${modelPath}?org_id=${orgAId}`, {
+          headers: { Accept: "text/html" },
+        });
+        expect(workspaceLink.headers.get("location")).toContain(`org_id=${orgAId}`);
       } finally {
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }

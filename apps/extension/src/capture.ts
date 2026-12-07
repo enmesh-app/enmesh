@@ -191,7 +191,9 @@ captureForm.addEventListener("submit", async (event) => {
     if (!parsed.success) throw new Error("Check the source and rights fields.");
     setStatus("capture-status", "Creating Model Set…");
     const modelSetId = await completeCapture(connection, parsed.data);
-    result.href = `${connection.hub}/models/${modelSetId}`;
+    const modelUrl = new URL(`/models/${modelSetId}`, connection.hub);
+    modelUrl.searchParams.set("org_id", connection.workspaceId);
+    result.href = modelUrl.href;
     result.hidden = false;
     pending = undefined;
     setStatus("capture-status", "Model saved to Managed Inbox.");

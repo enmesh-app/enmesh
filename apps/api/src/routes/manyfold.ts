@@ -2,6 +2,7 @@ import { availableBytes } from "./file-visibility.js";
 import crypto from "node:crypto";
 import { Hono } from "hono";
 import { and, eq, gt, inArray, isNotNull, isNull, like } from "drizzle-orm";
+import { z } from "zod";
 import {
   ManyfoldCreateModelSchema,
   classifyFileFormat,
@@ -300,7 +301,10 @@ export function createManyfoldRoutes(): Hono<{ Variables: AppVariables }> {
 
     if (!wantsJson) {
       const baseOrigin = config.serveWebDist ? "" : config.webOrigin.replace(/\/+$/, "");
-      return c.redirect(`${baseOrigin}/?tab=model-sets&modelSetId=${encodeURIComponent(id)}`, 302);
+      const params = new URLSearchParams({ tab: "model-sets", modelSetId: id });
+      const workspace = z.string().uuid().safeParse(c.req.query("org_id"));
+      if (workspace.success) params.set("org_id", workspace.data);
+      return c.redirect(`${baseOrigin}/?${params}`, 302);
     }
 
     let authorized = false;

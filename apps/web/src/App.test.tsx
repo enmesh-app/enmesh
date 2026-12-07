@@ -4,6 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UserPreferencesSchema } from "@enmesh/shared";
 
+const defaultOrgId = "org-1";
+const secondOrgId = "08d80728-2eb7-470f-84a0-fafe53a25731";
+const capturedModelId = "cc6ce29e-8973-44f1-8902-76ba3877e1d0";
+let selectedOrgId: string | null = null;
+const modelSetRequests: Array<{ orgId: string | null; modelSetId?: string | null }> = [];
+
 const mockState = vi.hoisted(() => ({
   files: [
     {
@@ -145,7 +151,7 @@ vi.mock("./lib/api.js", async () => {
   const actual = await vi.importActual<typeof import("./lib/api.js")>("./lib/api.js");
   return {
     ...actual,
-    setActiveOrgId: vi.fn(),
+    setActiveOrgId: vi.fn((id: string) => { selectedOrgId = id; }),
     subscribeLiveEvents: vi.fn(() => () => {}),
     api: {
       listCollections: vi.fn().mockResolvedValue({
@@ -157,7 +163,7 @@ vi.mock("./lib/api.js", async () => {
         allowedLibraryRoots: ["/library"],
         companionUrls: {},
       }),
-      getMe: vi.fn().mockResolvedValue({
+      getMe: vi.fn(async () => ({
         user: {
           id: "u-1",
           email: "maker@enmesh.local",
@@ -165,11 +171,14 @@ vi.mock("./lib/api.js", async () => {
           isInstanceAdmin: true,
           authMethod: "session",
         },
-        activeOrgId: "org-1",
+        activeOrgId: selectedOrgId ?? defaultOrgId,
         activeOrgRole: "owner",
-        organizations: [{ id: "org-1", name: "Main Workshop", slug: "main", isPersonal: true, role: "owner" }],
+        organizations: [
+          { id: defaultOrgId, name: "Main Workshop", slug: "main", isPersonal: true, role: "owner" },
+          { id: secondOrgId, name: "Capture Workshop", slug: "capture", isPersonal: false, role: "owner" },
+        ],
         companionUrls: {},
-      }),
+      })),
       getProfile: vi.fn().mockResolvedValue({
         user: {
           id: "u-1",
@@ -184,7 +193,13 @@ vi.mock("./lib/api.js", async () => {
         preferences: UserPreferencesSchema.parse({}),
       }),
       listFiles: (...args: unknown[]) => listFilesMock(...args),
-      listModelSets: vi.fn().mockImplementation(async () => ({ items: mockState.modelSets })),
+      listModelSets: vi.fn(async ({ modelSetId }: { modelSetId?: string | null }) => {
+        modelSetRequests.push({ orgId: selectedOrgId, modelSetId });
+        if (modelSetId === capturedModelId && selectedOrgId === secondOrgId) {
+          return { items: [{ ...mockState.modelSets[0], id: capturedModelId, name: "Captured Bracket" }] };
+        }
+        return { items: modelSetId ? [] : mockState.modelSets };
+      }),
       listStorageSources: vi.fn().mockResolvedValue({
         items: [
           {
@@ -224,6 +239,9 @@ function renderApp() {
 
 describe("App catalog search and three-part rights badges", () => {
   beforeEach(() => {
+    selectedOrgId = null;
+    modelSetRequests.length = 0;
+    window.history.replaceState(null, "", "/");
     listFilesMock.mockImplementation(async (params?: { q?: string; collectionId?: string | null }) => {
       const q = (params?.q ?? "").toLowerCase();
       const filtered = mockState.files.filter((f) => {
@@ -234,6 +252,14 @@ describe("App catalog search and three-part rights badges", () => {
       });
       return { items: filtered, total: filtered.length };
     });
+  });
+
+  it("opens a captured Model Set after selecting its workspace", async () => {
+    window.history.replaceState(null, "", `/?tab=model-sets&modelSetId=${capturedModelId}&org_id=${secondOrgId}`);
+    renderApp();
+
+    expect(await screen.findByRole("heading", { name: "Captured Bracket" })).toBeInTheDocument();
+    expect(modelSetRequests).toEqual([{ orgId: secondOrgId, modelSetId: capturedModelId }]);
   });
 
   it("opens a saved Smart Collection from the sidebar after leaving it", async () => {

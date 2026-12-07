@@ -427,10 +427,11 @@ export const api = {
       body: JSON.stringify(options),
     }),
 
-  listModelSets: (params: { q?: string; rights?: string }) => {
+  listModelSets: (params: { q?: string; rights?: string; modelSetId?: string | null }) => {
     const sp = new URLSearchParams();
     if (params.q) sp.set("q", params.q);
     if (params.rights && params.rights !== "all") sp.set("rights", params.rights);
+    if (params.modelSetId) sp.set("modelSetId", params.modelSetId);
     return apiFetch<{ items: ModelSetDto[] }>(`/api/v1/model-sets?${sp.toString()}`);
   },
   createModelSet: (input: CreateModelSetInput) =>
