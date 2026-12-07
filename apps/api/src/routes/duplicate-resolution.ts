@@ -163,7 +163,8 @@ resolutionRoutes.post("/:id/resolve", requireWrite, async (c) => {
         and(eq(storageSources.id, fileEntries.storageSourceId), eq(storageSources.orgId, orgId)),
       )
       .where(and(eq(duplicateGroupItems.groupId, id), eq(fileEntries.orgId, orgId), visibleFile()))
-      .for("update");
+      .orderBy(sql`${fileEntries.parentArchiveId} IS NOT NULL`, fileEntries.id)
+      .for("update", { of: fileEntries });
     if (members.length < 2)
       return { error: "This group no longer has two visible files.", status: 409 } as const;
     let finalize = true;

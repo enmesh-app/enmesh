@@ -473,6 +473,24 @@ async fn handle_process_geometry(
     let entry_id = Uuid::parse_str(entry_id_str)?;
 
     let mut tx = begin_org_tx(pool, job.org_id).await?;
+    // Archive indexing takes the parent lock before updating members.
+    let parent_id = sqlx::query_scalar::<_, Option<Uuid>>(
+        "SELECT parent_archive_id FROM file_entries WHERE id = $1 AND org_id = $2",
+    )
+    .bind(entry_id)
+    .bind(job.org_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten();
+    if let Some(parent_id) = parent_id {
+        let parent = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM file_entries WHERE id = $1 AND org_id = $2 AND trash_state IS NULL FOR SHARE",
+        ).bind(parent_id).bind(job.org_id).fetch_optional(&mut *tx).await?;
+        if parent.is_none() {
+            return Ok("Archive is missing or in Trash".into());
+        }
+    }
+
     let entry = sqlx::query_as::<_, FileEntryRow>(
         r#"
         SELECT id, org_id, storage_source_id, parent_archive_id, relative_path, inner_path,
@@ -489,15 +507,6 @@ async fn handle_process_geometry(
     let Some(entry) = entry else {
         return Ok("File is missing or in Trash".into());
     };
-    if let Some(parent_id) = entry.parent_archive_id {
-        let parent = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM file_entries WHERE id = $1 AND org_id = $2 AND trash_state IS NULL FOR SHARE",
-        ).bind(parent_id).bind(job.org_id).fetch_optional(&mut *tx).await?;
-        if parent.is_none() {
-            return Ok("Archive is missing or in Trash".into());
-        }
-    }
-
     let source = sqlx::query_as::<_, StorageSourceRow>(
         "SELECT id, kind::text AS kind, config_json FROM storage_sources WHERE id = $1 AND org_id = $2",
     )
