@@ -49,6 +49,11 @@ export interface DedupScanResult {
  */
 export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult> {
   return withOrgTx(orgId, async (tx) => {
+    // Serialize concurrent dedup scans for the same workspace until transaction commit
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext(${`enmesh_dedup_scan:${orgId}`}))`,
+    );
+
     const files = await tx
       .select({
         id: fileEntries.id,
@@ -381,8 +386,12 @@ duplicateRoutes.get("/", async (c) => {
   const statusFilter = c.req.query("status");
   const stageParam = c.req.query("stage");
   const stageFilter = stageParam ? Number.parseInt(stageParam, 10) : null;
+  const rawLimit = Number.parseInt(c.req.query("limit") ?? "50", 10);
+  const rawOffset = Number.parseInt(c.req.query("offset") ?? "0", 10);
+  const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, rawLimit)) : 50;
+  const offset = Number.isFinite(rawOffset) ? Math.max(0, rawOffset) : 0;
 
-  const groups = await withOrgTx(orgId, async (tx) => {
+  const result = await withOrgTx(orgId, async (tx) => {
     const conds = [eq(duplicateGroups.orgId, orgId)];
     if (statusFilter) {
       conds.push(eq(duplicateGroups.resolutionStatus, statusFilter));
@@ -391,14 +400,23 @@ duplicateRoutes.get("/", async (c) => {
       conds.push(eq(duplicateGroups.matchStage, stageFilter));
     }
 
+    const whereClause = and(...conds);
+    const [countRow] = await tx
+      .select({ total: sql<number>`count(*)::int` })
+      .from(duplicateGroups)
+      .where(whereClause);
+
     const groupRows = await tx
       .select()
       .from(duplicateGroups)
-      .where(and(...conds))
+      .where(whereClause)
       .orderBy(desc(duplicateGroups.confidence), desc(duplicateGroups.createdAt))
-      .limit(200);
+      .limit(limit)
+      .offset(offset);
 
-    if (groupRows.length === 0) return [];
+    if (groupRows.length === 0) {
+      return { items: [], total: countRow?.total ?? 0 };
+    }
 
     const itemRows = await tx
       .select({
@@ -429,13 +447,16 @@ duplicateRoutes.get("/", async (c) => {
       byGroup.set(item.groupId, list);
     }
 
-    return groupRows.map((g) => ({
-      ...g,
-      items: byGroup.get(g.id) ?? [],
-    }));
+    return {
+      items: groupRows.map((g) => ({
+        ...g,
+        items: byGroup.get(g.id) ?? [],
+      })),
+      total: countRow?.total ?? groupRows.length,
+    };
   });
 
-  return c.json({ items: groups });
+  return c.json({ items: result.items, total: result.total, limit, offset });
 });
 
 duplicateRoutes.post("/:groupId/triage", async (c) => {

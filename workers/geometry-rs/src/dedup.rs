@@ -47,6 +47,12 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
 
     let mut tx = begin_org_tx(pool, job.org_id).await?;
 
+    // Serialize concurrent dedup scans for the same workspace until transaction commit
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('enmesh_dedup_scan:' || $1))")
+        .bind(job.org_id.to_string())
+        .execute(&mut *tx)
+        .await?;
+
     let files: Vec<FileDedupRow> = sqlx::query_as(
         r#"
         SELECT id, storage_source_id, sha256, relative_path, filename, category, parent_archive_id, dimensions_mm, extracted_meta_json
