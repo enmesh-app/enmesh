@@ -422,7 +422,9 @@ fn parse_rar5_entries(bytes: &[u8]) -> Result<Vec<RarEntrySpan>> {
     while pos + 4 <= bytes.len() {
         // 4-byte header CRC32
         pos += 4;
-        let header_size = read_rar5_vint(bytes, &mut pos)? as usize;
+        let header_size_u64 = read_rar5_vint(bytes, &mut pos)?;
+        let header_size = usize::try_from(header_size_u64)
+            .map_err(|_| anyhow!("RAR5 header size exceeds platform addressable range"))?;
         let header_start = pos;
         let header_end = header_start
             .checked_add(header_size)
@@ -465,11 +467,16 @@ fn parse_rar5_entries(bytes: &[u8]) -> Result<Vec<RarEntrySpan>> {
             }
             let comp_info = read_rar5_vint(bytes, &mut pos)?;
             let _host_os = read_rar5_vint(bytes, &mut pos)?;
-            let name_len = read_rar5_vint(bytes, &mut pos)? as usize;
-            if pos + name_len > header_end {
+            let name_len_u64 = read_rar5_vint(bytes, &mut pos)?;
+            let name_len = usize::try_from(name_len_u64)
+                .map_err(|_| anyhow!("RAR5 filename length exceeds platform range"))?;
+            let name_end = pos
+                .checked_add(name_len)
+                .ok_or_else(|| anyhow!("RAR5 filename length overflow"))?;
+            if name_end > header_end {
                 bail!("truncated RAR5 filename");
             }
-            let raw_name = std::str::from_utf8(&bytes[pos..pos + name_len])
+            let raw_name = std::str::from_utf8(&bytes[pos..name_end])
                 .context("RAR5 filename is not valid UTF-8")?;
 
             let is_dir = (file_flags & 0x0001) != 0;
@@ -479,10 +486,12 @@ fn parse_rar5_entries(bytes: &[u8]) -> Result<Vec<RarEntrySpan>> {
                     if let Some(info) =
                         make_member(inner_path, data_size, unpacked_size, header_end as u64)?
                     {
+                        let data_len = usize::try_from(data_size)
+                            .map_err(|_| anyhow!("RAR5 data size exceeds platform range"))?;
                         entries.push(RarEntrySpan {
                             info,
                             data_offset: header_end,
-                            data_len: data_size as usize,
+                            data_len,
                             is_stored: comp_method == 0,
                         });
                     }
@@ -490,8 +499,10 @@ fn parse_rar5_entries(bytes: &[u8]) -> Result<Vec<RarEntrySpan>> {
             }
         }
 
+        let data_size_usize = usize::try_from(data_size)
+            .map_err(|_| anyhow!("RAR5 data size exceeds platform range"))?;
         pos = header_end
-            .checked_add(data_size as usize)
+            .checked_add(data_size_usize)
             .ok_or_else(|| anyhow!("RAR5 data offset overflow"))?;
         if pos > bytes.len() {
             break;
@@ -759,18 +770,40 @@ pub async fn inspect_zip_range(reader: &dyn RangeReader) -> Result<Vec<ArchiveMe
         if le_u32(&cd_bytes, pos)? != ZIP_CD_HEADER_SIG {
             bail!("unexpected Central Directory header signature at offset {pos}");
         }
-        let compressed_size = le_u32(&cd_bytes, pos + 20)? as u64;
-        let uncompressed_size = le_u32(&cd_bytes, pos + 24)? as u64;
+        let mut compressed_size = le_u32(&cd_bytes, pos + 20)? as u64;
+        let mut uncompressed_size = le_u32(&cd_bytes, pos + 24)? as u64;
         let name_len = le_u16(&cd_bytes, pos + 28)? as usize;
         let extra_len = le_u16(&cd_bytes, pos + 30)? as usize;
         let comment_len = le_u16(&cd_bytes, pos + 32)? as usize;
-        let local_header_offset = le_u32(&cd_bytes, pos + 42)? as u64;
+        let mut local_header_offset = le_u32(&cd_bytes, pos + 42)? as u64;
 
         let name_start = pos + 46;
-        let name_end = name_start + name_len;
-        if name_end > cd_bytes.len() {
-            bail!("truncated Central Directory filename");
+        let name_end = name_start
+            .checked_add(name_len)
+            .ok_or_else(|| anyhow!("Central Directory filename length overflow"))?;
+        let extra_end = name_end
+            .checked_add(extra_len)
+            .ok_or_else(|| anyhow!("Central Directory extra length overflow"))?;
+        let next_pos = extra_end
+            .checked_add(comment_len)
+            .ok_or_else(|| anyhow!("Central Directory comment length overflow"))?;
+        if extra_end > cd_bytes.len() {
+            bail!("truncated Central Directory entry");
         }
+
+        // Resolve per-entry ZIP64 extended information extra field (header ID 0x0001)
+        if uncompressed_size == 0xFFFF_FFFF
+            || compressed_size == 0xFFFF_FFFF
+            || local_header_offset == 0xFFFF_FFFF
+        {
+            resolve_zip64_extra(
+                &cd_bytes[name_end..extra_end],
+                &mut uncompressed_size,
+                &mut compressed_size,
+                &mut local_header_offset,
+            )?;
+        }
+
         let raw_name = std::str::from_utf8(&cd_bytes[name_start..name_end])
             .context("ZIP filename is not valid UTF-8")?;
 
@@ -787,10 +820,57 @@ pub async fn inspect_zip_range(reader: &dyn RangeReader) -> Result<Vec<ArchiveMe
             }
         }
 
-        pos = name_end + extra_len + comment_len;
+        pos = next_pos;
     }
 
     Ok(members)
+}
+
+/// Parses ZIP64 Extended Information Extra Field (0x0001) for a Central Directory entry.
+pub(crate) fn resolve_zip64_extra(
+    extra: &[u8],
+    uncompressed_size: &mut u64,
+    compressed_size: &mut u64,
+    local_header_offset: &mut u64,
+) -> Result<()> {
+    let mut off = 0usize;
+    while off + 4 <= extra.len() {
+        let header_id = le_u16(extra, off)?;
+        let data_size = le_u16(extra, off + 2)? as usize;
+        let block_start = off + 4;
+        let block_end = block_start
+            .checked_add(data_size)
+            .ok_or_else(|| anyhow!("ZIP64 extra field length overflow"))?;
+        if block_end > extra.len() {
+            bail!("truncated ZIP64 extra field");
+        }
+        if header_id == 0x0001 {
+            let mut cursor = block_start;
+            if *uncompressed_size == 0xFFFF_FFFF {
+                if cursor + 8 > block_end {
+                    bail!("missing uncompressed size in ZIP64 extra field");
+                }
+                *uncompressed_size = le_u64(extra, cursor)?;
+                cursor += 8;
+            }
+            if *compressed_size == 0xFFFF_FFFF {
+                if cursor + 8 > block_end {
+                    bail!("missing compressed size in ZIP64 extra field");
+                }
+                *compressed_size = le_u64(extra, cursor)?;
+                cursor += 8;
+            }
+            if *local_header_offset == 0xFFFF_FFFF {
+                if cursor + 8 > block_end {
+                    bail!("missing local header offset in ZIP64 extra field");
+                }
+                *local_header_offset = le_u64(extra, cursor)?;
+            }
+            return Ok(());
+        }
+        off = block_end;
+    }
+    bail!("ZIP64 sentinel present in Central Directory entry without 0x0001 extra field")
 }
 
 /// Extracts a single member from a remote ZIP archive using HTTP Range requests starting at

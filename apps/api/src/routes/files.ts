@@ -42,7 +42,7 @@ import {
 import {
   createDerivativesDriver,
   createStorageDriver,
-  openZipMemberFromBuffer,
+  openArchiveMemberFromBuffer,
 } from "../storage/index.js";
 import { MAX_STL_BYTES, StlConversionError, convertStlTo3mf } from "../storage/stl-to-3mf.js";
 import { resolvePublicOrigin } from "./ingest-helpers.js";
@@ -218,7 +218,11 @@ filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
     let nodeStream: Readable;
     if (entry.parentArchiveId && entry.innerPath) {
       const archiveBytes = await driver.readBytes(entry.relativePath);
-      nodeStream = await openZipMemberFromBuffer(archiveBytes, entry.innerPath);
+      nodeStream = await openArchiveMemberFromBuffer(
+        entry.relativePath,
+        archiveBytes,
+        entry.innerPath,
+      );
     } else {
       nodeStream = await driver.readStream(entry.relativePath);
     }
@@ -567,9 +571,13 @@ fileRoutes.get("/:id/download", async (c) => {
   try {
     let nodeStream: Readable;
     if (entry.parentArchiveId && entry.innerPath) {
-      // Stream single member on-demand from ZIP archive
+      // Stream single member on-demand from parent archive (ZIP, TAR/TGZ, 7Z, RAR)
       const archiveBytes = await driver.readBytes(entry.relativePath);
-      nodeStream = await openZipMemberFromBuffer(archiveBytes, entry.innerPath);
+      nodeStream = await openArchiveMemberFromBuffer(
+        entry.relativePath,
+        archiveBytes,
+        entry.innerPath,
+      );
     } else {
       nodeStream = await driver.readStream(entry.relativePath);
     }
@@ -789,7 +797,11 @@ fileRoutes.post("/:id/handoff/printbuddy", async (c) => {
   try {
     if (entry.parentArchiveId && entry.innerPath) {
       const archiveBytes = await driver.readBytes(entry.relativePath);
-      const memberStream = await openZipMemberFromBuffer(archiveBytes, entry.innerPath);
+      const memberStream = await openArchiveMemberFromBuffer(
+        entry.relativePath,
+        archiveBytes,
+        entry.innerPath,
+      );
       bytes = await collectStreamToBuffer(memberStream, MAX_STL_BYTES);
     } else {
       bytes = await driver.readBytes(entry.relativePath);

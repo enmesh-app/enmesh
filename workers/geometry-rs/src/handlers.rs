@@ -5,7 +5,7 @@ use anyhow::{anyhow, Context, Result};
 use chrono::Utc;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 use walkdir::WalkDir;
@@ -200,6 +200,17 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
     Ok(format!("Indexed {indexed_count} files"))
 }
 
+/// Opens a PostgreSQL transaction with `app.current_org_id` bound so Row-Level Security
+/// policies (`tenant_isolation`) are enforced on every tenant-scoped query.
+async fn begin_org_tx(pool: &PgPool, org_id: Uuid) -> Result<Transaction<'_, Postgres>> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT set_config('app.current_org_id', $1, true)")
+        .bind(org_id.to_string())
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
 async fn index_archive_members(
     pool: &PgPool,
     org_id: Uuid,
@@ -208,13 +219,15 @@ async fn index_archive_members(
     rel_path: &str,
     members: Vec<ArchiveMemberInfo>,
 ) -> Result<()> {
+    let mut tx = begin_org_tx(pool, org_id).await?;
     let member_count = members.len() as i32;
     sqlx::query(
-        "UPDATE file_entries SET extracted_meta_json = jsonb_set(COALESCE(extracted_meta_json, '{}'::jsonb), '{archiveMemberCount}', to_jsonb($1::int)) WHERE id = $2",
+        "UPDATE file_entries SET extracted_meta_json = jsonb_set(COALESCE(extracted_meta_json, '{}'::jsonb), '{archiveMemberCount}', to_jsonb($1::int)) WHERE id = $2 AND org_id = $3",
     )
     .bind(member_count)
     .bind(archive_entry_id)
-    .execute(pool)
+    .bind(org_id)
+    .execute(&mut *tx)
     .await?;
 
     for member in members {
@@ -245,14 +258,24 @@ async fn index_archive_members(
         .bind(member.uncompressed_size)
         .bind(member.compressed_size)
         .bind(member.byte_offset)
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await?;
 
         if matches!(member.format.as_str(), "stl" | "3mf" | "obj" | "ply" | "glb") {
-            enqueue_geometry_job(pool, org_id, member_id).await?;
+            sqlx::query(
+                r#"
+                INSERT INTO jobs (org_id, job_type, lane, priority, payload_json, status)
+                VALUES ($1, 'process_geometry', 'ingest', 150, $2, 'queued')
+                "#,
+            )
+            .bind(org_id)
+            .bind(json!({ "fileEntryId": member_id }))
+            .execute(&mut *tx)
+            .await?;
         }
     }
 
+    tx.commit().await?;
     Ok(())
 }
 
@@ -290,29 +313,34 @@ async fn handle_scan_s3_source(
         let format = detect_format(&filename);
         let category = classify_format(format);
 
-        let entry_id: Uuid = sqlx::query_scalar(
-            r#"
-            INSERT INTO file_entries (
-                org_id, storage_source_id, relative_path, inner_path, filename,
-                format, category, size_bytes
+        let entry_id: Uuid = {
+            let mut tx = begin_org_tx(pool, job.org_id).await?;
+            let id: Uuid = sqlx::query_scalar(
+                r#"
+                INSERT INTO file_entries (
+                    org_id, storage_source_id, relative_path, inner_path, filename,
+                    format, category, size_bytes
+                )
+                VALUES ($1, $2, $3, NULL, $4, $5, $6, $7)
+                ON CONFLICT (org_id, storage_source_id, relative_path, COALESCE(inner_path, ''))
+                DO UPDATE SET
+                    size_bytes = EXCLUDED.size_bytes,
+                    updated_at = NOW()
+                RETURNING id
+                "#,
             )
-            VALUES ($1, $2, $3, NULL, $4, $5, $6, $7)
-            ON CONFLICT (org_id, storage_source_id, relative_path, COALESCE(inner_path, ''))
-            DO UPDATE SET
-                size_bytes = EXCLUDED.size_bytes,
-                updated_at = NOW()
-            RETURNING id
-            "#,
-        )
-        .bind(job.org_id)
-        .bind(source.id)
-        .bind(&obj.relative_path)
-        .bind(&filename)
-        .bind(format)
-        .bind(category)
-        .bind(obj.size_bytes)
-        .fetch_one(pool)
-        .await?;
+            .bind(job.org_id)
+            .bind(source.id)
+            .bind(&obj.relative_path)
+            .bind(&filename)
+            .bind(format)
+            .bind(category)
+            .bind(obj.size_bytes)
+            .fetch_one(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            id
+        };
 
         indexed_count += 1;
 
@@ -350,12 +378,15 @@ async fn handle_scan_s3_source(
         }
     }
 
+    let mut tx = begin_org_tx(pool, job.org_id).await?;
     sqlx::query(
-        "UPDATE storage_sources SET last_scanned_at = NOW(), file_count = (SELECT count(*)::int FROM file_entries WHERE storage_source_id = $1), updated_at = NOW() WHERE id = $1",
+        "UPDATE storage_sources SET last_scanned_at = NOW(), file_count = (SELECT count(*)::int FROM file_entries WHERE storage_source_id = $1 AND org_id = $2), updated_at = NOW() WHERE id = $1 AND org_id = $2",
     )
     .bind(source.id)
-    .execute(pool)
+    .bind(job.org_id)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
 
     Ok(format!("Indexed {indexed_count} S3 objects"))
 }
@@ -580,19 +611,24 @@ async fn refresh_archive_contact_sheet(
     org_id: Uuid,
     archive_id: Uuid,
 ) -> Result<()> {
-    let thumb_keys: Vec<String> = sqlx::query_scalar(
-        r#"
-        SELECT thumbnail_key
-        FROM file_entries
-        WHERE org_id = $1 AND parent_archive_id = $2 AND thumbnail_key IS NOT NULL
-        ORDER BY filename ASC
-        LIMIT 4
-        "#,
-    )
-    .bind(org_id)
-    .bind(archive_id)
-    .fetch_all(pool)
-    .await?;
+    let thumb_keys: Vec<String> = {
+        let mut tx = begin_org_tx(pool, org_id).await?;
+        let keys = sqlx::query_scalar(
+            r#"
+            SELECT thumbnail_key
+            FROM file_entries
+            WHERE org_id = $1 AND parent_archive_id = $2 AND thumbnail_key IS NOT NULL
+            ORDER BY filename ASC
+            LIMIT 4
+            "#,
+        )
+        .bind(org_id)
+        .bind(archive_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        keys
+    };
 
     if thumb_keys.is_empty() {
         return Ok(());
@@ -617,14 +653,16 @@ async fn refresh_archive_contact_sheet(
     }
     fs::write(&out_path, &sheet_png)?;
 
+    let mut tx = begin_org_tx(pool, org_id).await?;
     sqlx::query(
         "UPDATE file_entries SET thumbnail_key = $1, updated_at = NOW() WHERE id = $2 AND org_id = $3",
     )
     .bind(&rel_key)
     .bind(archive_id)
     .bind(org_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
 
     notify_event(
         pool,

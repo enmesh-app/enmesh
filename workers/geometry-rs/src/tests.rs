@@ -13,7 +13,8 @@ use zip::ZipWriter;
 use crate::archive::{
     inspect_7z_bytes, inspect_rar_bytes, inspect_tar_bytes, inspect_zip_bytes, inspect_zip_range,
     read_7z_member_bytes, read_rar_member, read_tar_member, read_zip_member_range,
-    sanitize_archive_inner_path, validate_member_bounds, MAX_MEMBER_UNCOMPRESSED_BYTES,
+    resolve_zip64_extra, sanitize_archive_inner_path, validate_member_bounds,
+    MAX_MEMBER_UNCOMPRESSED_BYTES,
 };
 use crate::geometry::parse_format_bytes;
 use crate::geometry::render::{render_contact_sheet_2x2, render_mesh_thumbnail_png};
@@ -435,4 +436,39 @@ fn renders_2x2_contact_sheet_thumbnail() {
     assert_eq!(&sheet[0..8], b"\x89PNG\r\n\x1a\n");
     let decoded = image::load_from_memory(&sheet).expect("decode contact sheet");
     assert_eq!((decoded.width(), decoded.height()), (512, 512));
+}
+
+#[test]
+fn resolves_zip64_per_entry_extra_fields_and_rejects_rar5_overflow() {
+    let mut extra = Vec::new();
+    extra.extend_from_slice(&0x0001u16.to_le_bytes()); // ZIP64 extra ID
+    extra.extend_from_slice(&24u16.to_le_bytes()); // 3 x u64
+    extra.extend_from_slice(&12_345u64.to_le_bytes()); // uncompressed
+    extra.extend_from_slice(&6_789u64.to_le_bytes()); // compressed
+    extra.extend_from_slice(&5_000_000_000u64.to_le_bytes()); // local offset > 4 GiB
+
+    let mut uncomp = 0xFFFF_FFFFu64;
+    let mut comp = 0xFFFF_FFFFu64;
+    let mut offset = 0xFFFF_FFFFu64;
+    resolve_zip64_extra(&extra, &mut uncomp, &mut comp, &mut offset).expect("resolve zip64");
+    assert_eq!(uncomp, 12_345);
+    assert_eq!(comp, 6_789);
+    assert_eq!(offset, 5_000_000_000);
+
+    // Crafted RAR5 header with huge filename vint (u64::MAX) must fail cleanly without panic
+    let mut crafted = Vec::new();
+    crafted.extend_from_slice(b"Rar!\x1a\x07\x01\x00");
+    let mut body = Vec::new();
+    push_rar5_vint(&mut body, 2); // FILE
+    push_rar5_vint(&mut body, 0); // flags
+    push_rar5_vint(&mut body, 0); // file_flags
+    push_rar5_vint(&mut body, 0); // unpacked
+    push_rar5_vint(&mut body, 0); // attrs
+    push_rar5_vint(&mut body, 0); // comp
+    push_rar5_vint(&mut body, 0); // host_os
+    push_rar5_vint(&mut body, u64::MAX); // malicious huge name_len
+    crafted.extend_from_slice(&0u32.to_le_bytes());
+    push_rar5_vint(&mut crafted, body.len() as u64);
+    crafted.extend_from_slice(&body);
+    assert!(inspect_rar_bytes(&crafted).is_err());
 }
