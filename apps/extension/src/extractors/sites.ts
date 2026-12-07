@@ -4,10 +4,10 @@ export interface PageSelectors {
   attachmentLinks?: string;
   downloadControl?: string;
   licenses?: string;
-  merchant?: string;
+  merchant?: { title: string; labels: string };
 }
 
-const sites: Array<{ hosts: string[]; path?: RegExp; selectors: PageSelectors }> = [
+const sites: Array<{ hosts: string[]; path?: RegExp; merchantPath?: RegExp; selectors: PageSelectors }> = [
   {
     hosts: ["printables.com"],
     selectors: {
@@ -35,12 +35,16 @@ const sites: Array<{ hosts: string[]; path?: RegExp; selectors: PageSelectors }>
   },
   {
     hosts: ["patreon.com"],
+    merchantPath: /^\/posts\/[^/]+/,
     selectors: {
       title: '[data-tag="post-title"], main h1',
       creator: '[data-tag="creator-name"], main [itemprop="author"]',
       attachmentLinks: 'a[data-tag="attachment"]',
       licenses: 'main [data-tag="post-license"]',
-      merchant: '[data-tag="membership-tier"], [data-tag="post-tier"]',
+      merchant: {
+        title: 'main [data-tag="post-title"]',
+        labels: '[data-tag="membership-tier"], [data-tag="post-tier"]',
+      },
     },
   },
   {
@@ -53,21 +57,26 @@ const sites: Array<{ hosts: string[]; path?: RegExp; selectors: PageSelectors }>
   },
   {
     hosts: ["myminifactory.com"],
+    merchantPath: /^\/(?:object\/[^/]+|tribes\/[^/]+\/posts\/[^/]+)/,
     selectors: {
       title: '#main h1.obj-title, main h1, [data-testid="object-title"], [data-testid="tribe-post-title"]',
       creator: '#main .rowUserInfo .txt-obj-medium a[href^="/users/"], main [itemprop="author"], main a[href*="/users/"]',
       downloadControl: "#main .user-download-container button.downloadButton",
       licenses: '#main a[href*="/object-licensing"], main [itemprop="license"], main [data-testid="object-license"]',
-      merchant: 'main [data-testid="tribe-tier"], main [data-testid="membership-tier"]',
+      merchant: {
+        title: '#main h1.obj-title, main [data-testid="object-title"], main [data-testid="tribe-post-title"]',
+        labels: '[data-testid="tribe-tier"], [data-testid="membership-tier"]',
+      },
     },
   },
   {
     hosts: ["thangs.com"],
+    merchantPath: /^\/designer\/[^/]+\/3d-model\/[^/]+/,
     selectors: {
       title: '[data-testid="model-title"], main h1',
       creator: 'main [itemprop="author"], main a[href^="/designer/"]',
       licenses: 'main [itemprop="license"], main [data-testid="model-license"]',
-      merchant: 'main [data-testid="membership-tier"]',
+      merchant: { title: 'main [data-testid="model-title"]', labels: '[data-testid="membership-tier"]' },
     },
   },
   {
@@ -83,8 +92,9 @@ const sites: Array<{ hosts: string[]; path?: RegExp; selectors: PageSelectors }>
 
 export function selectorsForPage(url: URL): PageSelectors {
   const hostname = url.hostname.toLowerCase();
-  return sites.find(({ hosts, path }) =>
+  const site = sites.find(({ hosts, path }) =>
     hosts.some((host) => hostname === host || hostname.endsWith(`.${host}`)) &&
-    (!path || path.test(url.pathname)),
-  )?.selectors ?? {};
+    (!path || path.test(url.pathname)));
+  if (!site) return {};
+  return site.merchantPath?.test(url.pathname) ? site.selectors : { ...site.selectors, merchant: undefined };
 }

@@ -90,9 +90,8 @@ describe("Capture page extractors", () => {
     ]);
     expect(page.cover).toBe("https://example.test/cover.png");
     expect(page.candidates).toEqual({
-      titles: ["Mount", "Mount - Catalog"],
-      creators: ["Workshop"],
-      merchantLabels: [],
+      titles: [{ value: "Mount", source: "open_graph_title" }, { value: "Mount - Catalog", source: "tab_title" }],
+      creators: [{ value: "Workshop", source: "author_meta" }],
     });
     expect(inferCaptureLicense(page.licenses!)).toEqual({
       usageRights: "personal_only",
@@ -119,11 +118,40 @@ describe("Capture page extractors", () => {
     }
   });
 
-  it("keeps merchant labels separate and does not apply a site extractor to unrelated hosts", () => {
-    document.body.innerHTML = '<main><span data-tag="membership-tier">Commercial Merchant</span></main>';
-    expect(extractPage(selectorsForPage(new URL("https://www.patreon.com/posts/mount-123")))
-      .candidates?.merchantLabels).toEqual(["Commercial Merchant"]);
-    expect(extractPage(selectorsForPage(new URL("https://patreon.com.example.test/posts/mount-123")))
-      .candidates?.merchantLabels).toEqual([]);
+  it("keeps a model byline and a page author distinguishable", () => {
+    document.head.innerHTML = '<meta name="author" content="Site staff">';
+    document.body.innerHTML = '<main><span itemprop="author">Model designer</span></main>';
+    const page = extractPage(selectorsForPage(new URL("https://www.printables.com/model/123")));
+    expect(page.candidates?.creators).toEqual([
+      { value: "Model designer", source: "site_creator" }, { value: "Site staff", source: "author_meta" },
+    ]);
+  });
+
+  it("bounds candidate text and keeps the first source when the same value appears twice", () => {
+    document.head.innerHTML = '<meta property="og:title" content="Mount">';
+    document.body.innerHTML = '<main><h1>Mount</h1><span data-tag="creator-name">' +
+      'A'.repeat(250) + '</span></main>';
+    const page = extractPage(selectorsForPage(new URL("https://www.patreon.com/posts/mount-123")));
+    expect(page.candidates).toEqual({
+      titles: [{ value: "Mount", source: "site_title" }],
+      creators: [{ value: 'A'.repeat(160), source: "site_creator" }],
+    });
+  });
+
+  it("keeps only current-model merchant labels for local review", () => {
+    document.body.innerHTML = `<main>
+      <aside><h2 data-tag="post-title">Related model</h2><span data-tag="post-tier">Other Merchant</span></aside>
+      <article>
+        <h1 data-tag="post-title">Mount</h1>
+        <span data-tag="post-tier">Commercial Merchant</span>
+        <span data-tag="membership-tier">Member download</span>
+        <div data-tag="post-card"><span data-tag="post-tier">Other Commercial Tier</span></div>
+      </article>
+      <article><span data-tag="post-tier">Another Merchant</span></article>
+    </main>`;
+    const labels = (url: string) => extractPage(selectorsForPage(new URL(url))).merchantLabels;
+    expect(labels("https://www.patreon.com/posts/mount-123")).toEqual(["Commercial Merchant"]);
+    expect(labels("https://www.patreon.com/creator/membership")).toEqual([]);
+    expect(labels("https://patreon.com.example.test/posts/mount-123")).toEqual([]);
   });
 });

@@ -1,12 +1,26 @@
+import type { CaptureCandidateSource } from "@enmesh/shared";
 import type { SourcePage } from "../browser.js";
 import type { PageSelectors } from "./sites.js";
 
 // Chromium serializes this function when it injects it into the active tab.
 export function extractPage(selectors: PageSelectors): SourcePage {
   const filePattern = /\.(?:stl|3mf|obj|ply|glb|gltf|step|stp|iges|igs|f3d|f3z|3dm|fbx|fcstd|sc|zip|7z|rar|tar|tgz|tar\.gz)$/i;
+  const clean = (value: string | null | undefined, maxLength: number) =>
+    value?.trim().replace(/\s+/g, " ").slice(0, maxLength);
   const values = (candidates: Array<string | null | undefined>, maxLength: number) =>
-    [...new Set(candidates.map((value) => value?.trim().replace(/\s+/g, " ").slice(0, maxLength))
+    [...new Set(candidates.map((value) => clean(value, maxLength))
       .filter((value): value is string => Boolean(value)))].slice(0, 6);
+  const metadata = (groups: Array<[CaptureCandidateSource, Array<string | null | undefined>]>, maxLength: number) => {
+    const candidates = new Map<string, { value: string; source: CaptureCandidateSource }>();
+    for (const [source, entries] of groups) {
+      for (const entry of entries) {
+        const value = clean(entry, maxLength);
+        if (value && !candidates.has(value)) candidates.set(value, { value, source });
+        if (candidates.size === 6) return [...candidates.values()];
+      }
+    }
+    return [...candidates.values()];
+  };
   const elements = (selector?: string) =>
     selector ? Array.from(document.querySelectorAll(selector)).slice(0, 80) : [];
   const texts = (selector?: string) => elements(selector).map((item) => item.textContent);
@@ -20,17 +34,17 @@ export function extractPage(selectors: PageSelectors): SourcePage {
       return undefined;
     }
   };
-  const titles = values([
-    ...texts(selectors.title),
-    content('meta[property="og:title"]'),
-    content('meta[name="twitter:title"]'),
-    document.querySelector("main h1, h1")?.textContent,
-    document.title,
+  const titles = metadata([
+    ["site_title", texts(selectors.title)],
+    ["open_graph_title", [content('meta[property="og:title"]')]],
+    ["social_title", [content('meta[name="twitter:title"]')]],
+    ["heading", [document.querySelector("main h1, h1")?.textContent]],
+    ["tab_title", [document.title]],
   ], 200);
-  const creators = values([
-    ...texts(selectors.creator),
-    content('meta[name="author"]'),
-    ...texts('main [itemprop="author"], main [rel~="author"]'),
+  const creators = metadata([
+    ["site_creator", texts(selectors.creator)],
+    ["author_meta", [content('meta[name="author"]')]],
+    ["marked_author", texts('main [itemprop="author"], main [rel~="author"]')],
   ], 160);
   const licenseElements = [
     ...elements(selectors.licenses),
@@ -43,7 +57,17 @@ export function extractPage(selectors: PageSelectors): SourcePage {
     ]),
     content('meta[name="license"]'),
   ], 240);
-  const merchantLabels = values(texts(selectors.merchant), 160);
+  // Related listings can use the same tier selectors as the model page.
+  const modelBoundary = "main, #main, article, [itemscope]";
+  const surroundingContent = 'aside, nav, footer, [data-tag="post-card"], [data-testid$="-card"], [data-testid="related-models"]';
+  const merchantTitle = elements(selectors.merchant?.title).find((title) => !title.closest(surroundingContent));
+  const merchantOwner = merchantTitle?.closest(modelBoundary);
+  const merchantLabels = merchantOwner
+    ? values(elements(selectors.merchant?.labels)
+      .filter((element) => element.closest(modelBoundary) === merchantOwner && !element.closest(surroundingContent))
+      .map((element) => element.textContent), 160)
+      .filter((label) => /\b(?:merchant|commercial (?:tier|license|prints?)|sell\b.{0,60}\bprints?)\b/i.test(label))
+    : [];
   const explicitLinks = [...elements(selectors.attachmentLinks), ...elements("a[download]")];
   const explicitUrls = explicitLinks.map((item) => {
     const url = urlOf(item.getAttribute("href"));
@@ -64,14 +88,15 @@ export function extractPage(selectors: PageSelectors): SourcePage {
 
   return {
     url: location.href,
-    title: titles[0],
-    creator: creators[0],
+    title: titles[0]?.value,
+    creator: creators[0]?.value,
     cover: urlOf(content('meta[property="og:image"]') ?? content('meta[name="twitter:image"]'))?.href,
     download: downloads[0],
     downloads,
     usesPageDownload: Boolean(selectors.downloadControl &&
       document.querySelector(selectors.downloadControl)),
     licenses,
-    candidates: { titles, creators, merchantLabels },
+    merchantLabels,
+    candidates: { titles, creators },
   };
 }

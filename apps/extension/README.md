@@ -33,4 +33,6 @@ Capture can record a noncommercial license as personal use only. It keeps commer
 4. In Capture, open Source and rights.
 5. Click Suggest metadata with Jev.
 
-When you click the button, Hub sends the candidate titles, creator names, and tier labels to TypeSafe. If a suggestion is unavailable, you can still enter details and capture the model.
+When you click the button, Hub sends candidate titles and creator names to TypeSafe. It includes where each candidate appeared on the page.
+Capture shows model tier labels for review without sending them to TypeSafe. Review your license before you change usage rights.
+You can enter details and capture a model without Jev.

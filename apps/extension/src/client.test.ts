@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createUpload, downloadFile, pair, uploadChunks, type Connection } from "./client.js";
+import { createUpload, downloadFile, pair, suggestCaptureMetadata, uploadChunks, type Connection } from "./client.js";
 
 const connection: Connection = {
   hub: "http://127.0.0.1:3000",
@@ -10,6 +10,17 @@ const connection: Connection = {
 const uploadPath = "/api/v1/storage/upload/abcdefghijklmnopqrstuvwx";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("retries with plain candidates when an older Hub rejects source details", async () => {
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 400 }))
+    .mockResolvedValueOnce(Response.json({ enabled: true, title: "Bracket" }));
+  vi.stubGlobal("fetch", fetcher);
+  const candidates = { titles: [{ value: "Bracket", source: "site_title" as const }], creators: [] };
+  await expect(suggestCaptureMetadata(connection, candidates)).resolves.toEqual({ enabled: true, title: "Bracket" });
+  const payloads = fetcher.mock.calls.map(([, options]) => JSON.parse(String(options?.body)));
+  expect(payloads).toEqual([candidates, { titles: ["Bracket"], creators: [], merchantLabels: [] }]);
+});
 
 it("pairs only with a Capture key in the key's workspace", async () => {
   const fetcher = vi

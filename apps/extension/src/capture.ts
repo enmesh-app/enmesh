@@ -76,16 +76,20 @@ function errorText(error: unknown) {
 }
 
 const suggestButton = byId<HTMLButtonElement>("suggest-metadata");
+const nameField = input("model-name");
+const creatorField = input("creator");
+const editedFields = new Set<HTMLInputElement>();
+for (const field of [nameField, creatorField]) {
+  field.addEventListener("input", () => editedFields.add(field));
+}
 suggestButton.addEventListener("click", async () => {
   const connection = connections.find((candidate) => connectionId(candidate) === workspace.value);
   if (!connection || !sourceCandidates || busy) return;
-  const originalTitle = input("model-name").value;
-  const originalCreator = input("creator").value;
   suggestButton.disabled = true;
   setStatus("suggestion-status", "Checking page candidates…");
   try {
     const suggestion = await suggestCaptureMetadata(connection, sourceCandidates);
-    if (workspace.value !== connectionId(connection)) {
+    if (busy || workspace.value !== connectionId(connection)) {
       setStatus("suggestion-status", "");
       return;
     }
@@ -93,16 +97,16 @@ suggestButton.addEventListener("click", async () => {
       setStatus("suggestion-status", "Jev suggestions are disabled in Hub.");
       return;
     }
-    if (suggestion.title && input("model-name").value === originalTitle) {
-      input("model-name").value = suggestion.title;
+    const suggestions = [[nameField, suggestion.title], [creatorField, suggestion.creator]] as const;
+    let applied = false;
+    for (const [field, value] of suggestions) {
+      if (!value || editedFields.has(field)) continue;
+      applied = true;
+      field.value = value;
     }
-    if (suggestion.creator && input("creator").value === originalCreator) {
-      input("creator").value = suggestion.creator;
-    }
-    const message = suggestion.merchantLabel
-      ? `Page tier label “${suggestion.merchantLabel}”. Review your license before you change usage rights.`
-      : "Review the model title and creator before capture.";
-    setStatus("suggestion-status", message);
+    setStatus("suggestion-status", applied
+      ? "Review the suggested details before capture."
+      : "Jev did not change any fields. You can enter details manually.");
   } catch {
     setStatus("suggestion-status", "Suggestions are unavailable. You can still enter details and capture the model.", true);
   } finally {
@@ -272,7 +276,15 @@ async function initialize() {
   const license = inferCaptureLicense(source.licenses ?? []);
   rights.value = license.usageRights;
   if (license.licenseSpdx !== "UNKNOWN") input("license").value = license.licenseSpdx;
-  byId("metadata-tools").hidden = !sourceCandidates || !Object.values(sourceCandidates).some((items) => items.length);
+  const tierLabels = source.merchantLabels ?? [];
+  byId("merchant-labels").replaceChildren(...tierLabels.map((label) => {
+    const item = document.createElement("li");
+    item.textContent = label;
+    return item;
+  }));
+  byId("merchant-evidence").hidden = tierLabels.length === 0;
+  byId("metadata-tools").hidden = !sourceCandidates ||
+    !(sourceCandidates.titles.length || sourceCandidates.creators.length);
 }
 
 void initialize().catch((error) => setStatus("pair-status", errorText(error), true));

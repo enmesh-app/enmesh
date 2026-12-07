@@ -53,9 +53,13 @@
               <label>Usage rights <select id="rights"></select></label>
               <label>Rights holder <input id="rights-holder" maxlength="200" /></label>
               <label>License <input id="license" maxlength="64" placeholder="UNKNOWN" /></label>
+              <div id="merchant-evidence" hidden>
+                <p>Tier labels on this model. Review your license before you change usage rights.</p>
+                <ul id="merchant-labels"></ul>
+              </div>
               <div id="metadata-tools" hidden>
                 <button type="button" id="suggest-metadata" class="secondary">Suggest metadata with Jev</button>
-                <p>Hub sends candidate titles, creators, and tier labels to TypeSafe when you use this button.</p>
+                <p>Hub sends candidate titles, creator names, and where they appear on the page to TypeSafe.</p>
                 <p id="suggestion-status" role="status"></p>
               </div>
             </div>
