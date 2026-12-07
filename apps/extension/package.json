@@ -1,6 +1,6 @@
 {
   "name": "@enmesh/extension",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "Enmesh Capture Manifest V3 browser extension (Milestone 3 target; scaffolded in Milestone 1)",
   "license": "MIT",
