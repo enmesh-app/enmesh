@@ -361,6 +361,26 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
     });
     expect(listB.status).toBe(200);
     expect(((await listB.json()) as { items: unknown[] }).items).toHaveLength(0);
+
+    // Replacing a Stage 1 file's content invalidates the stale auto_grouped group on rescan
+    await withOrgTx(orgAId, async (tx) => {
+      await tx
+        .update(fileEntries)
+        .set({ sha256: `sha-replaced-${suffix}` })
+        .where(eq(fileEntries.relativePath, "s1/copy1.stl"));
+    });
+    const postReplaceScan = await app.request("/api/v1/duplicates/scan?sync=true", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
+    expect(postReplaceScan.status).toBe(200);
+    const listAfterReplace = await app.request("/api/v1/duplicates", {
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
+    const groupsAfterReplace = (
+      (await listAfterReplace.json()) as { items: Array<{ matchStage: number }> }
+    ).items;
+    expect(groupsAfterReplace.find((g) => g.matchStage === 1)).toBeUndefined();
   });
 
   it("supports optional TypeSafe Jev multimodal duplicate triage before merge prompts", async () => {

@@ -77,6 +77,66 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       .from(geometryFingerprints)
       .where(eq(geometryFingerprints.orgId, orgId));
 
+    const fileById = new Map(files.map((f) => [f.id, f]));
+    const canonicalByFileId = new Map<string, string>();
+    for (const fp of fingerprints) {
+      if (fp.canonicalMeshHash) {
+        canonicalByFileId.set(fp.fileEntryId, fp.canonicalMeshHash);
+      }
+    }
+    const dimsById = new Map<string, [number, number, number]>();
+    for (const f of files) {
+      const d = f.dimensionsMm;
+      if (d && Number.isFinite(d.x) && Number.isFinite(d.y) && Number.isFinite(d.z)) {
+        const sorted = [d.x, d.y, d.z].sort((a, b) => a - b) as [number, number, number];
+        dimsById.set(f.id, sorted);
+      }
+    }
+    const allSameScale = (members: string[]): boolean => {
+      let ref: [number, number, number] | null = null;
+      for (const id of members) {
+        const d = dimsById.get(id);
+        if (!d) continue;
+        if (!ref) {
+          ref = d;
+          continue;
+        }
+        for (let axis = 0; axis < 3; axis++) {
+          const denom = Math.max(ref[axis]!, d[axis]!, 1e-3);
+          if (Math.abs(ref[axis]! - d[axis]!) / denom > 0.01) {
+            return false;
+          }
+        }
+      }
+      return true;
+    };
+
+    const isAutoGroupStillValid = (matchStage: number, members: string[]): boolean => {
+      if (members.length < 2) return false;
+      if (matchStage === 1) {
+        const firstSha = fileById.get(members[0]!)?.sha256;
+        if (!firstSha) return false;
+        return members.every((id) => fileById.get(id)?.sha256 === firstSha);
+      }
+      if (matchStage === 2) {
+        const first = fileById.get(members[0]!);
+        if (!first?.sha256 || !first.parentArchiveId) return false;
+        return members.every((id) => {
+          const f = fileById.get(id);
+          return Boolean(f?.parentArchiveId) && f?.sha256 === first.sha256;
+        });
+      }
+      if (matchStage === 4) {
+        const firstHash = canonicalByFileId.get(members[0]!);
+        if (!firstHash) return false;
+        return (
+          members.every((id) => canonicalByFileId.get(id) === firstHash) &&
+          allSameScale(members)
+        );
+      }
+      return true;
+    };
+
     // Existing pairs with their strongest recorded stage & status for idempotency + upgrades
     const existingGroups = await tx
       .select({
@@ -108,6 +168,29 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
         list.push(item.fileEntryId);
         byGroup.set(item.groupId, list);
       }
+
+      const staleAutoGroupIds: string[] = [];
+      for (const g of existingGroups) {
+        const members = byGroup.get(g.id) ?? [];
+        if (g.resolutionStatus === "auto_grouped" && !isAutoGroupStillValid(g.matchStage, members)) {
+          staleAutoGroupIds.push(g.id);
+        }
+      }
+      if (staleAutoGroupIds.length > 0) {
+        await tx
+          .delete(duplicateGroups)
+          .where(
+            and(
+              eq(duplicateGroups.orgId, orgId),
+              inArray(duplicateGroups.id, staleAutoGroupIds),
+            ),
+          );
+        const staleSet = new Set(staleAutoGroupIds);
+        for (const gid of staleSet) {
+          byGroup.delete(gid);
+        }
+      }
+
       for (const [gid, members] of byGroup.entries()) {
         const meta = groupMeta.get(gid);
         if (!meta) continue;
@@ -213,33 +296,6 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
     }
 
     // Stage 4: Canonical mesh hash (auto_grouped only when physical dimensions also match within 1%)
-    const dimsById = new Map<string, [number, number, number]>();
-    for (const f of files) {
-      const d = f.dimensionsMm;
-      if (d && Number.isFinite(d.x) && Number.isFinite(d.y) && Number.isFinite(d.z)) {
-        const sorted = [d.x, d.y, d.z].sort((a, b) => a - b) as [number, number, number];
-        dimsById.set(f.id, sorted);
-      }
-    }
-    const allSameScale = (members: string[]): boolean => {
-      let ref: [number, number, number] | null = null;
-      for (const id of members) {
-        const d = dimsById.get(id);
-        if (!d) continue;
-        if (!ref) {
-          ref = d;
-          continue;
-        }
-        for (let axis = 0; axis < 3; axis++) {
-          const denom = Math.max(ref[axis]!, d[axis]!, 1e-3);
-          if (Math.abs(ref[axis]! - d[axis]!) / denom > 0.01) {
-            return false;
-          }
-        }
-      }
-      return true;
-    };
-
     const byCanonical = new Map<string, string[]>();
     for (const fp of fingerprints) {
       if (fp.canonicalMeshHash) {

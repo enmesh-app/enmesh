@@ -76,6 +76,110 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
     .fetch_all(&mut *tx)
     .await?;
 
+    let file_by_id: HashMap<Uuid, &FileDedupRow> = files.iter().map(|f| (f.id, f)).collect();
+    let canonical_by_file: HashMap<Uuid, &str> = canonical_rows
+        .iter()
+        .map(|r| (r.file_entry_id, r.canonical_mesh_hash.as_str()))
+        .collect();
+    let dims_by_id: HashMap<Uuid, [f64; 3]> = files
+        .iter()
+        .filter_map(|f| parse_sorted_dims(f.dimensions_mm.as_ref()).map(|d| (f.id, d)))
+        .collect();
+
+    // Revalidate existing auto_grouped groups against current file hashes/fingerprints so
+    // replaced files do not linger in stale automatic duplicate groups.
+    let existing_auto_groups: Vec<(Uuid, i32)> = sqlx::query_as(
+        r#"
+        SELECT id, match_stage
+        FROM duplicate_groups
+        WHERE org_id = $1 AND resolution_status = 'auto_grouped'
+        "#,
+    )
+    .bind(job.org_id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    if !existing_auto_groups.is_empty() {
+        let auto_items: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            r#"
+            SELECT i.group_id, i.file_entry_id
+            FROM duplicate_group_items i
+            JOIN duplicate_groups g ON g.id = i.group_id
+            WHERE g.org_id = $1 AND g.resolution_status = 'auto_grouped'
+            "#,
+        )
+        .bind(job.org_id)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        let mut auto_members: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        for (gid, fid) in auto_items {
+            auto_members.entry(gid).or_default().push(fid);
+        }
+
+        let mut stale_ids: Vec<Uuid> = Vec::new();
+        for (gid, stage) in existing_auto_groups {
+            let members = auto_members.get(&gid).map(Vec::as_slice).unwrap_or(&[]);
+            let valid = if members.len() < 2 {
+                false
+            } else {
+                match stage {
+                    1 => file_by_id
+                        .get(&members[0])
+                        .and_then(|f| f.sha256.as_deref())
+                        .map(|first_sha| {
+                            members.iter().all(|id| {
+                                file_by_id
+                                    .get(id)
+                                    .and_then(|f| f.sha256.as_deref())
+                                    == Some(first_sha)
+                            })
+                        })
+                        .unwrap_or(false),
+                    2 => file_by_id
+                        .get(&members[0])
+                        .and_then(|f| f.parent_archive_id.and(f.sha256.as_deref()))
+                        .map(|first_sha| {
+                            members.iter().all(|id| {
+                                file_by_id
+                                    .get(id)
+                                    .and_then(|f| f.parent_archive_id.and(f.sha256.as_deref()))
+                                    == Some(first_sha)
+                            })
+                        })
+                        .unwrap_or(false),
+                    4 => canonical_by_file
+                        .get(&members[0])
+                        .copied()
+                        .map(|first_hash| {
+                            members
+                                .iter()
+                                .all(|id| canonical_by_file.get(id).copied() == Some(first_hash))
+                                && all_same_physical_scale(members, &dims_by_id)
+                        })
+                        .unwrap_or(false),
+                    _ => true,
+                }
+            };
+            if !valid {
+                stale_ids.push(gid);
+            }
+        }
+
+        if !stale_ids.is_empty() {
+            sqlx::query(
+                r#"
+                DELETE FROM duplicate_groups
+                WHERE org_id = $1 AND id = ANY($2)
+                "#,
+            )
+            .bind(job.org_id)
+            .bind(&stale_ids)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+
     // Track already-existing pairs with strongest stage/status for idempotency & upgrades
     let existing_pairs: Vec<(Uuid, Uuid, i32, String)> = sqlx::query_as(
         r#"
@@ -165,10 +269,6 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
     }
 
     // Stage 4: Canonical mesh hash (auto_grouped only when physical dimensions also match within 1%)
-    let dims_by_id: HashMap<Uuid, [f64; 3]> = files
-        .iter()
-        .filter_map(|f| parse_sorted_dims(f.dimensions_mm.as_ref()).map(|d| (f.id, d)))
-        .collect();
     let mut by_canonical: HashMap<String, Vec<Uuid>> = HashMap::new();
     for row in &canonical_rows {
         by_canonical
