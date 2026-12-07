@@ -1,3 +1,5 @@
+import { visibleFile } from "./file-visibility.js";
+import { resolutionRoutes } from "./duplicate-resolution.js";
 import { Hono } from "hono";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -13,6 +15,7 @@ import {
   duplicateGroups,
   fileEntries,
   geometryFingerprints,
+  storageSources,
   withOrgTx,
 } from "../db/index.js";
 import { insertJobRow, publishLiveEvent } from "../jobs/queue.js";
@@ -21,6 +24,7 @@ const UuidSchema = z.string().uuid();
 
 export const duplicateRoutes = new Hono<{ Variables: AppVariables }>();
 duplicateRoutes.use("*", requireAuth);
+duplicateRoutes.route("/", resolutionRoutes);
 
 function normalizeStem(filename: string): string {
   const dotIdx = filename.lastIndexOf(".");
@@ -67,7 +71,7 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
         extractedMetaJson: fileEntries.extractedMetaJson,
       })
       .from(fileEntries)
-      .where(eq(fileEntries.orgId, orgId));
+      .where(and(eq(fileEntries.orgId, orgId), visibleFile()));
 
     const fingerprints = await tx
       .select({
@@ -75,7 +79,7 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
         canonicalMeshHash: geometryFingerprints.canonicalMeshHash,
       })
       .from(geometryFingerprints)
-      .where(eq(geometryFingerprints.orgId, orgId));
+      .where(and(eq(geometryFingerprints.orgId, orgId), sql`${geometryFingerprints.fileEntryId} IN (SELECT id FROM visible_file_entries WHERE org_id = ${orgId})`));
 
     const fileById = new Map(files.map((f) => [f.id, f]));
     const canonicalByFileId = new Map<string, string>();
@@ -487,11 +491,13 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
         nn.file_entry_id AS file_b,
         (1.0 - nn.dist)::float8 AS similarity
       FROM geometry_fingerprints a
+      JOIN visible_file_entries fa ON fa.id = a.file_entry_id AND fa.org_id = a.org_id
       CROSS JOIN LATERAL (
         SELECT
           b.file_entry_id,
           (b.shape_vector <=> a.shape_vector) AS dist
         FROM geometry_fingerprints b
+        JOIN visible_file_entries fb ON fb.id = b.file_entry_id AND fb.org_id = b.org_id
         WHERE b.org_id = a.org_id
           AND b.shape_vector IS NOT NULL
           AND b.file_entry_id <> a.file_entry_id
@@ -657,7 +663,13 @@ duplicateRoutes.get("/", async (c) => {
 
   const result = await withOrgTx(orgId, async (tx) => {
     const conds = [eq(duplicateGroups.orgId, orgId)];
-    if (statusFilter) {
+    if (statusFilter === "review") {
+      conds.push(inArray(duplicateGroups.resolutionStatus, ["open", "auto_grouped"]));
+      conds.push(sql`EXISTS (
+        SELECT 1 FROM duplicate_group_items i JOIN visible_file_entries f ON f.id = i.file_entry_id
+        WHERE i.group_id = ${duplicateGroups.id} AND f.org_id = ${orgId} OFFSET 1
+      )`);
+    } else if (statusFilter) {
       conds.push(eq(duplicateGroups.resolutionStatus, statusFilter));
     }
     if (stageFilter && Number.isFinite(stageFilter)) {
@@ -674,7 +686,7 @@ duplicateRoutes.get("/", async (c) => {
       .select()
       .from(duplicateGroups)
       .where(whereClause)
-      .orderBy(desc(duplicateGroups.confidence), desc(duplicateGroups.createdAt))
+      .orderBy(desc(duplicateGroups.confidence), desc(duplicateGroups.createdAt), duplicateGroups.id)
       .limit(limit)
       .offset(offset);
 
@@ -687,6 +699,13 @@ duplicateRoutes.get("/", async (c) => {
         groupId: duplicateGroupItems.groupId,
         fileEntryId: duplicateGroupItems.fileEntryId,
         isPrimary: duplicateGroupItems.isPrimary,
+        sourceKind: storageSources.kind,
+        sourceName: storageSources.name,
+        parentArchiveId: fileEntries.parentArchiveId,
+        innerPath: fileEntries.innerPath,
+        usageRights: fileEntries.usageRights,
+        rightsHolder: fileEntries.rightsHolder,
+        licenseSpdx: fileEntries.licenseSpdx,
         filename: fileEntries.filename,
         relativePath: fileEntries.relativePath,
         format: fileEntries.format,
@@ -697,12 +716,13 @@ duplicateRoutes.get("/", async (c) => {
       })
       .from(duplicateGroupItems)
       .innerJoin(fileEntries, eq(fileEntries.id, duplicateGroupItems.fileEntryId))
-      .where(
+      .innerJoin(storageSources, and(eq(storageSources.id, fileEntries.storageSourceId), eq(storageSources.orgId, orgId)))
+      .where(and(eq(fileEntries.orgId, orgId), statusFilter === "review" ? visibleFile() : undefined,
         inArray(
           duplicateGroupItems.groupId,
           groupRows.map((g) => g.id),
         ),
-      );
+      )).orderBy(desc(duplicateGroupItems.isPrimary), fileEntries.filename, fileEntries.id);
 
     const byGroup = new Map<string, typeof itemRows>();
     for (const item of itemRows) {
@@ -764,6 +784,7 @@ duplicateRoutes.post("/:groupId/triage", async (c) => {
       const simRes = await tx.execute<{ similarity: number | string }>(sql`
         SELECT (1 - (a.shape_vector <=> b.shape_vector)) AS similarity
         FROM geometry_fingerprints a
+      JOIN visible_file_entries fa ON fa.id = a.file_entry_id AND fa.org_id = a.org_id
         JOIN geometry_fingerprints b ON b.org_id = a.org_id
         WHERE a.org_id = ${orgId}::uuid
           AND a.file_entry_id = ${items[0]!.id}::uuid

@@ -1,3 +1,4 @@
+import { visibleFile, availableBytes } from "./file-visibility.js";
 import crypto from "node:crypto";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -171,7 +172,7 @@ filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
     const [entry] = await tx
       .select()
       .from(fileEntries)
-      .where(and(eq(fileEntries.id, fileId), eq(fileEntries.orgId, verified.orgId)))
+      .where(and(eq(fileEntries.id, fileId), eq(fileEntries.orgId, verified.orgId), availableBytes()))
       .limit(1);
     if (!entry) return null;
 
@@ -290,7 +291,7 @@ fileRoutes.get("/", async (c) => {
   const offset = Math.max(Number(c.req.query("offset") ?? 0), 0);
 
   const ast = parseSearchQuery(q);
-  const conditions = [eq(fileEntries.orgId, orgId), eq(fileEntries.isHidden, false)];
+  const conditions = [eq(fileEntries.orgId, orgId), visibleFile()];
 
   if (parentArchiveId) {
     conditions.push(eq(fileEntries.parentArchiveId, parentArchiveId));
@@ -399,6 +400,7 @@ fileRoutes.get("/", async (c) => {
             eq(fileEntries.orgId, orgId),
             inArray(fileEntries.parentArchiveId, archiveIds),
             isNotNull(fileEntries.thumbnailKey),
+            visibleFile(),
           ),
         )
         .orderBy(asc(fileEntries.innerPath));
@@ -467,7 +469,7 @@ fileRoutes.get("/:id", async (c) => {
         ? await tx
             .select()
             .from(fileEntries)
-            .where(and(eq(fileEntries.parentArchiveId, entry.id), eq(fileEntries.orgId, orgId)))
+            .where(and(eq(fileEntries.parentArchiveId, entry.id), eq(fileEntries.orgId, orgId), visibleFile()))
             .orderBy(fileEntries.innerPath)
         : [];
 
@@ -530,7 +532,7 @@ fileRoutes.patch("/:id", async (c) => {
         ...(input.isHidden !== undefined ? { isHidden: input.isHidden } : {}),
         updatedAt: new Date(),
       })
-      .where(and(eq(fileEntries.id, id), eq(fileEntries.orgId, orgId)))
+      .where(and(eq(fileEntries.id, id), eq(fileEntries.orgId, orgId), isNull(fileEntries.trashState)))
       .returning(),
   );
 
@@ -550,7 +552,7 @@ fileRoutes.get("/:id/download", async (c) => {
     const [entry] = await tx
       .select()
       .from(fileEntries)
-      .where(and(eq(fileEntries.id, id), eq(fileEntries.orgId, orgId)))
+      .where(and(eq(fileEntries.id, id), eq(fileEntries.orgId, orgId), availableBytes()))
       .limit(1);
     if (!entry) return null;
 
@@ -696,7 +698,7 @@ fileRoutes.post("/:id/slicer-token", async (c) => {
     const [row] = await tx
       .select()
       .from(fileEntries)
-      .where(and(eq(fileEntries.id, fileId), eq(fileEntries.orgId, orgId)))
+      .where(and(eq(fileEntries.id, fileId), eq(fileEntries.orgId, orgId), availableBytes()))
       .limit(1);
     return row ?? null;
   });
@@ -782,7 +784,7 @@ fileRoutes.post("/:id/handoff/printbuddy", async (c) => {
     const [entry] = await tx
       .select()
       .from(fileEntries)
-      .where(and(eq(fileEntries.id, fileId), eq(fileEntries.orgId, orgId)))
+      .where(and(eq(fileEntries.id, fileId), eq(fileEntries.orgId, orgId), availableBytes()))
       .limit(1);
     if (!entry) return { kind: "missing_file" as const };
 

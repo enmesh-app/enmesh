@@ -1,3 +1,4 @@
+import { availableBytes } from "./file-visibility.js";
 import { Hono } from "hono";
 import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import {
@@ -106,7 +107,8 @@ modelSetRoutes.get("/", async (c) => {
           total: sql<number>`count(*)::int`,
         })
         .from(modelSetItems)
-        .where(inArray(modelSetItems.modelSetId, setIds))
+        .innerJoin(fileEntries, eq(fileEntries.id, modelSetItems.fileEntryId))
+        .where(and(inArray(modelSetItems.modelSetId, setIds), availableBytes()))
         .groupBy(modelSetItems.modelSetId);
 
       for (const row of counts) {
@@ -237,7 +239,7 @@ modelSetRoutes.get("/:id", async (c) => {
       })
       .from(modelSetItems)
       .innerJoin(fileEntries, eq(modelSetItems.fileEntryId, fileEntries.id))
-      .where(eq(modelSetItems.modelSetId, id))
+      .where(and(eq(modelSetItems.modelSetId, id), availableBytes()))
       .orderBy(modelSetItems.sortOrder);
 
     const tagRows = await tx

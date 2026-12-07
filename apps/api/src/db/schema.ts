@@ -235,6 +235,7 @@ export const fileEntries = pgTable(
     licenseGrantUrl: text("license_grant_url"),
     licenseExpiresAt: timestamp("license_expires_at", { withTimezone: true }),
     commercialPrintsAllowed: boolean("commercial_prints_allowed"),
+    trashState: text("trash_state").$type<"trashing" | "trashed" | "restoring">(),
     isHidden: boolean("is_hidden").notNull().default(false),
     mtimeMs: bigint("mtime_ms", { mode: "number" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

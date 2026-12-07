@@ -53,6 +53,7 @@ import {
   User,
   Users,
 } from "lucide-react";
+import { DuplicateReview } from "./components/DuplicateReview.js";
 import { AuthScreen } from "./components/AuthScreen.js";
 import { FileDetailDrawer } from "./components/FileDetailDrawer.js";
 import { ModelSetModal } from "./components/ModelSetModal.js";
@@ -67,7 +68,7 @@ import {
   type FileEntryDto,
 } from "./lib/api.js";
 
-type ActiveTab = "files" | "model-sets" | "settings";
+type ActiveTab = "duplicates" | "files" | "model-sets" | "settings";
 
 const FORMAT_FILTERS = ["stl", "3mf", "obj", "glb", "ply", "zip"] as const;
 const DEFAULT_PREFS: UserPreferences = UserPreferencesSchema.parse({});
@@ -76,7 +77,7 @@ function getInitialTab(): ActiveTab {
   if (typeof window === "undefined") return "files";
   const params = new URLSearchParams(window.location.search);
   const requestedTab = params.get("tab");
-  if (requestedTab === "model-sets" || requestedTab === "settings" || requestedTab === "files") {
+  if (requestedTab === "duplicates" || requestedTab === "model-sets" || requestedTab === "settings" || requestedTab === "files") {
     return requestedTab;
   }
   if (/^\/models\/[0-9a-f-]+$/i.test(window.location.pathname)) {
@@ -387,7 +388,7 @@ export function App() {
   return (
     <div className="h-screen flex bg-background text-foreground overflow-hidden">
       {/* Left Sidebar */}
-      <aside className="w-64 shrink-0 border-r border-border bg-card flex flex-col">
+      <aside className={`w-64 shrink-0 border-r border-border bg-card flex flex-col ${tab === "duplicates" ? "max-md:hidden" : ""}`}>
         {/* Brand & Radix Workspace Switcher */}
         <div className="p-3.5 border-b border-border flex flex-col gap-3">
           <div className="flex items-center justify-between px-0.5">
@@ -507,6 +508,11 @@ export function App() {
               <span className="text-[11px] font-mono tabular-nums opacity-75">
                 {modelSetsQuery.data?.items.length ?? 0}
               </span>
+            </button>
+
+            <button type="button" onClick={() => setTab("duplicates")}
+              className={`flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-accent ${tab === "duplicates" ? "text-primary bg-primary/12" : "text-muted-foreground"}`}>
+              <Scale className="size-3.5" aria-hidden="true" /> Duplicate Review
             </button>
 
             <button
@@ -731,7 +737,10 @@ export function App() {
       </aside>
 
       {/* Main Content Area */}
-      {tab === "settings" ? (
+      {tab === "duplicates" ? (
+        <DuplicateReview key={activeOrg?.id} orgId={activeOrg?.id ?? me.activeOrgId}
+          canWrite={activeOrg?.role !== "viewer"} onBack={() => setTab("files")} />
+      ) : tab === "settings" ? (
         <SettingsView
           initialSection={settingsSection}
           sources={sources}

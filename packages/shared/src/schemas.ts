@@ -435,3 +435,11 @@ export const PrintbuddyHandoffResponseSchema = z.object({
   integrationName: z.string(),
 });
 export type PrintbuddyHandoffResponse = z.infer<typeof PrintbuddyHandoffResponseSchema>;
+
+export const ResolveDuplicateSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("keep_both"), memberIds: z.array(z.string().uuid()).min(2) }),
+  z.object({ action: z.literal("merge"), memberIds: z.array(z.string().uuid()).min(2), name: z.string().trim().min(1).max(200) }),
+  z.object({ action: z.literal("hide"), fileId: z.string().uuid() }),
+  z.object({ action: z.literal("trash"), fileId: z.string().uuid() }),
+]);
+export type ResolveDuplicate = z.infer<typeof ResolveDuplicateSchema>;

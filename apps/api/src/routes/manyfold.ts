@@ -1,3 +1,4 @@
+import { availableBytes } from "./file-visibility.js";
 import crypto from "node:crypto";
 import { Hono } from "hono";
 import { and, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
@@ -534,7 +535,7 @@ export function createManyfoldRoutes(): Hono<{ Variables: AppVariables }> {
         })
         .from(modelSetItems)
         .innerJoin(fileEntries, eq(modelSetItems.fileEntryId, fileEntries.id))
-        .where(eq(modelSetItems.modelSetId, id))
+        .where(and(eq(modelSetItems.modelSetId, id), availableBytes()))
         .orderBy(modelSetItems.sortOrder);
 
       return {
