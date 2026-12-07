@@ -304,6 +304,24 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
         }
       }
 
+      const purgeDeletedGroupIds = (deletedIds: Iterable<string>) => {
+        const deletedSet = new Set(deletedIds);
+        if (deletedSet.size === 0) return;
+        for (const [k, gid] of sameStageGroupByFile.entries()) {
+          if (deletedSet.has(gid)) {
+            sameStageGroupByFile.delete(k);
+          }
+        }
+        for (const [pk, meta] of seenPairs.entries()) {
+          for (const gid of deletedSet) {
+            meta.openGroupIds.delete(gid);
+          }
+          if (meta.resolutionStatus === "open" && meta.openGroupIds.size === 0) {
+            seenPairs.delete(pk);
+          }
+        }
+      };
+
       if (supersededOpenGroupIds.size > 0) {
         await tx
           .delete(duplicateGroups)
@@ -314,20 +332,23 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
               inArray(duplicateGroups.id, [...supersededOpenGroupIds]),
             ),
           );
+        purgeDeletedGroupIds(supersededOpenGroupIds);
       }
 
       let groupId: string;
       if (existingSameStageIds.length > 0) {
         groupId = existingSameStageIds[0]!;
         if (existingSameStageIds.length > 1) {
+          const extraIds = existingSameStageIds.slice(1);
           await tx
             .delete(duplicateGroups)
             .where(
               and(
                 eq(duplicateGroups.orgId, orgId),
-                inArray(duplicateGroups.id, existingSameStageIds.slice(1)),
+                inArray(duplicateGroups.id, extraIds),
               ),
             );
+          purgeDeletedGroupIds(extraIds);
         }
         await tx
           .update(duplicateGroups)

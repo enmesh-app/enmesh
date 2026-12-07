@@ -305,10 +305,26 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
 
     let record_seen = |seen: &mut HashMap<(Uuid, Uuid), SeenPairMeta>,
                        same_stage: &mut HashMap<(i32, Uuid), Uuid>,
+                       retired_ids: &[Uuid],
+                       merged_extra_ids: &[Uuid],
                        group_id: Uuid,
                        match_stage: i32,
                        status: &str,
                        members: &[Uuid]| {
+        if !retired_ids.is_empty() || !merged_extra_ids.is_empty() {
+            let deleted: HashSet<Uuid> = retired_ids
+                .iter()
+                .chain(merged_extra_ids.iter())
+                .copied()
+                .collect();
+            same_stage.retain(|_, gid| !deleted.contains(gid));
+            seen.retain(|_, meta| {
+                for gid in &deleted {
+                    meta.open_group_ids.remove(gid);
+                }
+                !(meta.resolution_status == "open" && meta.open_group_ids.is_empty())
+            });
+        }
         if match_stage <= 4 {
             for &fid in members {
                 same_stage.insert((match_stage, fid), group_id);
@@ -370,6 +386,8 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                 record_seen(
                     &mut seen_pairs,
                     &mut same_stage_group_by_file,
+                    &superseded,
+                    existing_same.get(1..).unwrap_or(&[]),
                     gid,
                     stage,
                     "auto_grouped",
@@ -414,6 +432,8 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                 record_seen(
                     &mut seen_pairs,
                     &mut same_stage_group_by_file,
+                    &superseded,
+                    existing_same.get(1..).unwrap_or(&[]),
                     gid,
                     3,
                     "open",
@@ -455,6 +475,8 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                 record_seen(
                     &mut seen_pairs,
                     &mut same_stage_group_by_file,
+                    &superseded,
+                    existing_same.get(1..).unwrap_or(&[]),
                     gid,
                     4,
                     status,
@@ -520,6 +542,8 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
             record_seen(
                 &mut seen_pairs,
                 &mut same_stage_group_by_file,
+                &superseded,
+                existing_same.get(1..).unwrap_or(&[]),
                 gid,
                 5,
                 "open",
@@ -576,6 +600,8 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                         record_seen(
                             &mut seen_pairs,
                             &mut same_stage_group_by_file,
+                            &superseded,
+                            existing_same.get(1..).unwrap_or(&[]),
                             gid,
                             6,
                             "open",
@@ -653,6 +679,8 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                                 record_seen(
                                     &mut seen_pairs,
                                     &mut same_stage_group_by_file,
+                                    &superseded,
+                                    existing_same.get(1..).unwrap_or(&[]),
                                     gid,
                                     7,
                                     "open",
@@ -692,6 +720,8 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                                             record_seen(
                                                 &mut seen_pairs,
                                                 &mut same_stage_group_by_file,
+                                                &superseded,
+                                                existing_same.get(1..).unwrap_or(&[]),
                                                 gid,
                                                 7,
                                                 "open",

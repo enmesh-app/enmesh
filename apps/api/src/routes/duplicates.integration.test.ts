@@ -84,14 +84,16 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
 
     const rawToken = `enm_dedup_${label}_${crypto.randomBytes(16).toString("hex")}`;
     const keyHash = crypto.createHash("sha256").update(rawToken).digest("hex");
-    await db.insert(apiKeys).values({
-      orgId: org!.id,
-      userId: user!.id,
-      name: `Dedup Key ${label}`,
-      keyPrefix: rawToken.slice(0, 12),
-      keyHash,
-      scopes: ["catalog:read", "catalog:write"],
-    });
+    await withOrgTx(org!.id, (tx) =>
+      tx.insert(apiKeys).values({
+        orgId: org!.id,
+        userId: user!.id,
+        name: `Dedup Key ${label}`,
+        keyPrefix: rawToken.slice(0, 12),
+        keyHash,
+        scopes: ["catalog:read", "catalog:write"],
+      }),
+    );
 
     const [source] = await withOrgTx(org!.id, (tx) =>
       tx
