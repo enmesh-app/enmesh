@@ -1,0 +1,84 @@
+import { z } from "zod";
+
+const id = z.string().uuid();
+const optionalId = id.nullable().optional();
+const notes = z.string().trim().max(2000).nullable().optional();
+const weight = z.number().min(0).max(100_000).nullable().optional();
+const quantity = z.number().int().min(1).max(10_000);
+
+export const PrintQueueStatusSchema = z.enum(["queued", "printing", "done", "failed"]);
+export type PrintQueueStatus = z.infer<typeof PrintQueueStatusSchema>;
+export const PRINT_QUEUE_TRANSITIONS: Record<PrintQueueStatus, readonly PrintQueueStatus[]> = {
+  queued: ["printing"],
+  printing: ["queued", "done", "failed"],
+  done: ["queued"],
+  failed: ["queued"],
+};
+
+export const PrintBatchSchema = z.object({ name: z.string().trim().min(1).max(120) }).strict();
+export type PrintBatchInput = z.infer<typeof PrintBatchSchema>;
+export const CreatePrintQueueItemSchema = z.object({
+  fileEntryId: optionalId,
+  modelSetId: optionalId,
+  batchId: optionalId,
+  filamentId: optionalId,
+  quantity,
+  notes,
+}).strict().refine(input => Boolean(input.fileEntryId) !== Boolean(input.modelSetId), {
+  message: "Choose one file or Model Set.",
+});
+export const UpdatePrintQueueItemSchema = z.object({
+  batchId: optionalId,
+  filamentId: optionalId,
+  quantity: quantity.optional(),
+  completedCount: z.number().int().min(0).max(10_000).optional(),
+  status: PrintQueueStatusSchema.optional(),
+  expectedStatus: PrintQueueStatusSchema.optional(),
+  notes,
+}).strict().refine(input => Object.keys(input).some(key => key !== "expectedStatus"));
+export type CreatePrintQueueItem = z.infer<typeof CreatePrintQueueItemSchema>;
+export type UpdatePrintQueueItem = z.infer<typeof UpdatePrintQueueItemSchema>;
+
+export const FilamentSchema = z.object({
+  brand: z.string().trim().min(1).max(100),
+  material: z.string().trim().min(1).max(50),
+  colorName: z.string().trim().min(1).max(100),
+  colorHex: z.string().regex(/^#[0-9a-f]{6}$/i),
+  remainingGrams: weight,
+}).strict();
+export const UpdateFilamentSchema = FilamentSchema.partial().refine(input => Object.keys(input).length > 0);
+export type FilamentInput = z.infer<typeof FilamentSchema>;
+export const PlateFilamentSlotSchema = z.object({
+  fileEntryId: id,
+  plateIndex: z.coerce.number().int().min(0).max(100_000),
+  slotIndex: z.coerce.number().int().min(0).max(999),
+}).strict();
+export const PlateFilamentInputSchema = z.object({ filamentId: id.nullable() }).strict();
+
+export const PrintRunStatusSchema = z.enum(["succeeded", "failed", "cancelled"]);
+export const PrintRunFieldsSchema = z.object({
+  status: PrintRunStatusSchema,
+  filamentId: optionalId,
+  filamentGrams: weight,
+  durationSeconds: z.number().int().min(0).max(31_536_000).nullable().optional(),
+  printerName: z.string().trim().max(120).nullable().optional(),
+  notes,
+});
+export const CreatePrintRunSchema = PrintRunFieldsSchema.extend({
+  modelSetId: optionalId,
+  fileEntryId: optionalId,
+}).strict().refine(input => Boolean(input.fileEntryId || input.modelSetId), {
+  message: "Choose a file or Model Set.",
+});
+export const UpdatePrintRunSchema = PrintRunFieldsSchema.partial().strict()
+  .refine(input => Object.keys(input).length > 0);
+export const PrintHistoryQuerySchema = z.object({
+  fileEntryId: id.optional(),
+  modelSetId: id.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(30),
+  offset: z.coerce.number().int().min(0).default(0),
+}).strict().refine(input => !(input.fileEntryId && input.modelSetId));
+
+export type CreatePrintRun = z.infer<typeof CreatePrintRunSchema>;
+export type UpdatePrintRun = z.infer<typeof UpdatePrintRunSchema>;
+export type PrintStats = { succeeded: number; failed: number; cancelled: number };

@@ -44,6 +44,8 @@ import {
 } from "lucide-react";
 import { api, type FileEntryDto } from "../lib/api.js";
 import { ThreeViewer } from "./ThreeViewer.js";
+import { PlateFilamentAssignments } from "./printing/FilamentLibrary.js";
+import { PrintHistory } from "./printing/PrintHistory.js";
 
 interface Props {
   file: FileEntryDto;
@@ -52,6 +54,8 @@ interface Props {
   onClose: () => void;
   onSelectChild: (child: FileEntryDto) => void;
   onNotify: (msg: string) => void;
+  onQueue?: (entry: FileEntryDto) => void;
+  onShowFilaments?: () => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -74,12 +78,13 @@ function launchProtocolUri(uri: string) {
   link.remove();
 }
 
-export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, onSelectChild, onNotify }: Props) {
+export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, onSelectChild, onNotify, onQueue, onShowFilaments }: Props) {
   const queryClient = useQueryClient();
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !e.defaultPrevented &&
+        !document.querySelector('[role="dialog"][data-state="open"]')) onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -456,6 +461,11 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
             </div>
           </div>
 
+          <section className="space-y-2 rounded-xl border border-border bg-background/50 p-4">
+            {canWrite && onQueue && <Button variant="outline" size="sm" onClick={() => onQueue(entry)}>Add to queue</Button>}
+            <PrintHistory key={entry.id} orgId={entry.orgId} target={{ fileEntryId: entry.id }} canWrite={canWrite} />
+          </section>
+
           {/* Multi-Plate 3MF Breakdown */}
           {meta.plates && meta.plates.length > 0 && (
             <div className="rounded-xl border border-border bg-background/50 p-4 flex flex-col gap-3">
@@ -495,6 +505,10 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
                   </div>
                 ))}
               </div>
+              {onShowFilaments && meta.plates.some(plate => plate.filamentColors?.length) && (
+                <PlateFilamentAssignments key={entry.id} orgId={entry.orgId} fileId={entry.id}
+                  plates={meta.plates} canWrite={canWrite} onShowLibrary={onShowFilaments} />
+              )}
             </div>
           )}
 

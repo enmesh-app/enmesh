@@ -16,9 +16,11 @@ import { ingestRoutes } from "./routes/ingest.js";
 import { manyfoldRoutes } from "./routes/manyfold.js";
 import { modelSetRoutes } from "./routes/model-sets.js";
 import { orgRoutes } from "./routes/orgs.js";
+import { printHistoryRoutes } from "./routes/print-history.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { setupRoutes } from "./routes/setup.js";
 import { storageRoutes } from "./routes/storage.js";
+import { workshopRoutes } from "./routes/workshop.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -88,6 +90,8 @@ export function createApp(): Hono {
   // Printbuddy -> Enmesh Library browse & print-history callback alias (architecture.md §6.4)
   app.route("/api/v1/models", modelSetRoutes);
   app.route("/api/v1", catalogRoutes);
+  app.route("/api/v1", workshopRoutes);
+  app.route("/api/v1/print-runs", printHistoryRoutes);
 
   // Manyfold v0 compatibility shim (/upload, /upload/:id, /models/:id)
   app.route("/", manyfoldRoutes);

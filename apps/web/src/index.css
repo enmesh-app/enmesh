@@ -104,3 +104,50 @@
     }
   }
 }
+
+.queue-checklist {
+  display: none;
+}
+
+@media print {
+  body:has(> .queue-checklist) > :not(.queue-checklist) {
+    display: none !important;
+  }
+
+  body:has(> .queue-checklist) {
+    background: white;
+    color: black;
+    overflow: visible;
+  }
+
+  .queue-checklist {
+    display: block;
+    padding: 0.25in;
+    color: black;
+    font: 10pt system-ui, sans-serif;
+  }
+
+  .queue-checklist h1 {
+    font-size: 20pt;
+    margin: 0 0 0.1in;
+  }
+
+  .queue-checklist table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 0.15in;
+  }
+
+  .queue-checklist th,
+  .queue-checklist td {
+    border-bottom: 1px solid #bdbdbd;
+    padding: 0.06in;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+
+  .queue-checklist tr {
+    break-inside: avoid;
+  }
+}

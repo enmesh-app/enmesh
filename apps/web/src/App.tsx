@@ -43,6 +43,8 @@ import {
   LogOut,
   Moon,
   Plus,
+  Printer,
+  CircleDot,
   Scale,
   Search,
   Settings,
@@ -60,6 +62,10 @@ import { FileDetailDrawer } from "./components/FileDetailDrawer.js";
 import { ModelSetModal } from "./components/ModelSetModal.js";
 import { SettingsView, type SettingsSection } from "./components/SettingsView.js";
 import { SetupWizard } from "./components/SetupWizard.js";
+import { FilamentLibrary } from "./components/printing/FilamentLibrary.js";
+import { PrintHistory } from "./components/printing/PrintHistory.js";
+import { PrintQueueView } from "./components/printing/PrintQueueView.js";
+import { QueueItemDialog, type QueueSource } from "./components/printing/QueueItemDialog.js";
 import { StorageModal } from "./components/StorageModal.js";
 import {
   ApiError,
@@ -69,7 +75,7 @@ import {
   type FileEntryDto,
 } from "./lib/api.js";
 
-type ActiveTab = "duplicates" | "files" | "model-sets" | "settings";
+type ActiveTab = "duplicates" | "files" | "model-sets" | "settings" | "print-queue" | "filaments";
 
 const FORMAT_FILTERS = ["stl", "3mf", "obj", "glb", "ply", "zip"] as const;
 const DEFAULT_PREFS: UserPreferences = UserPreferencesSchema.parse({});
@@ -84,7 +90,8 @@ function getInitialTab(): ActiveTab {
   if (typeof window === "undefined") return "files";
   const params = new URLSearchParams(window.location.search);
   const requestedTab = params.get("tab");
-  if (requestedTab === "duplicates" || requestedTab === "model-sets" || requestedTab === "settings" || requestedTab === "files") {
+  if (requestedTab === "duplicates" || requestedTab === "model-sets" || requestedTab === "settings" ||
+    requestedTab === "files" || requestedTab === "print-queue" || requestedTab === "filaments") {
     return requestedTab;
   }
   if (/^\/models\/[0-9a-f-]+$/i.test(window.location.pathname)) {
@@ -110,6 +117,7 @@ export function App() {
   const [checkedFileIds, setCheckedFileIds] = useState<string[]>([]);
   const [showStorageModal, setShowStorageModal] = useState(false);
   const [showModelSetModal, setShowModelSetModal] = useState(false);
+  const [queueSource, setQueueSource] = useState<QueueSource | null>(null);
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null);
   const [focusedModelSetId, setFocusedModelSetId] = useState(getInitialModelSetId);
@@ -199,6 +207,10 @@ export function App() {
         void queryClient.invalidateQueries({ queryKey: ["files"] });
         void queryClient.invalidateQueries({ queryKey: ["jobs"] });
         void queryClient.invalidateQueries({ queryKey: ["storage-sources"] });
+      }
+      if (evt.type === "prints.changed") {
+        void queryClient.invalidateQueries({ queryKey: ["print-runs", currentOrgId] });
+        void queryClient.invalidateQueries({ queryKey: ["model-sets", currentOrgId] });
       }
     });
     return unsubscribe;
@@ -319,6 +331,8 @@ export function App() {
     setCurrentOrgId(orgId);
     setArchiveTrail([]);
     setFocusedModelSetId(null);
+    setQueueSource(null);
+    setSelectedFile(null);
     setActiveStorageId(null);
     setCheckedFileIds([]);
     setCollectionId(null);
@@ -414,7 +428,7 @@ export function App() {
   return (
     <div className="h-screen flex bg-background text-foreground overflow-hidden">
       {/* Left Sidebar */}
-      <aside className={`w-64 shrink-0 border-r border-border bg-card flex flex-col ${tab === "duplicates" ? "max-md:hidden" : ""}`}>
+      <aside className={`w-64 shrink-0 border-r border-border bg-card flex flex-col ${tab === "duplicates" || tab === "print-queue" || tab === "filaments" ? "max-md:hidden" : ""}`}>
         {/* Brand & Radix Workspace Switcher */}
         <div className="p-3.5 border-b border-border flex flex-col gap-3">
           <div className="flex items-center justify-between px-0.5">
@@ -540,6 +554,15 @@ export function App() {
             <button type="button" onClick={() => setTab("duplicates")}
               className={`flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-accent ${tab === "duplicates" ? "text-primary bg-primary/12" : "text-muted-foreground"}`}>
               <Scale className="size-3.5" aria-hidden="true" /> Duplicate Review
+            </button>
+
+            <button type="button" onClick={() => setTab("print-queue")}
+              className={`flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring ${tab === "print-queue" ? "text-primary bg-primary/12" : "text-muted-foreground"}`}>
+              <Printer className="size-3.5" aria-hidden="true" /> Print Queue
+            </button>
+            <button type="button" onClick={() => setTab("filaments")}
+              className={`flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring ${tab === "filaments" ? "text-primary bg-primary/12" : "text-muted-foreground"}`}>
+              <CircleDot className="size-3.5" aria-hidden="true" /> Filament Library
             </button>
 
             <button
@@ -792,6 +815,12 @@ export function App() {
       {tab === "duplicates" ? (
         <DuplicateReview key={activeOrg?.id} orgId={activeOrg?.id ?? me.activeOrgId}
           canWrite={activeOrg?.role !== "viewer"} onBack={() => setTab("files")} />
+      ) : tab === "print-queue" ? (
+        <PrintQueueView key={activeOrg?.id} orgId={activeOrg?.id ?? me.activeOrgId}
+          canWrite={activeOrg?.role !== "viewer"} onBack={() => setTab("files")} onShowFilaments={() => setTab("filaments")} />
+      ) : tab === "filaments" ? (
+        <FilamentLibrary key={activeOrg?.id} orgId={activeOrg?.id ?? me.activeOrgId}
+          canWrite={activeOrg?.role !== "viewer"} onShowQueue={() => setTab("print-queue")} />
       ) : tab === "settings" ? (
         <SettingsView
           initialSection={settingsSection}
@@ -1255,6 +1284,11 @@ export function App() {
                             ))}
                           </div>
                         )}
+                        {activeOrg?.role !== "viewer" &&
+                          <Button variant="outline" size="sm" className="self-start"
+                            onClick={() => setQueueSource({ modelSetId: ms.id, name: ms.name })}>Add to queue</Button>}
+                        <PrintHistory orgId={activeOrg?.id ?? me.activeOrgId}
+                          target={{ modelSetId: ms.id }} stats={ms.printStats} canWrite={activeOrg?.role !== "viewer"} />
                       </div>
                     );
                   })}
@@ -1274,8 +1308,12 @@ export function App() {
           onClose={() => setSelectedFile(null)}
           onSelectChild={(child) => setSelectedFile(child)}
           onNotify={notify}
+          onQueue={(entry) => setQueueSource({ fileEntryId: entry.id, name: entry.filename })}
+          onShowFilaments={() => { setSelectedFile(null); setTab("filaments"); }}
         />
       )}
+      {queueSource && <QueueItemDialog orgId={activeOrg?.id ?? me.activeOrgId}
+        source={queueSource} onClose={() => setQueueSource(null)} />}
 
       <StorageModal
         open={showStorageModal}

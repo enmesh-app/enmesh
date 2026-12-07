@@ -4,6 +4,7 @@ import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import {
   CreateModelSetSchema,
   UpdateModelSetSchema,
+  PrintRunFieldsSchema,
   inferUsageRights,
   isCommercialAllowed,
   parseSearchQuery,
@@ -15,12 +16,12 @@ import {
   modelSetItems,
   modelSetTags,
   modelSets,
-  printRuns,
   tags,
   withOrgTx,
 } from "../db/index.js";
 import { z } from "zod";
 import { createDerivativesDriver } from "../storage/index.js";
+import { printStatsByModelSet, recordPrintRun } from "./print-history.js";
 
 export const modelSetRoutes = new Hono<{ Variables: AppVariables }>();
 
@@ -135,10 +136,13 @@ modelSetRoutes.get("/", async (c) => {
       }
     }
 
+    const stats = new Map((setIds.length ? await printStatsByModelSet(tx, orgId, setIds) : [])
+      .map(({ id, ...counts }) => [id, counts]));
     const items = rows.map(({ modelSet, creatorName }) => ({
       ...modelSet,
       creatorName: creatorName ?? null,
       itemCount: itemCounts.get(modelSet.id) ?? 0,
+      printStats: stats.get(modelSet.id),
       tags: tagMap.get(modelSet.id) ?? [],
     }));
 
@@ -396,39 +400,16 @@ modelSetRoutes.delete("/:id", async (c) => {
 /**
  * Print-history callback contract (Printbuddy -> Enmesh Library, architecture.md §6.4).
  */
-const ReportPrintRunSchema = z.object({
-  status: z.enum(["succeeded", "failed", "cancelled"]),
-  fileEntryId: z.string().uuid().optional(),
-  filamentGrams: z.number().nonnegative().optional(),
-  durationSeconds: z.number().int().nonnegative().optional(),
-  printerName: z.string().max(120).optional(),
-  notes: z.string().max(2000).optional(),
-});
+const ReportPrintRunSchema = PrintRunFieldsSchema.extend({ fileEntryId: z.string().uuid().optional() });
 
 modelSetRoutes.post("/:id/prints", async (c) => {
-  const { orgId } = c.get("principal");
-  const modelSetId = c.req.param("id");
-  const body = await c.req.json().catch(() => null);
-  const parsed = ReportPrintRunSchema.safeParse(body);
-  if (!parsed.success) {
-    return c.json({ error: "Invalid print run payload", details: parsed.error.flatten() }, 400);
+  const principal = c.get("principal");
+  if (!hasRequiredScopes(principal, ["write", "prints:write", "printbuddy:write"], "any")) {
+    return c.json({ error: "Print write permission required." }, 403);
   }
-
-  const [created] = await withOrgTx(orgId, (tx) =>
-    tx
-      .insert(printRuns)
-      .values({
-        orgId,
-        modelSetId,
-        fileEntryId: parsed.data.fileEntryId ?? null,
-        status: parsed.data.status,
-        filamentGrams: parsed.data.filamentGrams ?? null,
-        durationSeconds: parsed.data.durationSeconds ?? null,
-        printerName: parsed.data.printerName ?? null,
-        notes: parsed.data.notes ?? null,
-      })
-      .returning(),
-  );
-
-  return c.json(created, 201);
+  const modelSetId = z.string().uuid().safeParse(c.req.param("id"));
+  const parsed = ReportPrintRunSchema.safeParse(await c.req.json().catch(() => null));
+  if (!modelSetId.success || !parsed.success) return c.json({ error: "Invalid print run payload." }, 400);
+  const created = await recordPrintRun(principal.orgId, { modelSetId: modelSetId.data, ...parsed.data });
+  return created ? c.json(created, 201) : c.json({ error: "Print source or filament not found." }, 404);
 });

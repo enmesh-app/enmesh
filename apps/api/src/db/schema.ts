@@ -534,6 +534,32 @@ export const filaments = pgTable(
   (t) => [index("filaments_org_idx").on(t.orgId)],
 );
 
+export const printBatches = pgTable(
+  "print_batches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("print_batches_org_name_unique").on(t.orgId, t.name)],
+);
+
+export const plateFilaments = pgTable(
+  "plate_filaments",
+  {
+    orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    fileEntryId: uuid("file_entry_id").notNull().references(() => fileEntries.id, { onDelete: "cascade" }),
+    plateIndex: integer("plate_index").notNull(),
+    slotIndex: integer("slot_index").notNull(),
+    filamentId: uuid("filament_id").notNull().references(() => filaments.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.fileEntryId, t.plateIndex, t.slotIndex] }),
+    index("plate_filaments_filament_idx").on(t.filamentId),
+  ],
+);
+
 export const printQueueItems = pgTable(
   "print_queue_items",
   {
@@ -541,16 +567,17 @@ export const printQueueItems = pgTable(
     orgId: uuid("org_id")
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
-    batchName: text("batch_name"),
+    batchId: uuid("batch_id").references(() => printBatches.id, { onDelete: "set null" }),
+    filamentId: uuid("filament_id").references(() => filaments.id, { onDelete: "set null" }),
     modelSetId: uuid("model_set_id").references(() => modelSets.id, { onDelete: "set null" }),
     fileEntryId: uuid("file_entry_id").references(() => fileEntries.id, { onDelete: "set null" }),
     quantity: integer("quantity").notNull().default(1),
     completedCount: integer("completed_count").notNull().default(0),
-    status: text("status").notNull().default("todo"),
+    status: text("status").notNull().default("queued"),
     notes: text("notes"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("print_queue_items_org_idx").on(t.orgId)],
+  (t) => [index("print_queue_items_org_idx").on(t.orgId), index("print_queue_items_batch_idx").on(t.batchId)],
 );
 
 export const printRuns = pgTable(
@@ -563,13 +590,18 @@ export const printRuns = pgTable(
     modelSetId: uuid("model_set_id").references(() => modelSets.id, { onDelete: "set null" }),
     fileEntryId: uuid("file_entry_id").references(() => fileEntries.id, { onDelete: "set null" }),
     status: text("status").notNull(), // succeeded | failed | cancelled
+    filamentId: uuid("filament_id").references(() => filaments.id, { onDelete: "set null" }),
     filamentGrams: doublePrecision("filament_grams"),
     durationSeconds: integer("duration_seconds"),
     printerName: text("printer_name"),
     notes: text("notes"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("print_runs_org_idx").on(t.orgId)],
+  (t) => [
+    index("print_runs_org_idx").on(t.orgId),
+    index("print_runs_org_model_idx").on(t.orgId, t.modelSetId),
+    index("print_runs_org_file_idx").on(t.orgId, t.fileEntryId),
+  ],
 );
 
 export const integrationConnections = pgTable(
