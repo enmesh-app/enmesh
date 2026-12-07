@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.4](https://github.com/enmesh-app/enmesh/compare/v0.1.3...v0.1.4) (2026-12-07)
+
+
+### Features
+
+* **catalog:** add viewer measurements and bulk catalog tools ([#72](https://github.com/enmesh-app/enmesh/issues/72)) ([39b37ef](https://github.com/enmesh-app/enmesh/commit/39b37effa04b4fbb6e1ae85cd9639689ff233f1d))
+* **dedup:** add synchronized duplicate review and recoverable trash ([#71](https://github.com/enmesh-app/enmesh/issues/71)) ([e9a54b1](https://github.com/enmesh-app/enmesh/commit/e9a54b115c9edfd3d239072ece7c6ea1c427a8c4))
+* **dedup:** implement full 7-stage geometry-aware duplicate detection pipeline (pgvector) ([#68](https://github.com/enmesh-app/enmesh/issues/68)) ([fed1492](https://github.com/enmesh-app/enmesh/commit/fed14927ebe1f94c496abcc8784e36e2403cc902))
+* **worker:** add Rhino (.3dm) and Fusion 360 (.f3d/.f3z) preview and metadata extraction ([#67](https://github.com/enmesh-app/enmesh/issues/67)) ([2a412ab](https://github.com/enmesh-app/enmesh/commit/2a412ab1a9ae1b39bf4fadd66b895fad792904b5))
+* **worker:** add SolidCraft STEP/IGES and FBX ingestion with assembly viewer ([#66](https://github.com/enmesh-app/enmesh/issues/66)) ([b553db9](https://github.com/enmesh-app/enmesh/commit/b553db98ffd3fc3496d4dd5be9531b33eaf0985c))
+* **worker:** extend Archive VFS to RAR, 7Z, TAR/TGZ and S3 Range ZIP ([#64](https://github.com/enmesh-app/enmesh/issues/64)) ([0cf7885](https://github.com/enmesh-app/enmesh/commit/0cf7885e4ab0b285f3c502dca6182b38e0921992))
+
 ## [0.1.3](https://github.com/enmesh-app/enmesh/compare/v0.1.2...v0.1.3) (2026-12-07)
 
 
