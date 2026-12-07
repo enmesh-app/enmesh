@@ -214,6 +214,34 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         }
     }
 
+    // Revalidate open Stage 5 vector groups against current shape vectors so replaced
+    // meshes that no longer meet the similarity threshold are retired automatically.
+    sqlx::query(
+        r#"
+        DELETE FROM duplicate_groups g
+        WHERE g.org_id = $1
+          AND g.match_stage = 5
+          AND g.resolution_status = 'open'
+          AND NOT EXISTS (
+              SELECT 1
+              FROM duplicate_group_items d1
+              JOIN duplicate_group_items d2
+                ON d1.group_id = d2.group_id AND d1.file_entry_id < d2.file_entry_id
+              JOIN geometry_fingerprints a
+                ON a.org_id = g.org_id AND a.file_entry_id = d1.file_entry_id
+              JOIN geometry_fingerprints b
+                ON b.org_id = g.org_id AND b.file_entry_id = d2.file_entry_id
+              WHERE d1.group_id = g.id
+                AND a.shape_vector IS NOT NULL
+                AND b.shape_vector IS NOT NULL
+                AND (a.shape_vector <=> b.shape_vector) <= 0.04
+          )
+        "#,
+    )
+    .bind(job.org_id)
+    .execute(&mut *tx)
+    .await?;
+
     // Track already-existing pairs with strongest stage/status + open group IDs for upgrades
     let existing_pairs: Vec<(Uuid, Uuid, Uuid, i32, String)> = sqlx::query_as(
         r#"
