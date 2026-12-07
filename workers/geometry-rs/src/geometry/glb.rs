@@ -464,30 +464,81 @@ fn read_vec3_accessor(
         return None;
     }
     let count = acc.get("count")?.as_u64()? as usize;
-    let bv_idx = acc.get("bufferView")?.as_u64()? as usize;
-    let bv = buffer_views.get(bv_idx)?;
-    let bv_offset = bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-    let acc_offset = acc.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-    let stride = bv
-        .get("byteStride")
-        .and_then(|v| v.as_u64())
-        .map(|v| v as usize)
-        .unwrap_or(12);
-    if stride < 12 {
+    if count > MAX_GLB_TRIANGLES * 3 {
         return None;
     }
-    let start = bv_offset.checked_add(acc_offset)?;
-    let mut out = Vec::with_capacity(count.min(2_000_000));
-    for i in 0..count {
-        let off = start.checked_add(i.checked_mul(stride)?)?;
-        if off + 12 > bin.len() {
+
+    let mut out = if let Some(bv_idx) = acc.get("bufferView").and_then(|v| v.as_u64()).map(|v| v as usize) {
+        let bv = buffer_views.get(bv_idx)?;
+        let bv_offset = bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let acc_offset = acc.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let stride = bv
+            .get("byteStride")
+            .and_then(|v| v.as_u64())
+            .map(|v| v as usize)
+            .unwrap_or(12);
+        if stride < 12 {
             return None;
         }
-        let x = f32::from_le_bytes(bin[off..off + 4].try_into().ok()?);
-        let y = f32::from_le_bytes(bin[off + 4..off + 8].try_into().ok()?);
-        let z = f32::from_le_bytes(bin[off + 8..off + 12].try_into().ok()?);
-        out.push(Vec3::new(x, y, z));
+        let start = bv_offset.checked_add(acc_offset)?;
+        let mut buf = Vec::with_capacity(count.min(2_000_000));
+        for i in 0..count {
+            let off = start.checked_add(i.checked_mul(stride)?)?;
+            if off + 12 > bin.len() {
+                return None;
+            }
+            let x = f32::from_le_bytes(bin[off..off + 4].try_into().ok()?);
+            let y = f32::from_le_bytes(bin[off + 4..off + 8].try_into().ok()?);
+            let z = f32::from_le_bytes(bin[off + 8..off + 12].try_into().ok()?);
+            buf.push(Vec3::new(x, y, z));
+        }
+        buf
+    } else {
+        vec![Vec3::new(0.0, 0.0, 0.0); count]
+    };
+
+    // Apply glTF 2.0 sparse accessor overrides when present
+    if let Some(sparse) = acc.get("sparse") {
+        let sparse_count = sparse.get("count")?.as_u64()? as usize;
+        let idx_obj = sparse.get("indices")?;
+        let val_obj = sparse.get("values")?;
+
+        let idx_bv = buffer_views.get(idx_obj.get("bufferView")?.as_u64()? as usize)?;
+        let idx_comp = idx_obj.get("componentType")?.as_u64()?;
+        let idx_elem_size = match idx_comp {
+            5121 => 1usize,
+            5123 => 2usize,
+            5125 => 4usize,
+            _ => return None,
+        };
+        let idx_start = (idx_bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
+            .checked_add(idx_obj.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)?;
+
+        let val_bv = buffer_views.get(val_obj.get("bufferView")?.as_u64()? as usize)?;
+        let val_start = (val_bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
+            .checked_add(val_obj.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)?;
+
+        for i in 0..sparse_count {
+            let ioff = idx_start.checked_add(i.checked_mul(idx_elem_size)?)?;
+            let voff = val_start.checked_add(i.checked_mul(12)?)?;
+            if ioff + idx_elem_size > bin.len() || voff + 12 > bin.len() {
+                return None;
+            }
+            let target_idx = match idx_comp {
+                5121 => bin[ioff] as usize,
+                5123 => u16::from_le_bytes(bin[ioff..ioff + 2].try_into().ok()?) as usize,
+                5125 => u32::from_le_bytes(bin[ioff..ioff + 4].try_into().ok()?) as usize,
+                _ => return None,
+            };
+            let x = f32::from_le_bytes(bin[voff..voff + 4].try_into().ok()?);
+            let y = f32::from_le_bytes(bin[voff + 4..voff + 8].try_into().ok()?);
+            let z = f32::from_le_bytes(bin[voff + 8..voff + 12].try_into().ok()?);
+            if let Some(slot) = out.get_mut(target_idx) {
+                *slot = Vec3::new(x, y, z);
+            }
+        }
     }
+
     Some(out)
 }
 
