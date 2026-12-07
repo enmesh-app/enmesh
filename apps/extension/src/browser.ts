@@ -17,7 +17,8 @@ export interface SourcePage {
   downloads?: string[];
   usesPageDownload?: boolean;
   licenses?: string[];
-  candidates?: CaptureCandidates;
+  merchantLabels?: string[];
+  candidates?: Pick<CaptureCandidates, "titles" | "creators">;
 }
 
 export const browser = (

@@ -164,10 +164,18 @@ export async function completeCapture(connection: Connection, metadata: Complete
 }
 
 export async function suggestCaptureMetadata(connection: Connection, candidates: CaptureCandidates) {
-  const response = await hubFetch(connection, "/api/v1/storage/captures/suggestions", {
+  const suggest = (body: CaptureCandidates) => hubFetch(connection, "/api/v1/storage/captures/suggestions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(candidates),
+    body: JSON.stringify(body),
+  });
+  const { titles, creators } = candidates;
+  const response = await suggest({ titles, creators }).catch((error: unknown) => {
+    if (!(error instanceof HubError) || error.status !== 400) throw error;
+    // Older Hub releases require plain strings and a merchantLabels field.
+    const toText = (candidate: CaptureCandidates["titles"][number]) =>
+      typeof candidate === "string" ? candidate : candidate.value;
+    return suggest({ titles: titles.map(toText), creators: creators.map(toText), merchantLabels: [] });
   });
   return (await response.json()) as CaptureSuggestions;
 }

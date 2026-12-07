@@ -458,17 +458,27 @@ export const BulkFileEditSchema = z.object({
 export type BulkFileEdit = z.infer<typeof BulkFileEditSchema>;
 
 export const CAPTURE_SCOPE = "capture:write";
+const CaptureCandidateSourceSchema = z.enum([
+  "site_title", "open_graph_title", "social_title", "heading", "tab_title",
+  "site_creator", "author_meta", "marked_author",
+]);
+export type CaptureCandidateSource = z.infer<typeof CaptureCandidateSourceSchema>;
+
+function captureMetadataCandidates(maxLength: number) {
+  const value = z.string().trim().min(1).max(maxLength);
+  return z.array(z.union([value, z.object({ value, source: CaptureCandidateSourceSchema }).strict()])).max(6);
+}
+
 export const CaptureCandidatesSchema = z.object({
-  titles: z.array(z.string().trim().min(1).max(200)).max(6),
-  creators: z.array(z.string().trim().min(1).max(160)).max(6),
-  merchantLabels: z.array(z.string().trim().min(1).max(160)).max(6),
+  titles: captureMetadataCandidates(200),
+  creators: captureMetadataCandidates(160),
+  merchantLabels: z.array(z.string().trim().min(1).max(160)).max(6).optional(),
 }).strict();
 export type CaptureCandidates = z.infer<typeof CaptureCandidatesSchema>;
 export type CaptureSuggestions = {
   enabled: boolean;
   title?: string;
   creator?: string;
-  merchantLabel?: string;
 };
 const CaptureUploadIdSchema = z.string().regex(/^[A-Za-z0-9_-]{24}$/);
 export const CompleteCaptureSchema = z.object({

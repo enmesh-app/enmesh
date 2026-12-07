@@ -41,6 +41,10 @@ enmesh/
 6. Public marketing copy:
    - On marketing pages (`apps/site/src/pages/index.astro`, `README.md`, org profile), focus on maker workflows.
    - Do not lead marketing pages with MIT badges, read-only claims, or container counts. Keep architecture details in `apps/site/src/content/docs/docs/architecture.md`.
+7. Optional AI:
+   - Keep AI, including Jev and other decision models, off by default and enable it only by choice.
+   - Keep core workflows usable when AI is disabled, unconfigured, or unavailable. Provide manual controls or a fallback that runs in application code.
+   - Explain what features that depend on AI require. Keep permissions, validation, and writes in application code.
 
 ## 3. Code Style, Docs, and Brand Assets
 

@@ -85,7 +85,7 @@ function validateBaseUrl(raw: string): string {
   return trimmed;
 }
 
-function readNoul(answers: Record<string, unknown>, key: string): number {
+export function readNoul(answers: Record<string, unknown>, key: string): number {
   const entry = answers[key];
   if (!entry || typeof entry !== "object") {
     throw new TypeSafeApiError(`TypeSafe response missed Noul answer '${key}'.`);
@@ -103,7 +103,7 @@ function readNoul(answers: Record<string, unknown>, key: string): number {
   return record.noul;
 }
 
-function readChoice(
+export function readChoice(
   answers: Record<string, unknown>,
   key: string,
   allowed: readonly string[],
