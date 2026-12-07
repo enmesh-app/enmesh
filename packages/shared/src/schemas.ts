@@ -27,6 +27,24 @@ export const PlateMetadataSchema = z.object({
 });
 export type PlateMetadata = z.infer<typeof PlateMetadataSchema>;
 
+export const AssemblyPartSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  colorHex: z.string().optional(),
+  triangleCount: z.number().int().optional(),
+  visibleByDefault: z.boolean().optional(),
+});
+export type AssemblyPart = z.infer<typeof AssemblyPartSchema>;
+
+export const CadEvalSummarySchema = z.object({
+  engine: z.string(),
+  bodyCount: z.number().int(),
+  totalFaces: z.number().int().optional(),
+  totalEdges: z.number().int().optional(),
+  closed: z.boolean().optional(),
+});
+export type CadEvalSummary = z.infer<typeof CadEvalSummarySchema>;
+
 export const ExtractedMetaSchema = z.object({
   triangleCount: z.number().int().optional(),
   vertexCount: z.number().int().optional(),
@@ -46,6 +64,10 @@ export const ExtractedMetaSchema = z.object({
     .optional(),
   slicerName: z.string().optional(),
   archiveMemberCount: z.number().int().optional(),
+  webDerivativeKey: z.string().optional(),
+  assemblyParts: z.array(AssemblyPartSchema).optional(),
+  partCount: z.number().int().optional(),
+  cadEval: CadEvalSummarySchema.optional(),
   cadProvenance: z
     .object({
       projectId: z.string(),

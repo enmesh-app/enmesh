@@ -1,4 +1,7 @@
+pub mod cad;
+pub mod fbx;
 pub mod glb;
+pub mod glb_writer;
 pub mod obj;
 pub mod ply;
 pub mod render;
@@ -95,6 +98,30 @@ pub struct FilamentSlot {
     pub used_grams: Option<f64>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssemblyPart {
+    pub id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_hex: Option<String>,
+    pub triangle_count: usize,
+    pub visible_by_default: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CadEvalSummary {
+    pub engine: String,
+    pub body_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_faces: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_edges: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed: Option<bool>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ParsedGeometry {
     pub triangles: Vec<Triangle>,
@@ -109,6 +136,9 @@ pub struct ParsedGeometry {
     pub filaments: Vec<FilamentSlot>,
     pub slicer_name: Option<String>,
     pub embedded_thumbnail_png: Option<Vec<u8>>,
+    pub assembly_parts: Vec<AssemblyPart>,
+    pub web_derivative_glb: Option<Vec<u8>>,
+    pub cad_eval: Option<CadEvalSummary>,
 }
 
 pub fn summarize_triangles(triangles: Vec<Triangle>, is_binary: Option<bool>) -> ParsedGeometry {
@@ -126,6 +156,9 @@ pub fn summarize_triangles(triangles: Vec<Triangle>, is_binary: Option<bool>) ->
             filaments: Vec::new(),
             slicer_name: None,
             embedded_thumbnail_png: None,
+            assembly_parts: Vec::new(),
+            web_derivative_glb: None,
+            cad_eval: None,
         };
     }
 
@@ -202,6 +235,9 @@ pub fn summarize_triangles(triangles: Vec<Triangle>, is_binary: Option<bool>) ->
         filaments: Vec::new(),
         slicer_name: None,
         embedded_thumbnail_png: None,
+        assembly_parts: Vec::new(),
+        web_derivative_glb: None,
+        cad_eval: None,
     }
 }
 
@@ -212,6 +248,7 @@ pub fn parse_format_bytes(format: &str, bytes: &[u8]) -> Result<ParsedGeometry> 
         "ply" => ply::parse_ply(bytes),
         "glb" => glb::parse_glb(bytes),
         "3mf" => threemf::parse_3mf(bytes),
-        other => bail!("geometry parser not yet enabled in Milestone 1 for format '{other}'"),
+        "fbx" => fbx::parse_fbx(bytes),
+        other => bail!("geometry parser not yet enabled for format '{other}'"),
     }
 }

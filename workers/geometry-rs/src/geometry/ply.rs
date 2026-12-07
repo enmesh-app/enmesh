@@ -43,6 +43,9 @@ pub fn parse_ply(bytes: &[u8]) -> Result<ParsedGeometry> {
             filaments: Vec::new(),
             slicer_name: None,
             embedded_thumbnail_png: None,
+            assembly_parts: Vec::new(),
+            web_derivative_glb: None,
+            cad_eval: None,
         });
     }
 

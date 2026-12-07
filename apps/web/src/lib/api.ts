@@ -337,6 +337,7 @@ export const api = {
   },
   getFile: (id: string) =>
     apiFetch<{ entry: FileEntryDto; children: FileEntryDto[] }>(`/api/v1/files/${id}`),
+  fileDerivativeUrl: (id: string) => `/api/v1/files/${id}/derivative`,
   updateFile: (
     id: string,
     patch: {
