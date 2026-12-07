@@ -1,5 +1,8 @@
 import type {
   ResolveDuplicate,
+  BulkFileEdit,
+  CreateCollectionInput,
+  SearchQueryAST,
   CommercialMembershipStatus,
   CreateCreatorInput,
   CreateIntegrationInput,
@@ -49,7 +52,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (activeOrgId) {
     headers.set("X-Enmesh-Org-Id", activeOrgId);
   }
-  if (!(init.body instanceof FormData) && init.body && !headers.has("Content-Type")) {
+  if (!(init.body instanceof FormData || init.body instanceof Blob) && init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -354,6 +357,7 @@ export const api = {
   // Catalog
   listFiles: (params: {
     q?: string;
+    collectionId?: string | null;
     parentArchiveId?: string | null;
     storageSourceId?: string | null;
     rights?: string;
@@ -361,6 +365,7 @@ export const api = {
   }) => {
     const sp = new URLSearchParams();
     if (params.q) sp.set("q", params.q);
+    if (params.collectionId) sp.set("collectionId", params.collectionId);
     if (params.parentArchiveId) sp.set("parentArchiveId", params.parentArchiveId);
     if (params.storageSourceId) sp.set("storageSourceId", params.storageSourceId);
     if (params.rights && params.rights !== "all") sp.set("rights", params.rights);
@@ -368,9 +373,24 @@ export const api = {
     sp.set("limit", "250");
     return apiFetch<{ items: FileEntryDto[]; total: number }>(`/api/v1/files?${sp.toString()}`);
   },
+  editFiles: (edit: BulkFileEdit) => apiFetch<{ updated: number }>("/api/v1/files/bulk", {
+    method: "PATCH", body: JSON.stringify(edit),
+  }),
+  listCollections: () => apiFetch<{ items: { id: string; name: string; isSmart: boolean; filterAstJson?: SearchQueryAST | null }[] }>("/api/v1/collections"),
+  createCollection: (data: CreateCollectionInput) => apiFetch<{ id: string }>("/api/v1/collections", {
+    method: "POST", body: JSON.stringify(data),
+  }),
+  saveScreenshot: (id: string, image: Blob) => apiFetch<{ name: string }>(`/api/v1/files/${id}/screenshots`, {
+    method: "POST", body: image, headers: { "Content-Type": "image/png" },
+  }),
+  listScreenshots: (id: string) => apiFetch<{ items: string[] }>(`/api/v1/files/${id}/screenshots`),
+  screenshotUrl: (id: string, name: string) =>
+    `/api/v1/files/${id}/screenshots/${encodeURIComponent(name)}?org_id=${encodeURIComponent(activeOrgId ?? "")}`,
   getFile: (id: string) =>
     apiFetch<{ entry: FileEntryDto; children: FileEntryDto[] }>(`/api/v1/files/${id}`),
-  fileDerivativeUrl: (id: string) => `/api/v1/files/${id}/derivative`,
+  fileDerivativeUrl: (id: string) => activeOrgId
+    ? `/api/v1/files/${id}/derivative?org_id=${encodeURIComponent(activeOrgId)}`
+    : `/api/v1/files/${id}/derivative`,
   updateFile: (
     id: string,
     patch: {

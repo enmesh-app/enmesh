@@ -1,25 +1,14 @@
-export interface SearchQueryAST {
-  raw: string;
-  terms: string[];
-  excludedTerms: string[];
-  formats: string[];
-  excludedFormats: string[];
-  tags: string[];
-  excludedTags: string[];
-  creators: string[];
-  licenseFilter: "commercial" | "non-commercial" | "unknown" | null;
-  rightsFilter:
-    | "commercial_ready"
-    | "owned"
-    | "licensed"
-    | "personal_only"
-    | "third_party_exclusive"
-    | "restricted"
-    | "unverified"
-    | null;
-  inArchive: boolean | null;
-  hasMultiPlate: boolean | null;
-}
+import { z } from "zod";
+
+export const SearchQueryASTSchema = z.object({
+  raw: z.string(), terms: z.array(z.string()), excludedTerms: z.array(z.string()),
+  formats: z.array(z.string()), excludedFormats: z.array(z.string()),
+  tags: z.array(z.string()), excludedTags: z.array(z.string()), creators: z.array(z.string()),
+  licenseFilter: z.enum(["commercial", "non-commercial", "unknown"]).nullable(),
+  rightsFilter: z.enum(["commercial_ready", "owned", "licensed", "personal_only", "third_party_exclusive", "restricted", "unverified"]).nullable(),
+  inArchive: z.boolean().nullable(), hasMultiPlate: z.boolean().nullable(),
+});
+export type SearchQueryAST = z.infer<typeof SearchQueryASTSchema>;
 
 /**
  * Parses Meshory-style search query syntax into a structured AST.

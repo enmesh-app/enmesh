@@ -569,4 +569,41 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       await withOrgTx(orgBId, (tx) => tx.delete(modelSets).where(eq(modelSets.id, setB!.id)));
     }
   });
+  it("evaluates saved collection rules dynamically and rejects foreign or read-only bulk edits", async () => {
+    const request = (url: string, key: string, method = "GET", payload?: object) =>
+      app.request(`/api/v1${url}`, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: payload ? JSON.stringify(payload) : undefined });
+    const [item] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values({
+      orgId: orgAId, storageSourceId: orgARoSourceId, filename: "bulk-enclosure.stl",
+      relativePath: "bulk-enclosure.stl", format: "stl", category: "mesh",
+    }).returning());
+    const creatorResult = await request("/creators", orgAFullKey, "POST", { name: "Case Maker" });
+    expect(creatorResult.status).toBe(201);
+    const creator = await creatorResult.json() as { id: string };
+    const collection = await request("/collections", orgAFullKey, "POST", {
+      name: "Cases", isSmart: true,
+      filterQuery: 'format:stl tag:case -tag:broken rights:owned creator:"Case Maker"',
+    });
+    expect(collection.status).toBe(201);
+    const saved = await collection.json() as { id: string };
+    const query = `/files?collectionId=${saved.id}`;
+    const matches = async () => (await (await request(query, orgAFullKey)).json() as { total: number }).total;
+    expect(await matches()).toBe(0);
+    const edit = { fileIds: [item!.id], creatorId: creator.id, addTags: ["Case"], usageRights: "owned",
+      rightsHolder: "Case Maker", licenseSpdx: "ORIGINAL-OWNED" };
+    expect((await request("/files/bulk", orgAReadKey, "PATCH", edit)).status).toBe(403);
+    expect((await request("/files/bulk", orgBFullKey, "PATCH", edit)).status).toBe(404);
+    expect((await request(query, orgBFullKey)).status).toBe(404);
+    expect((await request("/files/bulk", orgAFullKey, "PATCH", { ...edit, fileIds: [item!.id, crypto.randomUUID()] })).status).toBe(404);
+    expect(await matches()).toBe(0);
+    expect((await request("/files/bulk", orgAFullKey, "PATCH", edit)).status).toBe(200);
+    expect(await matches()).toBe(1);
+    const [updated] = await withOrgTx(orgAId, tx => tx.select().from(fileEntries).where(eq(fileEntries.id, item!.id)));
+    expect(updated).toMatchObject({ usageRights: "owned", rightsHolder: "Case Maker", licenseSpdx: "ORIGINAL-OWNED" });
+    expect((await request("/files/bulk", orgAFullKey, "PATCH", { fileIds: [item!.id], addTags: ["broken"] })).status).toBe(200);
+    expect(await matches()).toBe(0);
+    expect((await request("/files/bulk", orgAFullKey, "PATCH", { fileIds: [item!.id], removeTags: ["broken"] })).status).toBe(200);
+    expect(await matches()).toBe(1);
+  });
+
 });

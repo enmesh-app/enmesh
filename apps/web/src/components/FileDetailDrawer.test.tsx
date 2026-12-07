@@ -32,6 +32,7 @@ vi.mock("../lib/api.js", async () => {
     ...actual,
     api: {
       getFile: vi.fn(),
+      listScreenshots: vi.fn().mockResolvedValue({ items: [] }),
       updateFile: (...args: unknown[]) => updateFileMock(...args),
       listIntegrations: vi.fn().mockResolvedValue({ items: [] }),
       fileDownloadUrl: (id: string) => `/api/v1/files/${id}/download`,

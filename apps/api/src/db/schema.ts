@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   customType,
@@ -235,6 +236,7 @@ export const fileEntries = pgTable(
     licenseGrantUrl: text("license_grant_url"),
     licenseExpiresAt: timestamp("license_expires_at", { withTimezone: true }),
     commercialPrintsAllowed: boolean("commercial_prints_allowed"),
+    creatorId: uuid("creator_id").references((): AnyPgColumn => creators.id, { onDelete: "set null" }),
     trashState: text("trash_state").$type<"trashing" | "trashed" | "restoring">(),
     isHidden: boolean("is_hidden").notNull().default(false),
     mtimeMs: bigint("mtime_ms", { mode: "number" }),
@@ -243,6 +245,7 @@ export const fileEntries = pgTable(
   },
   (t) => [
     index("file_entries_org_idx").on(t.orgId),
+    index("file_entries_org_creator_idx").on(t.orgId, t.creatorId),
     index("file_entries_source_idx").on(t.storageSourceId),
     index("file_entries_parent_archive_idx").on(t.parentArchiveId),
     index("file_entries_format_idx").on(t.orgId, t.format),

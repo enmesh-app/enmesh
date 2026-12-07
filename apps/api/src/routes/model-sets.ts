@@ -8,7 +8,7 @@ import {
   isCommercialAllowed,
   parseSearchQuery,
 } from "@enmesh/shared";
-import { requireAuth, type AppVariables } from "../auth/middleware.js";
+import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
 import {
   creators,
   fileEntries,
@@ -145,7 +145,11 @@ modelSetRoutes.get("/", async (c) => {
 });
 
 modelSetRoutes.post("/", async (c) => {
-  const { orgId } = c.get("principal");
+  const principal = c.get("principal");
+  if (!hasRequiredScopes(principal, ["write", "catalog:write"], "any")) {
+    return c.json({ error: "Write permission required." }, 403);
+  }
+  const { orgId } = principal;
   const body = await c.req.json().catch(() => null);
   const parsed = CreateModelSetSchema.safeParse(body);
   if (!parsed.success) {
@@ -161,6 +165,18 @@ modelSetRoutes.post("/", async (c) => {
   );
 
   const created = await withOrgTx(orgId, async (tx) => {
+    const ids = [...new Set(input.fileEntryIds)];
+    if (ids.length) {
+      const files = await tx.select({ id: fileEntries.id }).from(fileEntries)
+        .where(and(eq(fileEntries.orgId, orgId), inArray(fileEntries.id, ids), availableBytes()))
+        .for("key share");
+      if (files.length !== ids.length) return null;
+    }
+    if (input.creatorId) {
+      const [creator] = await tx.select({ id: creators.id }).from(creators)
+        .where(and(eq(creators.orgId, orgId), eq(creators.id, input.creatorId))).for("key share");
+      if (!creator) return null;
+    }
     const [setRow] = await tx
       .insert(modelSets)
       .values({
@@ -216,6 +232,7 @@ modelSetRoutes.post("/", async (c) => {
     return setRow!;
   });
 
+  if (!created) return c.json({ error: "Selected files or creator unavailable." }, 404);
   return c.json(created, 201);
 });
 

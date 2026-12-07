@@ -443,3 +443,15 @@ export const ResolveDuplicateSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("trash"), fileId: z.string().uuid() }),
 ]);
 export type ResolveDuplicate = z.infer<typeof ResolveDuplicateSchema>;
+
+export const BulkFileEditSchema = z.object({
+  fileIds: z.array(z.string().uuid()).min(1).max(250),
+  creatorId: z.string().uuid().nullable().optional(),
+  addTags: z.array(z.string().trim().min(1).max(64)).max(32).optional(),
+  removeTags: z.array(z.string().trim().min(1).max(64)).max(32).optional(),
+  usageRights: UsageRightsStatusSchema.optional(),
+  rightsHolder: z.string().trim().max(200).nullable().optional(),
+  licenseSpdx: z.string().trim().min(1).max(64).optional(),
+}).strict().refine(({ fileIds, ...changes }) =>
+  new Set(fileIds).size === fileIds.length && Object.keys(changes).length > 0);
+export type BulkFileEdit = z.infer<typeof BulkFileEditSchema>;

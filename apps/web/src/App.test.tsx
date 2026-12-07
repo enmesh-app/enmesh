@@ -148,6 +148,7 @@ vi.mock("./lib/api.js", async () => {
     setActiveOrgId: vi.fn(),
     subscribeLiveEvents: vi.fn(() => () => {}),
     api: {
+      listCollections: vi.fn().mockResolvedValue({ items: [] }),
       getSetupStatus: vi.fn().mockResolvedValue({
         initialized: true,
         trustedProxyHeaders: false,
