@@ -1,17 +1,41 @@
 use std::io::{Cursor, Read};
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use quick_xml::events::Event;
 use quick_xml::Reader;
 use serde_json::Value;
 use zip::ZipArchive;
 
+use crate::archive::{
+    validate_member_bounds, MAX_ARCHIVE_MEMBERS, MAX_MEMBER_UNCOMPRESSED_BYTES,
+};
+
 use super::{summarize_triangles, FilamentSlot, ParsedGeometry, PlateMetadata, Triangle, Vec3};
+
+const MAX_3MF_THUMBNAIL_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_3MF_META_BYTES: u64 = 8 * 1024 * 1024;
+
+fn read_bounded_bytes<R: Read>(reader: R, max_bytes: u64) -> Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    reader
+        .take(max_bytes.saturating_add(1))
+        .read_to_end(&mut buf)?;
+    if buf.len() as u64 > max_bytes {
+        bail!("3MF member exceeded maximum allowed size ({max_bytes} bytes)");
+    }
+    Ok(buf)
+}
 
 /// Full 3MF parser supporting core `3D/3dmodel.model` XML meshes plus Bambu Studio / OrcaSlicer /
 /// PrusaSlicer multi-plate metadata, filament slots, print estimates, and embedded thumbnails.
 pub fn parse_3mf(bytes: &[u8]) -> Result<ParsedGeometry> {
     let mut archive = ZipArchive::new(Cursor::new(bytes)).context("failed to open 3MF container")?;
+    if archive.len() > MAX_ARCHIVE_MEMBERS {
+        bail!(
+            "3MF archive exceeds maximum member limit ({} > {MAX_ARCHIVE_MEMBERS})",
+            archive.len()
+        );
+    }
 
     let mut all_triangles: Vec<Triangle> = Vec::new();
     let mut plates: Vec<PlateMetadata> = Vec::new();
@@ -33,9 +57,10 @@ pub fn parse_3mf(bytes: &[u8]) -> Result<ParsedGeometry> {
 
         // 1. Parse core & sub-object 3MF XML meshes
         if lower.ends_with(".model") {
-            if let Ok(mut entry) = archive.by_name(name) {
-                let mut xml = String::new();
-                if entry.read_to_string(&mut xml).is_ok() {
+            if let Ok(entry) = archive.by_name(name) {
+                validate_member_bounds(entry.compressed_size(), entry.size())?;
+                let raw = read_bounded_bytes(entry, MAX_MEMBER_UNCOMPRESSED_BYTES)?;
+                if let Ok(xml) = String::from_utf8(raw) {
                     let (mut tris, maybe_app) = parse_3mf_model_xml(&xml);
                     all_triangles.append(&mut tris);
                     if slicer_name.is_none() {
@@ -51,9 +76,10 @@ pub fn parse_3mf(bytes: &[u8]) -> Result<ParsedGeometry> {
                 || lower == "metadata/thumbnail.png"
                 || lower == "thumbnail/thumbnail.png")
         {
-            if let Ok(mut entry) = archive.by_name(name) {
-                let mut buf = Vec::new();
-                if entry.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
+            if let Ok(entry) = archive.by_name(name) {
+                validate_member_bounds(entry.compressed_size(), entry.size())?;
+                let buf = read_bounded_bytes(entry, MAX_3MF_THUMBNAIL_BYTES)?;
+                if !buf.is_empty() {
                     embedded_thumbnail_png = Some(buf);
                 }
             }
@@ -67,10 +93,10 @@ pub fn parse_3mf(bytes: &[u8]) -> Result<ParsedGeometry> {
                 .parse::<i32>()
                 .unwrap_or((plates.len() + 1) as i32);
 
-            if let Ok(mut entry) = archive.by_name(name) {
-                let mut content = String::new();
-                if entry.read_to_string(&mut content).is_ok() {
-                    if let Ok(json) = serde_json::from_str::<Value>(&content) {
+            if let Ok(entry) = archive.by_name(name) {
+                validate_member_bounds(entry.compressed_size(), entry.size())?;
+                let raw = read_bounded_bytes(entry, MAX_3MF_META_BYTES)?;
+                if let Ok(json) = serde_json::from_slice::<Value>(&raw) {
                         let filament_colors = json
                             .get("filament_colors")
                             .and_then(|v| v.as_array())
@@ -99,13 +125,13 @@ pub fn parse_3mf(bytes: &[u8]) -> Result<ParsedGeometry> {
                     }
                 }
             }
-        }
 
         // 4. Bambu / Orca slice_info.config XML (plate estimates & filament weights)
         if lower == "metadata/slice_info.config" {
-            if let Ok(mut entry) = archive.by_name(name) {
-                let mut xml = String::new();
-                if entry.read_to_string(&mut xml).is_ok() {
+            if let Ok(entry) = archive.by_name(name) {
+                validate_member_bounds(entry.compressed_size(), entry.size())?;
+                let raw = read_bounded_bytes(entry, MAX_3MF_META_BYTES)?;
+                if let Ok(xml) = String::from_utf8(raw) {
                     let (mut slice_plates, mut slice_filaments) = parse_slice_info_xml(&xml);
                     if plates.is_empty() {
                         plates.append(&mut slice_plates);

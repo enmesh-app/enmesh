@@ -132,13 +132,18 @@ fn parse_fusion_inner(bytes: &[u8], depth: usize) -> Result<ParsedGeometry> {
         }
     }
 
-    // For .f3z containers, extract nested .f3d metadata independently of whether an outer
-    // preview PNG was already found, while keeping the outer thumbnail if present.
-    if depth == 0 && (preview_png.is_none() || design_name.is_none() || format_version.is_none()) {
+    // For .f3z containers, extract nested .f3d metadata and fallback mesh geometry independently
+    // of whether an outer preview PNG was already found, while keeping outer assets if present.
+    if depth == 0
+        && (preview_png.is_none()
+            || design_name.is_none()
+            || format_version.is_none()
+            || embedded_mesh.is_none())
+    {
         if let Some(nested) = nested_f3d_bytes {
-            if let Ok(child) = parse_fusion_inner(&nested, depth + 1) {
+            if let Ok(mut child) = parse_fusion_inner(&nested, depth + 1) {
                 if preview_png.is_none() {
-                    preview_png = child.embedded_thumbnail_png;
+                    preview_png = child.embedded_thumbnail_png.take();
                 }
                 if design_name.is_none() {
                     design_name = child.cad_metadata.as_ref().and_then(|m| m.design_name.clone());
@@ -149,12 +154,15 @@ fn parse_fusion_inner(bytes: &[u8], depth: usize) -> Result<ParsedGeometry> {
                         .as_ref()
                         .and_then(|m| m.format_version.clone());
                 }
-                if let Some(meta) = child.cad_metadata {
+                if let Some(meta) = child.cad_metadata.take() {
                     for comp in meta.components {
                         if !components.contains(&comp) {
                             components.push(comp);
                         }
                     }
+                }
+                if embedded_mesh.is_none() && !child.triangles.is_empty() {
+                    embedded_mesh = Some(child);
                 }
             }
         }
