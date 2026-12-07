@@ -18,3 +18,19 @@ Capture saves one model or archive to a Hub workspace. It creates a Model Set wi
 Repeat the pairing steps for each workspace. A key grants access to one workspace. Capture asks for access to a source host before it downloads a file. The browser supplies site cookies for the download.
 
 The model limit is 64 MiB. The cover image limit is 8 MiB. Keep the Capture tab open until Hub confirms the save.
+
+## Capture page details
+
+Capture reads model links and metadata from the active page. It can suggest a title, creator, cover, and license. Review these fields before capture. If the site uses a download button with no file link, use the site's download button. Then select the downloaded file in Capture.
+
+Capture can record a noncommercial license as personal use only. It keeps commercial rights unverified until you review them. A tier label on a page does not prove that you hold a license.
+
+## Enable Jev suggestions
+
+1. Set `TYPESAFE_API_KEY` on the Hub server.
+2. Set `ENMESH_TYPESAFE_CAPTURE_SELECTION=true` on the Hub server.
+3. Restart Hub.
+4. In Capture, open Source and rights.
+5. Click Suggest metadata with Jev.
+
+When you click the button, Hub sends the candidate titles, creator names, and tier labels to TypeSafe. If a suggestion is unavailable, you can still enter details and capture the model.

@@ -457,6 +457,18 @@ export const BulkFileEditSchema = z.object({
 export type BulkFileEdit = z.infer<typeof BulkFileEditSchema>;
 
 export const CAPTURE_SCOPE = "capture:write";
+export const CaptureCandidatesSchema = z.object({
+  titles: z.array(z.string().trim().min(1).max(200)).max(6),
+  creators: z.array(z.string().trim().min(1).max(160)).max(6),
+  merchantLabels: z.array(z.string().trim().min(1).max(160)).max(6),
+}).strict();
+export type CaptureCandidates = z.infer<typeof CaptureCandidatesSchema>;
+export type CaptureSuggestions = {
+  enabled: boolean;
+  title?: string;
+  creator?: string;
+  merchantLabel?: string;
+};
 const CaptureUploadIdSchema = z.string().regex(/^[A-Za-z0-9_-]{24}$/);
 export const CompleteCaptureSchema = z.object({
   uploadId: CaptureUploadIdSchema,

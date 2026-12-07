@@ -34,6 +34,7 @@ export interface AppConfig {
     model: string;
     rerankEnabled: boolean;
     licenseTriageEnabled: boolean;
+    captureSelectionEnabled: boolean;
   };
 }
 
@@ -85,6 +86,10 @@ export function loadConfig(): AppConfig {
       licenseTriageEnabled: Boolean(
         process.env.TYPESAFE_API_KEY?.trim() &&
           process.env.ENMESH_TYPESAFE_LICENSE_TRIAGE === "true",
+      ),
+      captureSelectionEnabled: Boolean(
+        process.env.TYPESAFE_API_KEY?.trim() &&
+          process.env.ENMESH_TYPESAFE_CAPTURE_SELECTION === "true",
       ),
     },
   };

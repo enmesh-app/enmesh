@@ -8,11 +8,13 @@ import {
   MAX_COVER_BYTES,
   MAX_MODEL_BYTES,
   pair,
+  suggestCaptureMetadata,
   uploadChunks,
   uploadId,
   type Connection,
   type Upload,
 } from "./client.js";
+import { inferCaptureLicense } from "./extractors/licensing.js";
 import "./capture.css";
 
 const connectionsKey = "connections";
@@ -29,6 +31,7 @@ const forgetButton = byId<HTMLButtonElement>("forget-workspace");
 const addButton = byId<HTMLButtonElement>("add-workspace");
 let connections: Connection[] = [];
 let busy = false;
+let sourceCandidates: SourcePage["candidates"];
 let pending:
   | { fingerprint: string; model?: Upload; cover?: Upload; modelSent?: boolean; coverSent?: boolean }
   | undefined;
@@ -71,6 +74,41 @@ function errorText(error: unknown) {
     ? error.message
     : "The connection failed. Check the address and try again.";
 }
+
+const suggestButton = byId<HTMLButtonElement>("suggest-metadata");
+suggestButton.addEventListener("click", async () => {
+  const connection = connections.find((candidate) => connectionId(candidate) === workspace.value);
+  if (!connection || !sourceCandidates || busy) return;
+  const originalTitle = input("model-name").value;
+  const originalCreator = input("creator").value;
+  suggestButton.disabled = true;
+  setStatus("suggestion-status", "Checking page candidates…");
+  try {
+    const suggestion = await suggestCaptureMetadata(connection, sourceCandidates);
+    if (workspace.value !== connectionId(connection)) {
+      setStatus("suggestion-status", "");
+      return;
+    }
+    if (!suggestion.enabled) {
+      setStatus("suggestion-status", "Jev suggestions are disabled in Hub.");
+      return;
+    }
+    if (suggestion.title && input("model-name").value === originalTitle) {
+      input("model-name").value = suggestion.title;
+    }
+    if (suggestion.creator && input("creator").value === originalCreator) {
+      input("creator").value = suggestion.creator;
+    }
+    const message = suggestion.merchantLabel
+      ? `Page tier label “${suggestion.merchantLabel}”. Review your license before you change usage rights.`
+      : "Review the model title and creator before capture.";
+    setStatus("suggestion-status", message);
+  } catch {
+    setStatus("suggestion-status", "Suggestions are unavailable. You can still enter details and capture the model.", true);
+  } finally {
+    suggestButton.disabled = false;
+  }
+});
 
 pairForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -221,12 +259,19 @@ async function initialize() {
   const source = (await browser.storage.session.get(id))[id] as SourcePage | undefined;
   await browser.storage.session.remove(id);
   if (!source) return;
+  sourceCandidates = source.candidates;
   input("model-name").value = (source.title ?? "").slice(0, 200);
   input("source-url").value = source.url ?? "";
   input("creator").value = (source.creator ?? "").slice(0, 160);
   input("cover").value = source.cover ?? "";
-  const directFile = source.url && /\.(stl|3mf|obj|step|stp|zip|7z)(?:[?#]|$)/i.test(source.url);
-  input("download").value = source.download ?? (directFile ? source.url! : "");
+  input("download").value = source.download ?? "";
+  byId("download-options").replaceChildren(
+    ...(source.downloads ?? []).map((url) => new Option(url, url)),
+  );
+  const license = inferCaptureLicense(source.licenses ?? []);
+  rights.value = license.usageRights;
+  if (license.licenseSpdx !== "UNKNOWN") input("license").value = license.licenseSpdx;
+  byId("metadata-tools").hidden = !sourceCandidates || !Object.values(sourceCandidates).some((items) => items.length);
 }
 
 void initialize().catch((error) => setStatus("pair-status", errorText(error), true));

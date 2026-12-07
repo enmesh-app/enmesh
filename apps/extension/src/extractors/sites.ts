@@ -1,0 +1,88 @@
+export interface PageSelectors {
+  title?: string;
+  creator?: string;
+  attachmentLinks?: string;
+  licenses?: string;
+  merchant?: string;
+}
+
+const sites: Array<{ hosts: string[]; path?: RegExp; selectors: PageSelectors }> = [
+  {
+    hosts: ["printables.com"],
+    selectors: {
+      title: '[data-testid="print-detail-title"], main h1',
+      creator: 'main [itemprop="author"], main a[href^="/@"]',
+      licenses: 'main [data-testid="license"], main a[href*="creativecommons.org/licenses/"]',
+    },
+  },
+  {
+    hosts: ["makerworld.com"],
+    selectors: {
+      title: '[data-testid="model-title"], main h1',
+      creator: 'main [itemprop="author"], main a[href*="/@"]',
+      licenses: 'main [data-testid="model-license"], main a[href*="/license/"]',
+    },
+  },
+  {
+    hosts: ["thingiverse.com"],
+    selectors: {
+      title: '[data-testid="thing-name"], main h1',
+      creator: 'main [itemprop="author"], main a[href$="/designs"]',
+      attachmentLinks: 'main a[href*="/thing:"][href$="/zip"], main a[href^="/download:"]',
+      licenses: 'main [itemprop="license"], main a[href*="creativecommons.org/"]',
+    },
+  },
+  {
+    hosts: ["patreon.com"],
+    selectors: {
+      title: '[data-tag="post-title"], main h1',
+      creator: '[data-tag="creator-name"], main [itemprop="author"]',
+      attachmentLinks: 'a[data-tag="attachment"]',
+      licenses: 'main [data-tag="post-license"]',
+      merchant: '[data-tag="membership-tier"], [data-tag="post-tier"]',
+    },
+  },
+  {
+    hosts: ["cults3d.com"],
+    selectors: {
+      title: 'main [itemprop="name"], main h1',
+      creator: 'main [itemprop="author"], main a[href*="/users/"]',
+      licenses: 'main a[href*="/licenses"], main [itemprop="license"]',
+    },
+  },
+  {
+    hosts: ["myminifactory.com"],
+    selectors: {
+      title: 'main h1, [data-testid="object-title"], [data-testid="tribe-post-title"]',
+      creator: 'main [itemprop="author"], main a[href*="/users/"]',
+      licenses: 'main [itemprop="license"], main [data-testid="object-license"]',
+      merchant: 'main [data-testid="tribe-tier"], main [data-testid="membership-tier"]',
+    },
+  },
+  {
+    hosts: ["thangs.com"],
+    selectors: {
+      title: '[data-testid="model-title"], main h1',
+      creator: 'main [itemprop="author"], main a[href^="/designer/"]',
+      licenses: 'main [itemprop="license"], main [data-testid="model-license"]',
+      merchant: 'main [data-testid="membership-tier"]',
+    },
+  },
+  {
+    hosts: ["github.com"],
+    path: /^\/[^/]+\/[^/]+\/releases(?:\/|$)/,
+    selectors: {
+      title: 'main [data-test-selector="release-card-header"] h2, main h1',
+      creator: 'main .release-header a[data-hovercard-type="user"], main a.author',
+      attachmentLinks: 'main a[href*="/releases/download/"][download]',
+    },
+  },
+];
+
+export function selectorsForPage(url: URL): PageSelectors {
+  const hostname = url.hostname.toLowerCase();
+  return sites.find(({ hosts, path }) =>
+    hosts.some((host) => hostname === host || hostname.endsWith(`.${host}`)) &&
+    (!path || path.test(url.pathname)),
+  )?.selectors ?? {};
+}

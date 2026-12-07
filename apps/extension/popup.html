@@ -39,7 +39,8 @@
         <fieldset>
           <legend>Capture to Managed Inbox</legend>
           <label>Model name <input id="model-name" maxlength="200" required /></label>
-          <label>Download URL <input id="download" type="url" placeholder="https://example.com/model.stl" /></label>
+          <label>Download URL <input id="download" type="url" list="download-options" placeholder="https://example.com/model.stl" /></label>
+          <datalist id="download-options"></datalist>
           <label>Or select a local model <input id="local-file" type="file" /></label>
           <details id="capture-details">
             <summary>Source and rights</summary>
@@ -51,6 +52,11 @@
               <label>Usage rights <select id="rights"></select></label>
               <label>Rights holder <input id="rights-holder" maxlength="200" /></label>
               <label>License <input id="license" maxlength="64" placeholder="UNKNOWN" /></label>
+              <div id="metadata-tools" hidden>
+                <button type="button" id="suggest-metadata" class="secondary">Suggest metadata with Jev</button>
+                <p>Hub sends candidate titles, creators, and tier labels to TypeSafe when you use this button.</p>
+                <p id="suggestion-status" role="status"></p>
+              </div>
             </div>
           </details>
           <div class="actions">

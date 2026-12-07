@@ -150,7 +150,8 @@ export async function requireAuth(c: Context<{ Variables: AppVariables }>, next:
         (path === "/api/v1/storage/upload" && c.req.method === "POST") ||
         (/^\/api\/v1\/storage\/upload\/[A-Za-z0-9_-]{24}$/.test(path) &&
           ["GET", "HEAD", "PATCH"].includes(c.req.method)) ||
-        (path === "/api/v1/storage/captures" && c.req.method === "POST");
+        ((path === "/api/v1/storage/captures" || path === "/api/v1/storage/captures/suggestions") &&
+          c.req.method === "POST");
       if (!isCaptureRequest || (requestedOrgId && requestedOrgId !== keyRow.orgId)) {
         return c.json({ error: "This API key only permits Capture in its paired workspace." }, 403);
       }

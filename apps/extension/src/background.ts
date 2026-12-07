@@ -1,4 +1,6 @@
-import { browser, type SourcePage } from "./browser.js";
+import { browser, webUrl, type SourcePage } from "./browser.js";
+import { extractPage } from "./extractors/page.js";
+import { selectorsForPage } from "./extractors/sites.js";
 
 browser.action.onClicked.addListener(async (tab) => {
   const source: SourcePage = {};
@@ -9,18 +11,8 @@ browser.action.onClicked.addListener(async (tab) => {
       try {
         const [page] = await browser.scripting.executeScript({
           target: { tabId: tab.id },
-          func: () => ({
-            title:
-              document.querySelector('meta[property="og:title"]')?.getAttribute("content") ??
-              document.title,
-            url: location.href,
-            creator: document.querySelector('meta[name="author"]')?.getAttribute("content") ?? undefined,
-            cover:
-              document.querySelector('meta[property="og:image"]')?.getAttribute("content") ?? undefined,
-            download: Array.from(document.querySelectorAll<HTMLAnchorElement>("a[download]")).find(
-              (link) => /\.(stl|3mf|obj|step|stp|zip|7z)(?:[?#]|$)/i.test(link.href),
-            )?.href,
-          }),
+          func: extractPage,
+          args: [selectorsForPage(webUrl(tab.url))],
         });
         Object.assign(source, page?.result);
       } catch {
