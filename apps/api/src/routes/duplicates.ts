@@ -149,6 +149,7 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       string,
       { matchStage: number; resolutionStatus: string; openGroupIds: Set<string> }
     >();
+    const sameStageGroupByFile = new Map<string, string>();
     if (existingGroups.length > 0) {
       const groupMeta = new Map(existingGroups.map((g) => [g.id, g]));
       const existingItems = await tx
@@ -195,6 +196,17 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       for (const [gid, members] of byGroup.entries()) {
         const meta = groupMeta.get(gid);
         if (!meta) continue;
+        if (
+          meta.matchStage <= 4 &&
+          (meta.resolutionStatus === "auto_grouped" || meta.resolutionStatus === "open")
+        ) {
+          for (const fid of members) {
+            const key = `${meta.matchStage}:${fid}`;
+            if (!sameStageGroupByFile.has(key)) {
+              sameStageGroupByFile.set(key, gid);
+            }
+          }
+        }
         for (let i = 0; i < members.length; i++) {
           for (let j = i + 1; j < members.length; j++) {
             const key = pairKey(members[i]!, members[j]!);
@@ -255,6 +267,20 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       }
       if (!anyNewOrUpgraded) return;
 
+      // For hash-bucket stages (1-4), extend an existing same-stage group instead of
+      // creating overlapping groups when additional copies are indexed later.
+      const existingSameStageIds: string[] = [];
+      if (matchStage <= 4) {
+        const seenGid = new Set<string>();
+        for (const fid of members) {
+          const gid = sameStageGroupByFile.get(`${matchStage}:${fid}`);
+          if (gid && !seenGid.has(gid)) {
+            seenGid.add(gid);
+            existingSameStageIds.push(gid);
+          }
+        }
+      }
+
       if (supersededOpenGroupIds.size > 0) {
         await tx
           .delete(duplicateGroups)
@@ -267,37 +293,69 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
           );
       }
 
-      const [group] = await tx
-        .insert(duplicateGroups)
-        .values({
-          orgId,
-          matchStage,
-          confidence,
-          resolutionStatus,
-        })
-        .returning({ id: duplicateGroups.id });
+      let groupId: string;
+      if (existingSameStageIds.length > 0) {
+        groupId = existingSameStageIds[0]!;
+        if (existingSameStageIds.length > 1) {
+          await tx
+            .delete(duplicateGroups)
+            .where(
+              and(
+                eq(duplicateGroups.orgId, orgId),
+                inArray(duplicateGroups.id, existingSameStageIds.slice(1)),
+              ),
+            );
+        }
+        await tx
+          .insert(duplicateGroupItems)
+          .values(
+            members.map((fileEntryId) => ({
+              groupId,
+              fileEntryId,
+              isPrimary: false,
+            })),
+          )
+          .onConflictDoNothing();
+      } else {
+        const [group] = await tx
+          .insert(duplicateGroups)
+          .values({
+            orgId,
+            matchStage,
+            confidence,
+            resolutionStatus,
+          })
+          .returning({ id: duplicateGroups.id });
 
-      if (!group) return;
+        if (!group) return;
+        groupId = group.id;
+
+        await tx
+          .insert(duplicateGroupItems)
+          .values(
+            members.map((fileEntryId, idx) => ({
+              groupId,
+              fileEntryId,
+              isPrimary: idx === 0,
+            })),
+          )
+          .onConflictDoNothing();
+
+        groupsCreated += 1;
+        byStage[matchStage] = (byStage[matchStage] ?? 0) + 1;
+      }
+
+      if (matchStage <= 4) {
+        for (const fid of members) {
+          sameStageGroupByFile.set(`${matchStage}:${fid}`, groupId);
+        }
+      }
 
       for (const key of pairKeys) {
         const openGroupIds = new Set<string>();
-        if (resolutionStatus === "open") openGroupIds.add(group.id);
+        if (resolutionStatus === "open") openGroupIds.add(groupId);
         seenPairs.set(key, { matchStage, resolutionStatus, openGroupIds });
       }
-
-      await tx
-        .insert(duplicateGroupItems)
-        .values(
-          members.map((fileEntryId, idx) => ({
-            groupId: group.id,
-            fileEntryId,
-            isPrimary: idx === 0,
-          })),
-        )
-        .onConflictDoNothing();
-
-      groupsCreated += 1;
-      byStage[matchStage] = (byStage[matchStage] ?? 0) + 1;
     };
 
     // Stage 1 (loose-to-loose) & Stage 2 (archive-member / cross-archive) exact SHA-256 duplicates

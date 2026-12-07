@@ -208,7 +208,12 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         open_group_ids: HashSet<Uuid>,
     }
     let mut seen_pairs: HashMap<(Uuid, Uuid), SeenPairMeta> = HashMap::new();
+    let mut same_stage_group_by_file: HashMap<(i32, Uuid), Uuid> = HashMap::new();
     for (gid, fa, fb, stage, status) in existing_pairs {
+        if stage <= 4 && (status == "auto_grouped" || status == "open") {
+            same_stage_group_by_file.entry((stage, fa)).or_insert(gid);
+            same_stage_group_by_file.entry((stage, fb)).or_insert(gid);
+        }
         let entry = seen_pairs.entry((fa, fb)).or_insert_with(|| SeenPairMeta {
             match_stage: stage,
             resolution_status: status.clone(),
@@ -225,11 +230,12 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
     let mut created_groups = 0usize;
 
     // Checks whether `members` introduces a new pair or upgrades an open weaker-stage pair.
-    // Returns Some(superseded_open_group_ids) when a group should be inserted.
+    // Returns Some((superseded_open_group_ids, existing_same_stage_group_ids)) when action is needed.
     let prepare_group = |seen: &HashMap<(Uuid, Uuid), SeenPairMeta>,
+                         same_stage: &HashMap<(i32, Uuid), Uuid>,
                          match_stage: i32,
                          members: &[Uuid]|
-     -> Option<Vec<Uuid>> {
+     -> Option<(Vec<Uuid>, Vec<Uuid>)> {
         if members.len() < 2 {
             return None;
         }
@@ -253,18 +259,34 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                 }
             }
         }
-        if any_new_or_upgraded {
-            Some(superseded.into_iter().collect())
-        } else {
-            None
+        if !any_new_or_upgraded {
+            return None;
         }
+        let mut existing_same_stage: Vec<Uuid> = Vec::new();
+        if match_stage <= 4 {
+            let mut seen_gid: HashSet<Uuid> = HashSet::new();
+            for &fid in members {
+                if let Some(&gid) = same_stage.get(&(match_stage, fid)) {
+                    if seen_gid.insert(gid) {
+                        existing_same_stage.push(gid);
+                    }
+                }
+            }
+        }
+        Some((superseded.into_iter().collect(), existing_same_stage))
     };
 
     let record_seen = |seen: &mut HashMap<(Uuid, Uuid), SeenPairMeta>,
+                       same_stage: &mut HashMap<(i32, Uuid), Uuid>,
                        group_id: Uuid,
                        match_stage: i32,
                        status: &str,
                        members: &[Uuid]| {
+        if match_stage <= 4 {
+            for &fid in members {
+                same_stage.insert((match_stage, fid), group_id);
+            }
+        }
         for i in 0..members.len() {
             for j in (i + 1)..members.len() {
                 let pair = if members[i] < members[j] {
@@ -304,11 +326,31 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                     .is_some()
             });
             let stage = if has_archived { 2 } else { 1 };
-            if let Some(superseded) = prepare_group(&seen_pairs, stage, members) {
+            if let Some((superseded, existing_same)) =
+                prepare_group(&seen_pairs, &same_stage_group_by_file, stage, members)
+            {
                 retire_open_groups(&mut tx, job.org_id, &superseded).await?;
-                let gid = insert_group(&mut tx, job.org_id, stage, 1.0, "auto_grouped", members).await?;
-                record_seen(&mut seen_pairs, gid, stage, "auto_grouped", members);
-                created_groups += 1;
+                let (gid, created) = upsert_group(
+                    &mut tx,
+                    job.org_id,
+                    stage,
+                    1.0,
+                    "auto_grouped",
+                    members,
+                    &existing_same,
+                )
+                .await?;
+                record_seen(
+                    &mut seen_pairs,
+                    &mut same_stage_group_by_file,
+                    gid,
+                    stage,
+                    "auto_grouped",
+                    members,
+                );
+                if created {
+                    created_groups += 1;
+                }
             }
         }
     }
@@ -328,11 +370,31 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
     }
     for members in by_manifest.values() {
         if members.len() >= 2 {
-            if let Some(superseded) = prepare_group(&seen_pairs, 3, members) {
+            if let Some((superseded, existing_same)) =
+                prepare_group(&seen_pairs, &same_stage_group_by_file, 3, members)
+            {
                 retire_open_groups(&mut tx, job.org_id, &superseded).await?;
-                let gid = insert_group(&mut tx, job.org_id, 3, 0.95, "open", members).await?;
-                record_seen(&mut seen_pairs, gid, 3, "open", members);
-                created_groups += 1;
+                let (gid, created) = upsert_group(
+                    &mut tx,
+                    job.org_id,
+                    3,
+                    0.95,
+                    "open",
+                    members,
+                    &existing_same,
+                )
+                .await?;
+                record_seen(
+                    &mut seen_pairs,
+                    &mut same_stage_group_by_file,
+                    gid,
+                    3,
+                    "open",
+                    members,
+                );
+                if created {
+                    created_groups += 1;
+                }
             }
         }
     }
@@ -349,11 +411,31 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         if members.len() >= 2 {
             let same_scale = all_same_physical_scale(members, &dims_by_id);
             let status = if same_scale { "auto_grouped" } else { "open" };
-            if let Some(superseded) = prepare_group(&seen_pairs, 4, members) {
+            if let Some((superseded, existing_same)) =
+                prepare_group(&seen_pairs, &same_stage_group_by_file, 4, members)
+            {
                 retire_open_groups(&mut tx, job.org_id, &superseded).await?;
-                let gid = insert_group(&mut tx, job.org_id, 4, 0.98, status, members).await?;
-                record_seen(&mut seen_pairs, gid, 4, status, members);
-                created_groups += 1;
+                let (gid, created) = upsert_group(
+                    &mut tx,
+                    job.org_id,
+                    4,
+                    0.98,
+                    status,
+                    members,
+                    &existing_same,
+                )
+                .await?;
+                record_seen(
+                    &mut seen_pairs,
+                    &mut same_stage_group_by_file,
+                    gid,
+                    4,
+                    status,
+                    members,
+                );
+                if created {
+                    created_groups += 1;
+                }
             }
         }
     }
@@ -393,12 +475,32 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
 
     for vp in vector_pairs {
         let members = [vp.file_a, vp.file_b];
-        if let Some(superseded) = prepare_group(&seen_pairs, 5, &members) {
+        if let Some((superseded, existing_same)) =
+            prepare_group(&seen_pairs, &same_stage_group_by_file, 5, &members)
+        {
             retire_open_groups(&mut tx, job.org_id, &superseded).await?;
             let conf = vp.similarity.clamp(0.0, 1.0);
-            let gid = insert_group(&mut tx, job.org_id, 5, conf, "open", &members).await?;
-            record_seen(&mut seen_pairs, gid, 5, "open", &members);
-            created_groups += 1;
+            let (gid, created) = upsert_group(
+                &mut tx,
+                job.org_id,
+                5,
+                conf,
+                "open",
+                &members,
+                &existing_same,
+            )
+            .await?;
+            record_seen(
+                &mut seen_pairs,
+                &mut same_stage_group_by_file,
+                gid,
+                5,
+                "open",
+                &members,
+            );
+            if created {
+                created_groups += 1;
+            }
         }
     }
 
@@ -430,11 +532,31 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                 let jaccard = (inter as f64) / (union as f64);
                 if jaccard >= 0.5 {
                     let members = [assembly_sets[i].0, assembly_sets[j].0];
-                    if let Some(superseded) = prepare_group(&seen_pairs, 6, &members) {
+                    if let Some((superseded, existing_same)) =
+                        prepare_group(&seen_pairs, &same_stage_group_by_file, 6, &members)
+                    {
                         retire_open_groups(&mut tx, job.org_id, &superseded).await?;
-                        let gid = insert_group(&mut tx, job.org_id, 6, jaccard, "open", &members).await?;
-                        record_seen(&mut seen_pairs, gid, 6, "open", &members);
-                        created_groups += 1;
+                        let (gid, created) = upsert_group(
+                            &mut tx,
+                            job.org_id,
+                            6,
+                            jaccard,
+                            "open",
+                            &members,
+                            &existing_same,
+                        )
+                        .await?;
+                        record_seen(
+                            &mut seen_pairs,
+                            &mut same_stage_group_by_file,
+                            gid,
+                            6,
+                            "open",
+                            &members,
+                        );
+                        if created {
+                            created_groups += 1;
+                        }
                     }
                 }
             }
@@ -487,11 +609,31 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                     match (pack_list[i].archive_id, pack_list[j].archive_id) {
                         (Some(a), Some(b)) => {
                             let members = [a, b];
-                            if let Some(superseded) = prepare_group(&seen_pairs, 7, &members) {
+                            if let Some((superseded, existing_same)) =
+                                prepare_group(&seen_pairs, &same_stage_group_by_file, 7, &members)
+                            {
                                 retire_open_groups(&mut tx, job.org_id, &superseded).await?;
-                                let gid = insert_group(&mut tx, job.org_id, 7, jaccard, "open", &members).await?;
-                                record_seen(&mut seen_pairs, gid, 7, "open", &members);
-                                created_groups += 1;
+                                let (gid, created) = upsert_group(
+                                    &mut tx,
+                                    job.org_id,
+                                    7,
+                                    jaccard,
+                                    "open",
+                                    &members,
+                                    &existing_same,
+                                )
+                                .await?;
+                                record_seen(
+                                    &mut seen_pairs,
+                                    &mut same_stage_group_by_file,
+                                    gid,
+                                    7,
+                                    "open",
+                                    &members,
+                                );
+                                if created {
+                                    created_groups += 1;
+                                }
                             }
                         }
                         _ => {
@@ -503,11 +645,34 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                                 ) {
                                     if id_a != id_b {
                                         let members = [id_a, id_b];
-                                        if let Some(superseded) = prepare_group(&seen_pairs, 7, &members) {
+                                        if let Some((superseded, existing_same)) = prepare_group(
+                                            &seen_pairs,
+                                            &same_stage_group_by_file,
+                                            7,
+                                            &members,
+                                        ) {
                                             retire_open_groups(&mut tx, job.org_id, &superseded).await?;
-                                            let gid = insert_group(&mut tx, job.org_id, 7, jaccard, "open", &members).await?;
-                                            record_seen(&mut seen_pairs, gid, 7, "open", &members);
-                                            created_groups += 1;
+                                            let (gid, created) = upsert_group(
+                                                &mut tx,
+                                                job.org_id,
+                                                7,
+                                                jaccard,
+                                                "open",
+                                                &members,
+                                                &existing_same,
+                                            )
+                                            .await?;
+                                            record_seen(
+                                                &mut seen_pairs,
+                                                &mut same_stage_group_by_file,
+                                                gid,
+                                                7,
+                                                "open",
+                                                &members,
+                                            );
+                                            if created {
+                                                created_groups += 1;
+                                            }
                                         }
                                     }
                                 }
@@ -547,14 +712,44 @@ async fn retire_open_groups(
     Ok(())
 }
 
-async fn insert_group(
+async fn upsert_group(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     org_id: Uuid,
     match_stage: i32,
     confidence: f64,
     resolution_status: &str,
     members: &[Uuid],
-) -> Result<Uuid> {
+    existing_same_stage_ids: &[Uuid],
+) -> Result<(Uuid, bool)> {
+    if let Some(&target_id) = existing_same_stage_ids.first() {
+        if existing_same_stage_ids.len() > 1 {
+            sqlx::query(
+                r#"
+                DELETE FROM duplicate_groups
+                WHERE org_id = $1 AND id = ANY($2)
+                "#,
+            )
+            .bind(org_id)
+            .bind(&existing_same_stage_ids[1..])
+            .execute(&mut **tx)
+            .await?;
+        }
+        for file_id in members {
+            sqlx::query(
+                r#"
+                INSERT INTO duplicate_group_items (group_id, file_entry_id, is_primary)
+                VALUES ($1, $2, FALSE)
+                ON CONFLICT (group_id, file_entry_id) DO NOTHING
+                "#,
+            )
+            .bind(target_id)
+            .bind(file_id)
+            .execute(&mut **tx)
+            .await?;
+        }
+        return Ok((target_id, false));
+    }
+
     let group_id: Uuid = sqlx::query_scalar(
         r#"
         INSERT INTO duplicate_groups (org_id, match_stage, confidence, resolution_status)
@@ -584,7 +779,7 @@ async fn insert_group(
         .await?;
     }
 
-    Ok(group_id)
+    Ok((group_id, true))
 }
 
 fn parse_sorted_dims(val: Option<&Value>) -> Option<[f64; 3]> {

@@ -362,7 +362,41 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
     expect(listB.status).toBe(200);
     expect(((await listB.json()) as { items: unknown[] }).items).toHaveLength(0);
 
-    // Replacing a Stage 1 file's content invalidates the stale auto_grouped group on rescan
+    // Adding a 3rd copy with the same SHA-256 extends the existing Stage 1 group instead of duplicating it
+    await withOrgTx(orgAId, async (tx) => {
+      const [first] = await tx
+        .select({ storageSourceId: fileEntries.storageSourceId })
+        .from(fileEntries)
+        .where(eq(fileEntries.relativePath, "s1/copy1.stl"))
+        .limit(1);
+      await tx.insert(fileEntries).values({
+        orgId: orgAId,
+        storageSourceId: first!.storageSourceId,
+        relativePath: "s1/copy3.stl",
+        filename: "copy3.stl",
+        format: "stl",
+        category: "mesh",
+        sizeBytes: 1000,
+        sha256: `sha-exact-${suffix}`,
+      });
+    });
+    const extendScan = await app.request("/api/v1/duplicates/scan?sync=true", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
+    expect(extendScan.status).toBe(200);
+    expect(((await extendScan.json()) as { groupsCreated: number }).groupsCreated).toBe(0);
+    const listAfterExtend = await app.request("/api/v1/duplicates?stage=1", {
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
+    const stage1AfterExtend = (
+      (await listAfterExtend.json()) as { items: Array<{ items: unknown[] }> }
+    ).items;
+    expect(stage1AfterExtend).toHaveLength(1);
+    expect(stage1AfterExtend[0]!.items).toHaveLength(3);
+
+    // Replacing a Stage 1 file's content invalidates the stale 3-member auto_grouped group on rescan
+    // and re-groups the remaining 2 identical copies cleanly
     await withOrgTx(orgAId, async (tx) => {
       await tx
         .update(fileEntries)
@@ -374,13 +408,15 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
       headers: { Authorization: `Bearer ${tokenA}` },
     });
     expect(postReplaceScan.status).toBe(200);
-    const listAfterReplace = await app.request("/api/v1/duplicates", {
+    const listAfterReplace = await app.request("/api/v1/duplicates?stage=1", {
       headers: { Authorization: `Bearer ${tokenA}` },
     });
-    const groupsAfterReplace = (
-      (await listAfterReplace.json()) as { items: Array<{ matchStage: number }> }
+    const stage1AfterReplace = (
+      (await listAfterReplace.json()) as { items: Array<{ items: Array<{ relativePath: string }> }> }
     ).items;
-    expect(groupsAfterReplace.find((g) => g.matchStage === 1)).toBeUndefined();
+    expect(stage1AfterReplace).toHaveLength(1);
+    expect(stage1AfterReplace[0]!.items).toHaveLength(2);
+    expect(stage1AfterReplace[0]!.items.map((i) => i.relativePath)).not.toContain("s1/copy1.stl");
   });
 
   it("supports optional TypeSafe Jev multimodal duplicate triage before merge prompts", async () => {
