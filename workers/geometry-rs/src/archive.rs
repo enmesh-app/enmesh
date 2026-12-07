@@ -81,8 +81,14 @@ pub fn sanitize_archive_inner_path(raw: &str) -> Result<Option<String>> {
     Ok(Some(joined))
 }
 
-/// Enforces member size and compression-ratio limits to block decompression bombs.
+/// Enforces member size and compression-ratio limits to block decompression bombs
+/// and oversized compressed payload fetches.
 pub fn validate_member_bounds(compressed_size: u64, uncompressed_size: u64) -> Result<()> {
+    if compressed_size > MAX_MEMBER_UNCOMPRESSED_BYTES {
+        bail!(
+            "archive member exceeds maximum compressed size ({compressed_size} > {MAX_MEMBER_UNCOMPRESSED_BYTES})"
+        );
+    }
     if uncompressed_size > MAX_MEMBER_UNCOMPRESSED_BYTES {
         bail!(
             "archive member exceeds maximum uncompressed size ({uncompressed_size} > {MAX_MEMBER_UNCOMPRESSED_BYTES})"

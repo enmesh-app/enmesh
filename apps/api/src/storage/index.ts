@@ -161,14 +161,19 @@ function parseTarSize(field: Buffer): number {
 }
 
 function parsePaxPath(paxBytes: Buffer): string | null {
-  const text = paxBytes.toString("utf8");
   let pos = 0;
-  while (pos < text.length) {
-    const spaceIdx = text.indexOf(" ", pos);
+  while (pos < paxBytes.length) {
+    const spaceIdx = paxBytes.indexOf(0x20, pos);
     if (spaceIdx <= pos) break;
-    const recLen = Number.parseInt(text.slice(pos, spaceIdx), 10);
-    if (!Number.isFinite(recLen) || recLen <= 0) break;
-    const record = text.slice(spaceIdx + 1, pos + recLen).replace(/\n$/, "");
+    const lenText = paxBytes.subarray(pos, spaceIdx).toString("ascii");
+    const recLen = Number.parseInt(lenText, 10);
+    if (!Number.isFinite(recLen) || recLen <= 0 || pos + recLen > paxBytes.length) break;
+    const payload = paxBytes.subarray(spaceIdx + 1, pos + recLen);
+    const trimmed =
+      payload.length > 0 && payload[payload.length - 1] === 0x0a
+        ? payload.subarray(0, payload.length - 1)
+        : payload;
+    const record = trimmed.toString("utf8");
     if (record.startsWith("path=")) {
       return record.slice("path=".length);
     }

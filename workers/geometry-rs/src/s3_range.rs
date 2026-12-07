@@ -279,9 +279,19 @@ impl RangeReader for S3RangeReader {
     }
 
     async fn read_range(&self, start: u64, end_inclusive: u64) -> Result<Vec<u8>> {
+        const MAX_RANGE_READ_BYTES: u64 = 132 * 1024 * 1024;
         if end_inclusive < start {
             return Ok(Vec::new());
         }
+        let requested_len = end_inclusive
+            .saturating_sub(start)
+            .saturating_add(1);
+        if requested_len > MAX_RANGE_READ_BYTES {
+            bail!(
+                "S3 Range GET request exceeds maximum allowed size ({requested_len} > {MAX_RANGE_READ_BYTES})"
+            );
+        }
+
         let key = self.cfg.full_key(&self.relative_path);
         let (url, host, canonical_uri) = self.cfg.base_host_and_path(Some(&key))?;
         let range_header = format!("bytes={start}-{end_inclusive}");
@@ -292,11 +302,24 @@ impl RangeReader for S3RangeReader {
             "",
             Some(&range_header),
         )?;
-        let resp = self.client.get(&url).headers(headers).send().await?;
+        let mut resp = self.client.get(&url).headers(headers).send().await?;
         if !(resp.status().is_success() || resp.status().as_u16() == 206) {
             bail!("S3 Range GET failed with HTTP {}", resp.status());
         }
-        Ok(resp.bytes().await?.to_vec())
+        let max_bytes = requested_len.min(MAX_RANGE_READ_BYTES) as usize;
+        if let Some(cl) = resp.content_length() {
+            if cl > max_bytes as u64 {
+                bail!("S3 Range GET response Content-Length ({cl}) exceeds requested limit ({max_bytes})");
+            }
+        }
+        let mut out = Vec::with_capacity(max_bytes.min(1024 * 1024));
+        while let Some(chunk) = resp.chunk().await? {
+            if out.len().saturating_add(chunk.len()) > max_bytes {
+                bail!("S3 Range GET response body exceeded requested limit ({max_bytes} bytes)");
+            }
+            out.extend_from_slice(&chunk);
+        }
+        Ok(out)
     }
 }
 
