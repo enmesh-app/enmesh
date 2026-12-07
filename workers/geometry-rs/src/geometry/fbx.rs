@@ -116,16 +116,7 @@ fn parse_fbx_binary(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
                 poly.push(Vec3::new(pt.x as f32, pt.y as f32, pt.z as f32));
             }
             if is_end {
-                if poly.len() >= 3 {
-                    let v0 = poly[0];
-                    for pair in poly[1..].windows(2) {
-                        local_tris.push(Triangle {
-                            a: v0,
-                            b: pair[0],
-                            c: pair[1],
-                        });
-                    }
-                }
+                triangulate_polygon(&poly, &mut local_tris);
                 poly.clear();
             }
         }
@@ -276,16 +267,7 @@ fn parse_fbx_ascii(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
                     poly.push(Vec3::new(verts[base], verts[base + 1], verts[base + 2]));
                 }
                 if is_end {
-                    if poly.len() >= 3 {
-                        let v0 = poly[0];
-                        for pair in poly[1..].windows(2) {
-                            triangles.push(Triangle {
-                                a: v0,
-                                b: pair[0],
-                                c: pair[1],
-                            });
-                        }
-                    }
+                    triangulate_polygon(&poly, &mut triangles);
                     poly.clear();
                 }
             }
@@ -589,6 +571,116 @@ fn mat4_mul(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
         }
     }
     out
+}
+
+/// Ear-clipping triangulator that accurately handles both convex and concave FBX faces.
+fn triangulate_polygon(poly: &[Vec3], out: &mut Vec<Triangle>) {
+    if poly.len() < 3 {
+        return;
+    }
+    if poly.len() == 3 {
+        out.push(Triangle {
+            a: poly[0],
+            b: poly[1],
+            c: poly[2],
+        });
+        return;
+    }
+
+    // Compute Newell polygon normal to pick the best 2D projection plane.
+    let mut nx = 0.0_f64;
+    let mut ny = 0.0_f64;
+    let mut nz = 0.0_f64;
+    for i in 0..poly.len() {
+        let cur = poly[i];
+        let next = poly[(i + 1) % poly.len()];
+        nx += ((cur.y - next.y) as f64) * ((cur.z + next.z) as f64);
+        ny += ((cur.z - next.z) as f64) * ((cur.x + next.x) as f64);
+        nz += ((cur.x - next.x) as f64) * ((cur.y + next.y) as f64);
+    }
+
+    let ax = nx.abs();
+    let ay = ny.abs();
+    let az = nz.abs();
+    let proj: Vec<(f64, f64)> = poly
+        .iter()
+        .map(|v| {
+            if ax >= ay && ax >= az {
+                (v.y as f64, v.z as f64)
+            } else if ay >= ax && ay >= az {
+                (v.z as f64, v.x as f64)
+            } else {
+                (v.x as f64, v.y as f64)
+            }
+        })
+        .collect();
+
+    // Determine 2D signed area to know whether polygon winding is CCW (>0) or CW (<0).
+    let mut signed_area2 = 0.0_f64;
+    for i in 0..proj.len() {
+        let (x0, y0) = proj[i];
+        let (x1, y1) = proj[(i + 1) % proj.len()];
+        signed_area2 += x0 * y1 - x1 * y0;
+    }
+    let orient = if signed_area2 >= 0.0 { 1.0_f64 } else { -1.0_f64 };
+
+    let cross2 = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| -> f64 {
+        ((b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)) * orient
+    };
+    let point_in_tri = |p: (f64, f64), a: (f64, f64), b: (f64, f64), c: (f64, f64)| -> bool {
+        let c1 = cross2(a, b, p);
+        let c2 = cross2(b, c, p);
+        let c3 = cross2(c, a, p);
+        c1 >= -1e-9 && c2 >= -1e-9 && c3 >= -1e-9
+    };
+
+    let mut remaining: Vec<usize> = (0..poly.len()).collect();
+    let mut guard = remaining.len().saturating_mul(remaining.len()).max(16);
+
+    while remaining.len() > 3 && guard > 0 {
+        guard -= 1;
+        let n = remaining.len();
+        let mut ear_clipped = false;
+        for i in 0..n {
+            let prev = remaining[(i + n - 1) % n];
+            let curr = remaining[i];
+            let next = remaining[(i + 1) % n];
+            let (a, b, c) = (proj[prev], proj[curr], proj[next]);
+            if cross2(a, b, c) <= 1e-9 {
+                continue;
+            }
+            let has_interior = remaining.iter().any(|&idx| {
+                idx != prev && idx != curr && idx != next && point_in_tri(proj[idx], a, b, c)
+            });
+            if !has_interior {
+                out.push(Triangle {
+                    a: poly[prev],
+                    b: poly[curr],
+                    c: poly[next],
+                });
+                remaining.remove(i);
+                ear_clipped = true;
+                break;
+            }
+        }
+        if !ear_clipped {
+            // Degenerate polygon fallback: clip first triangle and continue
+            out.push(Triangle {
+                a: poly[remaining[0]],
+                b: poly[remaining[1]],
+                c: poly[remaining[2]],
+            });
+            remaining.remove(1);
+        }
+    }
+
+    if remaining.len() == 3 {
+        out.push(Triangle {
+            a: poly[remaining[0]],
+            b: poly[remaining[1]],
+            c: poly[remaining[2]],
+        });
+    }
 }
 
 fn mat4_det3(m: &[f32; 16]) -> f32 {

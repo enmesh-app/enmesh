@@ -545,6 +545,22 @@ Objects:  {
     let glb = parsed.web_derivative_glb.expect("fbx glb derivative");
     let glb_parsed = parse_format_bytes("glb", &glb).expect("parse fbx glb");
     assert_eq!(glb_parsed.triangle_count, 3);
+
+    // Concave U-shaped polygon with exact area 7.0 (fan triangulation would yield 11.0)
+    let concave_fbx = r#"
+Objects:  {
+    Geometry: 2001, "Geometry::Concave_Notch", "Mesh" {
+        Vertices: *24 {
+            a: 0,0,0, 3,0,0, 3,3,0, 2,3,0, 2,1,0, 1,1,0, 1,3,0, 0,3,0
+        }
+        PolygonVertexIndex: *8 {
+            a: 0,1,2,3,4,5,6,-8
+        }
+    }
+}
+"#;
+    let concave = parse_format_bytes("fbx", concave_fbx.as_bytes()).expect("parse concave fbx");
+    assert_eq!(concave.surface_area_mm2, Some(7.0));
 }
 
 #[cfg(unix)]

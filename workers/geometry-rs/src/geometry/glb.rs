@@ -34,7 +34,7 @@ pub fn parse_glb(bytes: &[u8]) -> Result<ParsedGeometry> {
     };
 
     if let Some(bin) = bin_slice {
-        let triangles = extract_glb_triangles(&root, bin);
+        let triangles = extract_glb_triangles(&root, bin)?;
         if !triangles.is_empty() {
             return Ok(summarize_triangles(triangles, Some(true)));
         }
@@ -97,7 +97,10 @@ pub fn parse_glb(bytes: &[u8]) -> Result<ParsedGeometry> {
     })
 }
 
-fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Vec<Triangle> {
+const MAX_SCENE_NODE_VISITS: usize = 65_536;
+const MAX_GLB_TRIANGLES: usize = 5_000_000;
+
+fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Result<Vec<Triangle>> {
     let empty = Vec::new();
     let meshes = root.get("meshes").and_then(|v| v.as_array()).unwrap_or(&empty);
     let nodes = root.get("nodes").and_then(|v| v.as_array()).unwrap_or(&empty);
@@ -163,8 +166,8 @@ fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Vec<Triangle> {
         mesh_tris.push(tris);
     }
 
-    // Traverse active scene hierarchy with accumulated transforms so instanced/transformed nodes
-    // are accurately reflected in thumbnails, bounding dimensions, and canonical fingerprints.
+    // Traverse active scene hierarchy with cycle detection, traversal/output budgets,
+    // and accumulated transforms so instanced/transformed nodes are accurately represented.
     let active_scene_idx = root.get("scene").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
     let scene_roots: Vec<usize> = root
         .get("scenes")
@@ -181,50 +184,103 @@ fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Vec<Triangle> {
 
     let mut out = Vec::new();
     if !scene_roots.is_empty() && !nodes.is_empty() {
-        let mut stack: Vec<(usize, [f32; 16], usize)> = scene_roots
-            .into_iter()
-            .rev()
-            .map(|idx| (idx, mat4_identity(), 0))
-            .collect();
-        while let Some((node_idx, parent_mat, depth)) = stack.pop() {
-            if depth > 64 {
-                continue;
-            }
-            let Some(node) = nodes.get(node_idx) else {
-                continue;
-            };
-            let local_mat = node_local_matrix(node);
-            let world_mat = mat4_mul(&parent_mat, &local_mat);
-            if let Some(mesh_idx) = node.get("mesh").and_then(|v| v.as_u64()).map(|v| v as usize) {
-                if let Some(tris) = mesh_tris.get(mesh_idx) {
-                    let flip_winding = mat4_det3(&world_mat) < 0.0;
-                    for t in tris {
-                        let a = mat4_transform_point(&world_mat, t.a);
-                        let b = mat4_transform_point(&world_mat, t.b);
-                        let c = mat4_transform_point(&world_mat, t.c);
-                        out.push(if flip_winding {
-                            Triangle { a, b: c, c: b }
-                        } else {
-                            Triangle { a, b, c }
-                        });
-                    }
-                }
-            }
-            if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
-                for child in children.iter().rev() {
-                    if let Some(c_idx) = child.as_u64().map(|v| v as usize) {
-                        stack.push((c_idx, world_mat, depth + 1));
-                    }
-                }
-            }
+        let mut on_stack = vec![false; nodes.len()];
+        let mut visits = 0usize;
+        for root_idx in scene_roots {
+            traverse_glb_node(
+                root_idx,
+                &mat4_identity(),
+                0,
+                nodes,
+                &mesh_tris,
+                &mut on_stack,
+                &mut visits,
+                &mut out,
+            )?;
         }
     } else {
         for tris in mesh_tris {
+            if out.len().saturating_add(tris.len()) > MAX_GLB_TRIANGLES {
+                bail!("GLB triangle count exceeds safety limit ({MAX_GLB_TRIANGLES})");
+            }
             out.extend(tris);
         }
     }
 
-    out
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn traverse_glb_node(
+    node_idx: usize,
+    parent_mat: &[f32; 16],
+    depth: usize,
+    nodes: &[Value],
+    mesh_tris: &[Vec<Triangle>],
+    on_stack: &mut [bool],
+    visits: &mut usize,
+    out: &mut Vec<Triangle>,
+) -> Result<()> {
+    if depth > 64 {
+        bail!("GLB scene hierarchy exceeds maximum nesting depth (64)");
+    }
+    let Some(node) = nodes.get(node_idx) else {
+        return Ok(());
+    };
+    if on_stack[node_idx] {
+        bail!("GLB scene graph contains a cycle at node {node_idx}");
+    }
+    *visits += 1;
+    if *visits > MAX_SCENE_NODE_VISITS {
+        bail!("GLB scene traversal exceeds maximum node visit budget ({MAX_SCENE_NODE_VISITS})");
+    }
+
+    on_stack[node_idx] = true;
+    let local_mat = node_local_matrix(node);
+    let world_mat = mat4_mul(parent_mat, &local_mat);
+
+    if let Some(mesh_idx) = node.get("mesh").and_then(|v| v.as_u64()).map(|v| v as usize) {
+        if let Some(tris) = mesh_tris.get(mesh_idx) {
+            if out.len().saturating_add(tris.len()) > MAX_GLB_TRIANGLES {
+                on_stack[node_idx] = false;
+                bail!("GLB triangle count exceeds safety limit ({MAX_GLB_TRIANGLES})");
+            }
+            let flip_winding = mat4_det3(&world_mat) < 0.0;
+            for t in tris {
+                let a = mat4_transform_point(&world_mat, t.a);
+                let b = mat4_transform_point(&world_mat, t.b);
+                let c = mat4_transform_point(&world_mat, t.c);
+                out.push(if flip_winding {
+                    Triangle { a, b: c, c: b }
+                } else {
+                    Triangle { a, b, c }
+                });
+            }
+        }
+    }
+
+    if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
+        for child in children {
+            if let Some(c_idx) = child.as_u64().map(|v| v as usize) {
+                if let Err(err) = traverse_glb_node(
+                    c_idx,
+                    &world_mat,
+                    depth + 1,
+                    nodes,
+                    mesh_tris,
+                    on_stack,
+                    visits,
+                    out,
+                ) {
+                    on_stack[node_idx] = false;
+                    return Err(err);
+                }
+            }
+        }
+    }
+
+    on_stack[node_idx] = false;
+    Ok(())
 }
 
 fn mat4_identity() -> [f32; 16] {
