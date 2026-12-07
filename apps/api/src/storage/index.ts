@@ -218,7 +218,11 @@ function extractTarMemberFromBuffer(tarBuffer: Buffer, cleanTarget: string): Buf
     }
 
     const nameRaw = header.subarray(0, 100).toString("utf8").replace(/\0.*$/, "");
-    const prefixRaw = header.subarray(345, 500).toString("utf8").replace(/\0.*$/, "");
+    const magic = header.subarray(257, 263).toString("ascii");
+    const prefixRaw =
+      magic === "ustar\0"
+        ? header.subarray(345, 500).toString("utf8").replace(/\0.*$/, "")
+        : "";
     const rawEntryPath =
       nextPaxPath ?? nextGnuLongName ?? (prefixRaw ? `${prefixRaw}/${nameRaw}` : nameRaw);
     nextPaxPath = null;

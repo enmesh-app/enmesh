@@ -639,6 +639,7 @@ fn decode_rar4_filename(raw: &[u8], is_unicode: bool) -> String {
                 }
                 units.push(enc[enc_pos] as u16);
                 enc_pos += 1;
+                ascii_pos += 1;
             }
             1 => {
                 if enc_pos >= enc.len() {
@@ -646,6 +647,7 @@ fn decode_rar4_filename(raw: &[u8], is_unicode: bool) -> String {
                 }
                 units.push((high_byte << 8) | (enc[enc_pos] as u16));
                 enc_pos += 1;
+                ascii_pos += 1;
             }
             2 => {
                 if enc_pos + 1 >= enc.len() {
@@ -655,6 +657,7 @@ fn decode_rar4_filename(raw: &[u8], is_unicode: bool) -> String {
                 let hi = enc[enc_pos + 1] as u16;
                 units.push((hi << 8) | lo);
                 enc_pos += 2;
+                ascii_pos += 1;
             }
             _ => {
                 if enc_pos >= enc.len() {
