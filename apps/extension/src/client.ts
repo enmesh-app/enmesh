@@ -1,4 +1,4 @@
-import type { CompleteCapture } from "@enmesh/shared";
+import type { CaptureCandidates, CaptureSuggestions, CompleteCapture } from "@enmesh/shared";
 import { webUrl } from "./browser.js";
 
 const CHUNK_BYTES = 2 * 1024 * 1024;
@@ -161,6 +161,15 @@ export async function completeCapture(connection: Connection, metadata: Complete
   if (!modelSetId || !/^[a-f0-9-]{36}$/i.test(modelSetId))
     throw new Error("Hub did not confirm the capture.");
   return modelSetId;
+}
+
+export async function suggestCaptureMetadata(connection: Connection, candidates: CaptureCandidates) {
+  const response = await hubFetch(connection, "/api/v1/storage/captures/suggestions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(candidates),
+  });
+  return (await response.json()) as CaptureSuggestions;
 }
 
 export async function downloadFile(url: URL, maxBytes: number, filename?: string): Promise<File> {

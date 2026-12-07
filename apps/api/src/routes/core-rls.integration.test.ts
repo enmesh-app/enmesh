@@ -625,6 +625,22 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect((await requested("/api/v1/api-keys", { method: "POST" })).status).toBe(403);
     expect((await requested("/api/v1/auth/me", { headers: { "X-Enmesh-Org-Id": orgBId } })).status).toBe(403);
 
+    const suggestionsPath = "/api/v1/storage/captures/suggestions";
+    const suggestionsRequest = {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ titles: ["Captured bracket"], creators: [], merchantLabels: [] }),
+    };
+    expect(await (await requested(suggestionsPath, suggestionsRequest)).json()).toEqual({ enabled: false });
+    expect((await requested(suggestionsPath, {
+      ...suggestionsRequest,
+      headers: { ...suggestionsRequest.headers, "X-Enmesh-Org-Id": orgBId },
+    })).status).toBe(403);
+    expect((await app.request(suggestionsPath, {
+      ...suggestionsRequest,
+      headers: { ...suggestionsRequest.headers, "X-API-Key": orgAFullKey },
+    })).status).toBe(403);
+
     const file = makeBinaryStl();
     const createUpload = (filename: string, bytes: Buffer) =>
       requested("/api/v1/storage/upload", { method: "POST", headers: {

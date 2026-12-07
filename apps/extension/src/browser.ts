@@ -1,3 +1,6 @@
+import type { CaptureCandidates } from "@enmesh/shared";
+import type { PageSelectors } from "./extractors/sites.js";
+
 interface ExtensionStorage {
   get(key: string): Promise<Record<string, unknown>>;
   set(items: Record<string, unknown>): Promise<void>;
@@ -11,6 +14,10 @@ export interface SourcePage {
   creator?: string;
   cover?: string;
   download?: string;
+  downloads?: string[];
+  usesPageDownload?: boolean;
+  licenses?: string[];
+  candidates?: CaptureCandidates;
 }
 
 export const browser = (
@@ -27,7 +34,8 @@ export const browser = (
       scripting: {
         executeScript(options: {
           target: { tabId: number };
-          func: () => SourcePage;
+          func: (selectors: PageSelectors) => SourcePage;
+          args: [PageSelectors];
         }): Promise<Array<{ result?: SourcePage }>>;
       };
       storage: { local: ExtensionStorage; session: ExtensionStorage };

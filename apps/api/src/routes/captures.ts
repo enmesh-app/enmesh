@@ -3,12 +3,15 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import {
   CAPTURE_SCOPE,
+  CaptureCandidatesSchema,
   CompleteCaptureSchema,
   classifyFileFormat,
   detectFileFormat,
   isCommercialAllowed,
 } from "@enmesh/shared";
+import { selectCaptureCandidates } from "../ai/capture-selection.js";
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
+import { config } from "../config.js";
 import {
   creators,
   fileEntries,
@@ -26,6 +29,20 @@ import { CAPTURE_STAGING, registerTusUploadRoutes } from "./tus-uploads.js";
 
 export const captureRoutes = new Hono<{ Variables: AppVariables }>();
 registerTusUploadRoutes(captureRoutes, "capture");
+
+captureRoutes.post("/captures/suggestions", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), async (c) => {
+  const principal = c.get("principal");
+  if (principal.authMethod !== "api_key" || !principal.apiKeyScopes?.includes(CAPTURE_SCOPE)) {
+    return c.json({ error: "A Capture API key is required." }, 403);
+  }
+  const parsed = CaptureCandidatesSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid Capture candidates." }, 400);
+  try {
+    return c.json(await selectCaptureCandidates(config.typesafe, parsed.data));
+  } catch {
+    return c.json({ error: "Capture suggestions are unavailable." }, 502);
+  }
+});
 
 function coverFormat(bytes: Buffer) {
   if (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "png";
