@@ -620,7 +620,8 @@ async fn handle_process_geometry(
         .execute(&mut *tx)
         .await?;
 
-        // Store Stage-4 canonical mesh hash & Stage-5 128-dim PCA/D2 pgvector shape descriptor
+        // Store Stage-4 canonical mesh hash & Stage-5 128-dim PCA/D2 pgvector shape descriptor,
+        // or clear any stale fingerprint if reprocessing the current file yields no descriptor.
         if parsed.canonical_mesh_hash.is_some() || parsed.shape_vector.is_some() {
             let bbox_ratios = parsed.dimensions_mm.as_ref().map(|d| {
                 let max_d = d.x.max(d.y).max(d.z).max(1e-6);
@@ -634,8 +635,8 @@ async fn handle_process_geometry(
                 VALUES ($1, $2, $3, $4::vector(128), $5, $6, $7)
                 ON CONFLICT (file_entry_id)
                 DO UPDATE SET
-                    canonical_mesh_hash = COALESCE(EXCLUDED.canonical_mesh_hash, geometry_fingerprints.canonical_mesh_hash),
-                    shape_vector = COALESCE(EXCLUDED.shape_vector, geometry_fingerprints.shape_vector),
+                    canonical_mesh_hash = EXCLUDED.canonical_mesh_hash,
+                    shape_vector = EXCLUDED.shape_vector,
                     tri_count = EXCLUDED.tri_count,
                     volume_mm3 = EXCLUDED.volume_mm3,
                     bbox_ratios = EXCLUDED.bbox_ratios
@@ -648,6 +649,14 @@ async fn handle_process_geometry(
             .bind(parsed.triangle_count as i32)
             .bind(parsed.volume_mm3)
             .bind(bbox_ratios)
+            .execute(&mut *tx)
+            .await?;
+        } else {
+            sqlx::query(
+                "DELETE FROM geometry_fingerprints WHERE org_id = $1 AND file_entry_id = $2",
+            )
+            .bind(entry.org_id)
+            .bind(entry.id)
             .execute(&mut *tx)
             .await?;
         }
