@@ -182,30 +182,66 @@ export function ThreeViewer({
           const gltf = await new GLTFLoader().parseAsync(buffer, "");
           const discovered: AssemblyPart[] = [];
           const nodeMap = new Map<string, THREE.Object3D>();
-          let partIdx = 0;
+          const seenNodeIndices = new Set<number>();
+          const associations = (
+            gltf.parser as unknown as {
+              associations?: Map<THREE.Object3D, { nodes?: number; meshes?: number }>;
+            }
+          )?.associations;
+
+          const registerObject = (obj: THREE.Object3D, keyId: string, fallbackName: string) => {
+            const rawName = obj.name || fallbackName;
+            let colorHex: string | undefined;
+            obj.traverse((sub) => {
+              if (sub instanceof THREE.Mesh) {
+                if (!sub.material) {
+                  sub.material = defaultMaterial.clone();
+                }
+                if (!colorHex) {
+                  const mat = Array.isArray(sub.material) ? sub.material[0] : sub.material;
+                  if (mat && "color" in mat && mat.color instanceof THREE.Color) {
+                    colorHex = `#${mat.color.getHexString()}`;
+                  }
+                }
+              }
+            });
+            nodeMap.set(keyId, obj);
+            if (!nodeMap.has(rawName)) {
+              nodeMap.set(rawName, obj);
+            }
+            discovered.push({
+              id: keyId,
+              name: rawName,
+              colorHex,
+              visibleByDefault: true,
+            });
+          };
+
+          let fallbackIdx = 0;
           gltf.scene.traverse((child) => {
+            const assoc = associations?.get(child);
+            if (assoc && typeof assoc.nodes === "number" && !seenNodeIndices.has(assoc.nodes)) {
+              let hasMesh = false;
+              child.traverse((sub) => {
+                if (sub instanceof THREE.Mesh) hasMesh = true;
+              });
+              if (hasMesh) {
+                seenNodeIndices.add(assoc.nodes);
+                registerObject(child, `node-${assoc.nodes}`, `Part ${discovered.length + 1}`);
+                return;
+              }
+            }
             if (child instanceof THREE.Mesh) {
               if (!child.material) {
                 child.material = defaultMaterial.clone();
               }
-              const partId = `part-${partIdx}`;
-              const rawName = child.name || child.parent?.name || `Part ${partIdx + 1}`;
-              let colorHex: string | undefined;
-              const mat = Array.isArray(child.material) ? child.material[0] : child.material;
-              if (mat && "color" in mat && mat.color instanceof THREE.Color) {
-                colorHex = `#${mat.color.getHexString()}`;
+              if (seenNodeIndices.size === 0) {
+                registerObject(child, `node-${fallbackIdx}`, `Part ${fallbackIdx + 1}`);
+                fallbackIdx += 1;
               }
-              nodeMap.set(partId, child);
-              nodeMap.set(rawName, child);
-              discovered.push({
-                id: partId,
-                name: rawName,
-                colorHex,
-                visibleByDefault: true,
-              });
-              partIdx += 1;
             }
           });
+
           partNodesRef.current = nodeMap;
           setSceneParts(discovered);
           setHiddenPartIds({});

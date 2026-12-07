@@ -250,7 +250,7 @@ pub(crate) fn extract_glb_assembly_parts(glb: &[u8]) -> Vec<AssemblyPart> {
         .unwrap_or(&empty_vec);
 
     let mut parts = Vec::new();
-    for node in nodes {
+    for (node_idx, node) in nodes.iter().enumerate() {
         let Some(mesh_idx) = node.get("mesh").and_then(|v| v.as_u64()).map(|v| v as usize) else {
             continue;
         };
@@ -315,7 +315,7 @@ pub(crate) fn extract_glb_assembly_parts(glb: &[u8]) -> Vec<AssemblyPart> {
         }
 
         parts.push(AssemblyPart {
-            id: format!("part-{part_idx}"),
+            id: format!("node-{node_idx}"),
             name,
             color_hex: color_hex.or_else(|| Some(rgba_to_hex(default_part_color(part_idx)))),
             triangle_count: tri_count,

@@ -17,8 +17,26 @@ struct ExtractedPart {
     color_rgba: [f32; 4],
 }
 
-/// Parses binary FBX (via fbxcel-dom) or ASCII FBX meshes, extracting triangulated parts,
-/// canonical mesh hash, bounding dimensions, and a web-ready `.glb` derivative.
+#[derive(Debug, Clone, Copy)]
+struct FbxTrs {
+    translation: [f32; 3],
+    rotation_deg: [f32; 3],
+    scale: [f32; 3],
+}
+
+impl Default for FbxTrs {
+    fn default() -> Self {
+        Self {
+            translation: [0.0, 0.0, 0.0],
+            rotation_deg: [0.0, 0.0, 0.0],
+            scale: [1.0, 1.0, 1.0],
+        }
+    }
+}
+
+/// Parses binary FBX (via fbxcel-dom) or ASCII FBX meshes, resolving connected Model
+/// instances and baking their accumulated transform hierarchies into triangulated parts
+/// and a web-ready `.glb` derivative.
 pub fn parse_fbx(bytes: &[u8]) -> Result<ParsedGeometry> {
     let (parts, is_binary) = if bytes.starts_with(FBX_BINARY_MAGIC) {
         (parse_fbx_binary(bytes)?, true)
@@ -49,7 +67,7 @@ pub fn parse_fbx(bytes: &[u8]) -> Result<ParsedGeometry> {
         .iter()
         .enumerate()
         .map(|(idx, p)| AssemblyPart {
-            id: format!("part-{idx}"),
+            id: format!("node-{idx}"),
             name: p.name.clone(),
             color_hex: Some(rgba_to_hex(p.color_rgba)),
             triangle_count: p.triangles.len(),
@@ -85,7 +103,7 @@ fn parse_fbx_binary(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
             .map_err(|e| anyhow!("failed reading FBX control points: {e}"))?
             .collect();
 
-        let mut triangles = Vec::new();
+        let mut local_tris = Vec::new();
         let mut poly: Vec<Vec3> = Vec::with_capacity(4);
         for raw_idx in poly_verts.raw_polygon_vertices() {
             let is_end = *raw_idx < 0;
@@ -101,7 +119,7 @@ fn parse_fbx_binary(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
                 if poly.len() >= 3 {
                     let v0 = poly[0];
                     for pair in poly[1..].windows(2) {
-                        triangles.push(Triangle {
+                        local_tris.push(Triangle {
                             a: v0,
                             b: pair[0],
                             c: pair[1],
@@ -112,53 +130,138 @@ fn parse_fbx_binary(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
             }
         }
 
-        if triangles.is_empty() {
+        if local_tris.is_empty() {
             continue;
         }
 
-        let part_idx = parts.len();
-        let name = resolve_binary_mesh_name(obj, part_idx);
-        let color_rgba = default_part_color(part_idx);
-        parts.push(ExtractedPart {
-            name,
-            triangles,
-            color_rgba,
-        });
+        // Resolve all connected Model instances for this Geometry and bake their world transforms.
+        let model_instances: Vec<ObjectHandle<'_>> = obj
+            .destination_objects()
+            .filter_map(|conn| conn.object_handle())
+            .filter(|dest| matches!(dest.get_typed(), TypedObjectHandle::Model(_)))
+            .collect();
+
+        if model_instances.is_empty() {
+            let part_idx = parts.len();
+            let name = obj
+                .name()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| format!("Mesh {}", part_idx + 1));
+            parts.push(ExtractedPart {
+                name,
+                triangles: local_tris,
+                color_rgba: default_part_color(part_idx),
+            });
+        } else {
+            for model in model_instances {
+                let world_mat = compute_binary_model_world_matrix(model, 0);
+                let transformed = transform_triangles(&local_tris, &world_mat);
+                let part_idx = parts.len();
+                let name = model
+                    .name()
+                    .or_else(|| obj.name())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .unwrap_or_else(|| format!("Mesh {}", part_idx + 1));
+                parts.push(ExtractedPart {
+                    name,
+                    triangles: transformed,
+                    color_rgba: default_part_color(part_idx),
+                });
+            }
+        }
     }
 
     Ok(parts)
 }
 
-fn resolve_binary_mesh_name(obj: ObjectHandle<'_>, fallback_idx: usize) -> String {
-    if let Some(name) = obj.name() {
-        let clean = name.trim();
-        if !clean.is_empty() {
-            return clean.to_string();
-        }
+fn compute_binary_model_world_matrix(model: ObjectHandle<'_>, depth: usize) -> [f32; 16] {
+    let local = read_binary_model_trs(model).to_matrix();
+    if depth >= 32 {
+        return local;
     }
-    for dest in obj.destination_objects() {
-        if let Some(name) = dest.object_handle().and_then(|o| o.name()) {
-            let clean = name.trim();
-            if !clean.is_empty() {
-                return clean.to_string();
+    for conn in model.destination_objects() {
+        if let Some(parent) = conn.object_handle() {
+            if matches!(parent.get_typed(), TypedObjectHandle::Model(_)) {
+                let parent_mat = compute_binary_model_world_matrix(parent, depth + 1);
+                return mat4_mul(&parent_mat, &local);
             }
         }
     }
-    format!("Mesh {}", fallback_idx + 1)
+    local
+}
+
+fn read_binary_model_trs(model: ObjectHandle<'_>) -> FbxTrs {
+    let mut trs = FbxTrs::default();
+    let Some(props_node) = model
+        .node()
+        .children()
+        .find(|n| n.name() == "Properties70")
+    else {
+        return trs;
+    };
+    for prop in props_node.children().filter(|n| n.name() == "P") {
+        let attrs = prop.attributes();
+        let Some(prop_name) = attrs.first().and_then(|a| a.get_string()) else {
+            continue;
+        };
+        if attrs.len() < 7 {
+            continue;
+        }
+        let read_f32 = |idx: usize| -> Option<f32> {
+            attrs.get(idx).and_then(|a| {
+                a.get_f64()
+                    .map(|v| v as f32)
+                    .or_else(|| a.get_f32())
+                    .or_else(|| a.get_i64().map(|v| v as f32))
+                    .or_else(|| a.get_i32().map(|v| v as f32))
+            })
+        };
+        let (Some(x), Some(y), Some(z)) = (read_f32(4), read_f32(5), read_f32(6)) else {
+            continue;
+        };
+        match prop_name {
+            "Lcl Translation" => trs.translation = [x, y, z],
+            "Lcl Rotation" => trs.rotation_deg = [x, y, z],
+            "Lcl Scaling" => trs.scale = [x, y, z],
+            _ => {}
+        }
+    }
+    trs
+}
+
+struct AsciiGeometry {
+    id: Option<i64>,
+    name: String,
+    triangles: Vec<Triangle>,
+}
+
+struct AsciiModel {
+    name: String,
+    trs: FbxTrs,
 }
 
 fn parse_fbx_ascii(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
     let text = std::str::from_utf8(bytes)
         .map_err(|_| anyhow!("FBX file is neither valid binary FBX nor UTF-8 ASCII FBX"))?;
 
-    let mut parts: Vec<ExtractedPart> = Vec::new();
-    let mut name_map: HashMap<usize, String> = HashMap::new();
-    let mut current_name: Option<String> = None;
+    let mut geometries: Vec<AsciiGeometry> = Vec::new();
+    let mut models: HashMap<i64, AsciiModel> = HashMap::new();
+    let mut model_order: Vec<i64> = Vec::new();
+    let mut connections: Vec<(i64, i64)> = Vec::new();
+
+    let mut cur_geom_id: Option<i64> = None;
+    let mut cur_geom_name: Option<String> = None;
+    let mut cur_model_id: Option<i64> = None;
     let mut current_vertices: Vec<f32> = Vec::new();
     let mut current_indices: Vec<i32> = Vec::new();
     let mut mode: Option<&'static str> = None;
 
-    let flush_part = |parts: &mut Vec<ExtractedPart>,
+    let flush_geom = |geometries: &mut Vec<AsciiGeometry>,
+                      geom_id: &mut Option<i64>,
                       name: &mut Option<String>,
                       verts: &mut Vec<f32>,
                       indices: &mut Vec<i32>| {
@@ -187,18 +290,19 @@ fn parse_fbx_ascii(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
                 }
             }
             if !triangles.is_empty() {
-                let idx = parts.len();
+                let idx = geometries.len();
                 let part_name = name
                     .take()
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| format!("Mesh {}", idx + 1));
-                parts.push(ExtractedPart {
+                geometries.push(AsciiGeometry {
+                    id: geom_id.take(),
                     name: part_name,
                     triangles,
-                    color_rgba: default_part_color(idx),
                 });
             }
         }
+        *geom_id = None;
         verts.clear();
         indices.clear();
     };
@@ -209,24 +313,62 @@ fn parse_fbx_ascii(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
             continue;
         }
 
-        if line.starts_with("Geometry:") || line.starts_with("Model:") {
-            if line.starts_with("Geometry:") {
-                flush_part(
-                    &mut parts,
-                    &mut current_name,
-                    &mut current_vertices,
-                    &mut current_indices,
+        if line.starts_with("Geometry:") {
+            flush_geom(
+                &mut geometries,
+                &mut cur_geom_id,
+                &mut cur_geom_name,
+                &mut current_vertices,
+                &mut current_indices,
+            );
+            cur_model_id = None;
+            mode = None;
+            cur_geom_id = extract_fbx_object_id(line, "Geometry:");
+            cur_geom_name = extract_quoted_fbx_name(line);
+            continue;
+        }
+
+        if line.starts_with("Model:") {
+            flush_geom(
+                &mut geometries,
+                &mut cur_geom_id,
+                &mut cur_geom_name,
+                &mut current_vertices,
+                &mut current_indices,
+            );
+            mode = None;
+            if let Some(mid) = extract_fbx_object_id(line, "Model:") {
+                let mname = extract_quoted_fbx_name(line)
+                    .unwrap_or_else(|| format!("Model {}", models.len() + 1));
+                models.insert(
+                    mid,
+                    AsciiModel {
+                        name: mname,
+                        trs: FbxTrs::default(),
+                    },
                 );
-                mode = None;
-            }
-            if let Some(extracted) = extract_quoted_fbx_name(line) {
-                if line.starts_with("Geometry:") {
-                    current_name = Some(extracted);
-                } else {
-                    name_map.insert(parts.len(), extracted);
-                }
+                model_order.push(mid);
+                cur_model_id = Some(mid);
+            } else {
+                cur_model_id = None;
             }
             continue;
+        }
+
+        if line.starts_with("C:") {
+            if let Some((src, dst)) = parse_ascii_connection(line) {
+                connections.push((src, dst));
+            }
+            continue;
+        }
+
+        if let Some(mid) = cur_model_id {
+            if line.starts_with("P:") {
+                if let Some(model) = models.get_mut(&mid) {
+                    apply_ascii_trs_property(line, &mut model.trs);
+                }
+                continue;
+            }
         }
 
         if line.starts_with("Vertices:") {
@@ -259,22 +401,211 @@ fn parse_fbx_ascii(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
         }
     }
 
-    flush_part(
-        &mut parts,
-        &mut current_name,
+    flush_geom(
+        &mut geometries,
+        &mut cur_geom_id,
+        &mut cur_geom_name,
         &mut current_vertices,
         &mut current_indices,
     );
 
-    for (idx, part) in parts.iter_mut().enumerate() {
-        if part.name.starts_with("Mesh ") {
-            if let Some(model_name) = name_map.get(&idx) {
-                part.name = model_name.clone();
+    // Build parent lookup for Model -> Model hierarchy
+    let mut parent_model: HashMap<i64, i64> = HashMap::new();
+    let mut geom_to_models: HashMap<i64, Vec<i64>> = HashMap::new();
+    for &(src, dst) in &connections {
+        if models.contains_key(&src) && models.contains_key(&dst) {
+            parent_model.insert(src, dst);
+        } else if models.contains_key(&dst) {
+            geom_to_models.entry(src).or_default().push(dst);
+        }
+    }
+
+    let mut parts = Vec::new();
+    for geom in &geometries {
+        let linked_models = geom
+            .id
+            .and_then(|gid| geom_to_models.get(&gid))
+            .cloned()
+            .unwrap_or_default();
+
+        if linked_models.is_empty() {
+            let idx = parts.len();
+            parts.push(ExtractedPart {
+                name: geom.name.clone(),
+                triangles: geom.triangles.clone(),
+                color_rgba: default_part_color(idx),
+            });
+        } else {
+            for mid in linked_models {
+                let world_mat =
+                    compute_ascii_model_world_matrix(mid, &models, &parent_model, 0);
+                let transformed = transform_triangles(&geom.triangles, &world_mat);
+                let idx = parts.len();
+                let name = models
+                    .get(&mid)
+                    .map(|m| m.name.clone())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| geom.name.clone());
+                parts.push(ExtractedPart {
+                    name,
+                    triangles: transformed,
+                    color_rgba: default_part_color(idx),
+                });
             }
         }
     }
 
+    let _ = model_order;
     Ok(parts)
+}
+
+fn compute_ascii_model_world_matrix(
+    model_id: i64,
+    models: &HashMap<i64, AsciiModel>,
+    parents: &HashMap<i64, i64>,
+    depth: usize,
+) -> [f32; 16] {
+    let local = models
+        .get(&model_id)
+        .map(|m| m.trs.to_matrix())
+        .unwrap_or_else(mat4_identity);
+    if depth >= 32 {
+        return local;
+    }
+    if let Some(&pid) = parents.get(&model_id) {
+        if pid != model_id {
+            let parent_mat = compute_ascii_model_world_matrix(pid, models, parents, depth + 1);
+            return mat4_mul(&parent_mat, &local);
+        }
+    }
+    local
+}
+
+fn extract_fbx_object_id(line: &str, prefix: &str) -> Option<i64> {
+    let rest = line.strip_prefix(prefix)?.trim();
+    let first_tok = rest.split(',').next()?.trim();
+    first_tok.parse::<i64>().ok()
+}
+
+fn parse_ascii_connection(line: &str) -> Option<(i64, i64)> {
+    let rest = line.strip_prefix("C:")?.trim();
+    let parts: Vec<&str> = rest.split(',').map(str::trim).collect();
+    if parts.len() < 3 {
+        return None;
+    }
+    let src = parts[1].parse::<i64>().ok()?;
+    let dst = parts[2].parse::<i64>().ok()?;
+    Some((src, dst))
+}
+
+fn apply_ascii_trs_property(line: &str, trs: &mut FbxTrs) {
+    let kind = if line.contains("\"Lcl Translation\"") {
+        "T"
+    } else if line.contains("\"Lcl Rotation\"") {
+        "R"
+    } else if line.contains("\"Lcl Scaling\"") {
+        "S"
+    } else {
+        return;
+    };
+    let nums: Vec<f32> = line
+        .split(',')
+        .filter_map(|tok| tok.trim().parse::<f32>().ok())
+        .filter(|v| v.is_finite())
+        .collect();
+    if nums.len() >= 3 {
+        let vals = [nums[nums.len() - 3], nums[nums.len() - 2], nums[nums.len() - 1]];
+        match kind {
+            "T" => trs.translation = vals,
+            "R" => trs.rotation_deg = vals,
+            "S" => trs.scale = vals,
+            _ => {}
+        }
+    }
+}
+
+impl FbxTrs {
+    fn to_matrix(self) -> [f32; 16] {
+        let rx = self.rotation_deg[0].to_radians();
+        let ry = self.rotation_deg[1].to_radians();
+        let rz = self.rotation_deg[2].to_radians();
+
+        let (sx, cx) = rx.sin_cos();
+        let (sy, cy) = ry.sin_cos();
+        let (sz, cz) = rz.sin_cos();
+
+        // FBX default Euler XYZ: R = Rz * Ry * Rx
+        let m00 = cy * cz;
+        let m01 = cz * sx * sy - cx * sz;
+        let m02 = cx * cz * sy + sx * sz;
+        let m10 = cy * sz;
+        let m11 = cx * cz + sx * sy * sz;
+        let m12 = cx * sy * sz - cz * sx;
+        let m20 = -sy;
+        let m21 = cy * sx;
+        let m22 = cx * cy;
+
+        let [scx, scy, scz] = self.scale;
+        let [tx, ty, tz] = self.translation;
+
+        [
+            m00 * scx,
+            m10 * scx,
+            m20 * scx,
+            0.0,
+            m01 * scy,
+            m11 * scy,
+            m21 * scy,
+            0.0,
+            m02 * scz,
+            m12 * scz,
+            m22 * scz,
+            0.0,
+            tx,
+            ty,
+            tz,
+            1.0,
+        ]
+    }
+}
+
+fn mat4_identity() -> [f32; 16] {
+    [
+        1.0, 0.0, 0.0, 0.0, // col 0
+        0.0, 1.0, 0.0, 0.0, // col 1
+        0.0, 0.0, 1.0, 0.0, // col 2
+        0.0, 0.0, 0.0, 1.0, // col 3
+    ]
+}
+
+fn mat4_mul(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
+    let mut out = [0.0f32; 16];
+    for col in 0..4 {
+        for row in 0..4 {
+            out[col * 4 + row] = a[row] * b[col * 4]
+                + a[4 + row] * b[col * 4 + 1]
+                + a[8 + row] * b[col * 4 + 2]
+                + a[12 + row] * b[col * 4 + 3];
+        }
+    }
+    out
+}
+
+fn transform_triangles(tris: &[Triangle], m: &[f32; 16]) -> Vec<Triangle> {
+    let xf = |v: Vec3| -> Vec3 {
+        Vec3::new(
+            m[0] * v.x + m[4] * v.y + m[8] * v.z + m[12],
+            m[1] * v.x + m[5] * v.y + m[9] * v.z + m[13],
+            m[2] * v.x + m[6] * v.y + m[10] * v.z + m[14],
+        )
+    };
+    tris.iter()
+        .map(|t| Triangle {
+            a: xf(t.a),
+            b: xf(t.b),
+            c: xf(t.c),
+        })
+        .collect()
 }
 
 fn extract_quoted_fbx_name(line: &str) -> Option<String> {

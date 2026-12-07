@@ -100,6 +100,7 @@ pub fn parse_glb(bytes: &[u8]) -> Result<ParsedGeometry> {
 fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Vec<Triangle> {
     let empty = Vec::new();
     let meshes = root.get("meshes").and_then(|v| v.as_array()).unwrap_or(&empty);
+    let nodes = root.get("nodes").and_then(|v| v.as_array()).unwrap_or(&empty);
     let accessors = root
         .get("accessors")
         .and_then(|v| v.as_array())
@@ -109,59 +110,222 @@ fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Vec<Triangle> {
         .and_then(|v| v.as_array())
         .unwrap_or(&empty);
 
-    let mut triangles = Vec::new();
-
+    // Pre-extract local triangles for each mesh index
+    let mut mesh_tris: Vec<Vec<Triangle>> = Vec::with_capacity(meshes.len());
     for mesh in meshes {
-        let Some(primitives) = mesh.get("primitives").and_then(|v| v.as_array()) else {
-            continue;
-        };
-        for prim in primitives {
-            // Only triangle lists (mode omitted or 4)
-            let mode = prim.get("mode").and_then(|v| v.as_u64()).unwrap_or(4);
-            if mode != 4 {
-                continue;
-            }
-            let Some(pos_idx) = prim
-                .get("attributes")
-                .and_then(|a| a.get("POSITION"))
-                .and_then(|v| v.as_u64())
-                .map(|v| v as usize)
-            else {
-                continue;
-            };
-            let Some(positions) = read_vec3_accessor(accessors, buffer_views, bin, pos_idx) else {
-                continue;
-            };
+        let mut tris = Vec::new();
+        if let Some(primitives) = mesh.get("primitives").and_then(|v| v.as_array()) {
+            for prim in primitives {
+                let mode = prim.get("mode").and_then(|v| v.as_u64()).unwrap_or(4);
+                if mode != 4 {
+                    continue;
+                }
+                let Some(pos_idx) = prim
+                    .get("attributes")
+                    .and_then(|a| a.get("POSITION"))
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as usize)
+                else {
+                    continue;
+                };
+                let Some(positions) = read_vec3_accessor(accessors, buffer_views, bin, pos_idx) else {
+                    continue;
+                };
 
-            if let Some(idx_acc) = prim
-                .get("indices")
-                .and_then(|v| v.as_u64())
-                .map(|v| v as usize)
-            {
-                if let Some(indices) = read_index_accessor(accessors, buffer_views, bin, idx_acc) {
-                    for chunk in indices.chunks_exact(3) {
-                        if let (Some(&a), Some(&b), Some(&c)) = (
-                            positions.get(chunk[0]),
-                            positions.get(chunk[1]),
-                            positions.get(chunk[2]),
-                        ) {
-                            triangles.push(Triangle { a, b, c });
+                if let Some(idx_acc) = prim
+                    .get("indices")
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as usize)
+                {
+                    if let Some(indices) = read_index_accessor(accessors, buffer_views, bin, idx_acc)
+                    {
+                        for chunk in indices.chunks_exact(3) {
+                            if let (Some(&a), Some(&b), Some(&c)) = (
+                                positions.get(chunk[0]),
+                                positions.get(chunk[1]),
+                                positions.get(chunk[2]),
+                            ) {
+                                tris.push(Triangle { a, b, c });
+                            }
                         }
                     }
-                }
-            } else {
-                for chunk in positions.chunks_exact(3) {
-                    triangles.push(Triangle {
-                        a: chunk[0],
-                        b: chunk[1],
-                        c: chunk[2],
-                    });
+                } else {
+                    for chunk in positions.chunks_exact(3) {
+                        tris.push(Triangle {
+                            a: chunk[0],
+                            b: chunk[1],
+                            c: chunk[2],
+                        });
+                    }
                 }
             }
         }
+        mesh_tris.push(tris);
     }
 
-    triangles
+    // Traverse active scene hierarchy with accumulated transforms so instanced/transformed nodes
+    // are accurately reflected in thumbnails, bounding dimensions, and canonical fingerprints.
+    let active_scene_idx = root.get("scene").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+    let scene_roots: Vec<usize> = root
+        .get("scenes")
+        .and_then(|v| v.as_array())
+        .and_then(|scenes| scenes.get(active_scene_idx).or_else(|| scenes.first()))
+        .and_then(|scene| scene.get("nodes"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_u64().map(|n| n as usize))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut out = Vec::new();
+    if !scene_roots.is_empty() && !nodes.is_empty() {
+        let mut stack: Vec<(usize, [f32; 16], usize)> = scene_roots
+            .into_iter()
+            .rev()
+            .map(|idx| (idx, mat4_identity(), 0))
+            .collect();
+        while let Some((node_idx, parent_mat, depth)) = stack.pop() {
+            if depth > 64 {
+                continue;
+            }
+            let Some(node) = nodes.get(node_idx) else {
+                continue;
+            };
+            let local_mat = node_local_matrix(node);
+            let world_mat = mat4_mul(&parent_mat, &local_mat);
+            if let Some(mesh_idx) = node.get("mesh").and_then(|v| v.as_u64()).map(|v| v as usize) {
+                if let Some(tris) = mesh_tris.get(mesh_idx) {
+                    for t in tris {
+                        out.push(Triangle {
+                            a: mat4_transform_point(&world_mat, t.a),
+                            b: mat4_transform_point(&world_mat, t.b),
+                            c: mat4_transform_point(&world_mat, t.c),
+                        });
+                    }
+                }
+            }
+            if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
+                for child in children.iter().rev() {
+                    if let Some(c_idx) = child.as_u64().map(|v| v as usize) {
+                        stack.push((c_idx, world_mat, depth + 1));
+                    }
+                }
+            }
+        }
+    } else {
+        for tris in mesh_tris {
+            out.extend(tris);
+        }
+    }
+
+    out
+}
+
+fn mat4_identity() -> [f32; 16] {
+    [
+        1.0, 0.0, 0.0, 0.0, // col 0
+        0.0, 1.0, 0.0, 0.0, // col 1
+        0.0, 0.0, 1.0, 0.0, // col 2
+        0.0, 0.0, 0.0, 1.0, // col 3
+    ]
+}
+
+/// Column-major 4x4 matrix multiplication (glTF convention).
+fn mat4_mul(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
+    let mut out = [0.0f32; 16];
+    for col in 0..4 {
+        for row in 0..4 {
+            out[col * 4 + row] = a[row] * b[col * 4]
+                + a[4 + row] * b[col * 4 + 1]
+                + a[8 + row] * b[col * 4 + 2]
+                + a[12 + row] * b[col * 4 + 3];
+        }
+    }
+    out
+}
+
+fn mat4_transform_point(m: &[f32; 16], v: Vec3) -> Vec3 {
+    Vec3::new(
+        m[0] * v.x + m[4] * v.y + m[8] * v.z + m[12],
+        m[1] * v.x + m[5] * v.y + m[9] * v.z + m[13],
+        m[2] * v.x + m[6] * v.y + m[10] * v.z + m[14],
+    )
+}
+
+fn node_local_matrix(node: &Value) -> [f32; 16] {
+    if let Some(arr) = node.get("matrix").and_then(|v| v.as_array()) {
+        if arr.len() == 16 {
+            let mut m = [0.0f32; 16];
+            for (i, val) in arr.iter().enumerate() {
+                m[i] = val.as_f64().unwrap_or(0.0) as f32;
+            }
+            return m;
+        }
+    }
+    let t = node
+        .get("translation")
+        .and_then(|v| v.as_array())
+        .filter(|a| a.len() == 3)
+        .map(|a| {
+            [
+                a[0].as_f64().unwrap_or(0.0) as f32,
+                a[1].as_f64().unwrap_or(0.0) as f32,
+                a[2].as_f64().unwrap_or(0.0) as f32,
+            ]
+        })
+        .unwrap_or([0.0, 0.0, 0.0]);
+    let r = node
+        .get("rotation")
+        .and_then(|v| v.as_array())
+        .filter(|a| a.len() == 4)
+        .map(|a| {
+            [
+                a[0].as_f64().unwrap_or(0.0) as f32,
+                a[1].as_f64().unwrap_or(0.0) as f32,
+                a[2].as_f64().unwrap_or(0.0) as f32,
+                a[3].as_f64().unwrap_or(1.0) as f32,
+            ]
+        })
+        .unwrap_or([0.0, 0.0, 0.0, 1.0]);
+    let s = node
+        .get("scale")
+        .and_then(|v| v.as_array())
+        .filter(|a| a.len() == 3)
+        .map(|a| {
+            [
+                a[0].as_f64().unwrap_or(1.0) as f32,
+                a[1].as_f64().unwrap_or(1.0) as f32,
+                a[2].as_f64().unwrap_or(1.0) as f32,
+            ]
+        })
+        .unwrap_or([1.0, 1.0, 1.0]);
+
+    let (x, y, z, w) = (r[0], r[1], r[2], r[3]);
+    let (x2, y2, z2) = (x + x, y + y, z + z);
+    let (xx, xy, xz) = (x * x2, x * y2, x * z2);
+    let (yy, yz, zz) = (y * y2, y * z2, z * z2);
+    let (wx, wy, wz) = (w * x2, w * y2, w * z2);
+
+    [
+        (1.0 - (yy + zz)) * s[0],
+        (xy + wz) * s[0],
+        (xz - wy) * s[0],
+        0.0,
+        (xy - wz) * s[1],
+        (1.0 - (xx + zz)) * s[1],
+        (yz + wx) * s[1],
+        0.0,
+        (xz + wy) * s[2],
+        (yz - wx) * s[2],
+        (1.0 - (xx + yy)) * s[2],
+        0.0,
+        t[0],
+        t[1],
+        t[2],
+        1.0,
+    ]
 }
 
 fn read_vec3_accessor(
