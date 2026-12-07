@@ -495,6 +495,16 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
         WHERE b.org_id = a.org_id
           AND b.shape_vector IS NOT NULL
           AND b.file_entry_id <> a.file_entry_id
+          AND NOT EXISTS (
+            SELECT 1
+            FROM duplicate_group_items d1
+            JOIN duplicate_group_items d2 ON d1.group_id = d2.group_id
+            JOIN duplicate_groups g ON g.id = d1.group_id
+            WHERE g.org_id = ${orgId}::uuid
+              AND d1.file_entry_id = a.file_entry_id
+              AND d2.file_entry_id = b.file_entry_id
+              AND (g.match_stage <= 5 OR g.resolution_status <> 'open')
+          )
         ORDER BY b.shape_vector <=> a.shape_vector
         LIMIT 10
       ) nn
@@ -502,16 +512,6 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
         AND a.shape_vector IS NOT NULL
         AND a.file_entry_id < nn.file_entry_id
         AND nn.dist <= 0.04
-        AND NOT EXISTS (
-          SELECT 1
-          FROM duplicate_group_items d1
-          JOIN duplicate_group_items d2 ON d1.group_id = d2.group_id
-          JOIN duplicate_groups g ON g.id = d1.group_id
-          WHERE g.org_id = ${orgId}::uuid
-            AND d1.file_entry_id = a.file_entry_id
-            AND d2.file_entry_id = nn.file_entry_id
-            AND (g.match_stage <= 5 OR g.resolution_status <> 'open')
-        )
       ORDER BY similarity DESC
       LIMIT 500
     `);
