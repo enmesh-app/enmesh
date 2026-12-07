@@ -657,3 +657,145 @@ JSON
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn extracts_rhino_3dm_preview_layers_bbox_and_render_mesh() {
+    let stl = parse_format_bytes("stl", &make_unit_cube_ascii_stl()).unwrap();
+    let sample_png = render_mesh_thumbnail_png(&stl.triangles, 64).unwrap();
+
+    let push_chunk = |buf: &mut Vec<u8>, tcode: u32, payload: &[u8]| {
+        let has_crc = (tcode & 0x0000_8000) != 0;
+        let len = payload.len() + if has_crc { 4 } else { 0 };
+        buf.extend_from_slice(&tcode.to_le_bytes());
+        buf.extend_from_slice(&(len as i64).to_le_bytes());
+        buf.extend_from_slice(payload);
+        if has_crc {
+            buf.extend_from_slice(&0u32.to_le_bytes());
+        }
+    };
+    let on_string = |s: &str| -> Vec<u8> {
+        let mut v = Vec::new();
+        v.extend_from_slice(&(s.len() as i32).to_le_bytes());
+        v.extend_from_slice(s.as_bytes());
+        v
+    };
+
+    // Spec-compliant 32-byte OpenNURBS start header: 24-byte banner + 8-byte version at 24..32
+    let mut raw = Vec::new();
+    raw.extend_from_slice(b"3D Geometry File Format ");
+    raw.extend_from_slice(b"       7");
+    assert_eq!(raw.len(), 32);
+
+    // TCODE_PROPERTIES_TABLE (0x10000014) with nested preview (0x20008023) and app (0x20008024)
+    let mut props_table = Vec::new();
+    push_chunk(&mut props_table, 0x2000_8023, &sample_png);
+    let mut app_payload = vec![1u8, 0u8];
+    app_payload.extend_from_slice(&on_string("Rhinoceros 7.36"));
+    push_chunk(&mut props_table, 0x2000_8024, &app_payload);
+    props_table.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+    push_chunk(&mut raw, 0x1000_0014, &props_table);
+
+    // TCODE_LAYER_TABLE (0x10000011) with nested TCODE_LAYER_RECORD (0x20008050)
+    let mut layer_table = Vec::new();
+    for (idx, name) in [(0i32, "Chassis"), (1i32, "Fasteners")] {
+        let mut layer_data = vec![1u8, 0u8];
+        layer_data.extend_from_slice(&idx.to_le_bytes());
+        layer_data.extend_from_slice(&on_string(name));
+        let mut class_chunk = Vec::new();
+        push_chunk(&mut class_chunk, 0x0002_FFFC, &layer_data);
+        let mut rec = Vec::new();
+        push_chunk(&mut rec, 0x0002_7FFA, &class_chunk);
+        push_chunk(&mut layer_table, 0x2000_8050, &rec);
+    }
+    layer_table.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+    push_chunk(&mut raw, 0x1000_0011, &layer_table);
+
+    // TCODE_OBJECT_TABLE (0x10000013) with nested TCODE_OBJECT_RECORD (0x20008070) -> ON_Mesh
+    let mut mesh_data = vec![1u8, 0u8];
+    mesh_data.extend_from_slice(&4u32.to_le_bytes());
+    for (x, y, z) in [
+        (0.0f32, 0.0f32, 0.0f32),
+        (40.0, 0.0, 0.0),
+        (40.0, 20.0, 0.0),
+        (0.0, 20.0, 0.0),
+    ] {
+        mesh_data.extend_from_slice(&x.to_le_bytes());
+        mesh_data.extend_from_slice(&y.to_le_bytes());
+        mesh_data.extend_from_slice(&z.to_le_bytes());
+    }
+    mesh_data.extend_from_slice(&1u32.to_le_bytes());
+    for idx in [0u32, 1, 2, 3] {
+        mesh_data.extend_from_slice(&idx.to_le_bytes());
+    }
+    let mut obj_rec = Vec::new();
+    push_chunk(&mut obj_rec, 0x0010_0015, &mesh_data);
+    let mut obj_table = Vec::new();
+    push_chunk(&mut obj_table, 0x2000_8070, &obj_rec);
+    obj_table.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+    push_chunk(&mut raw, 0x1000_0013, &obj_table);
+    raw.extend_from_slice(&0x0000_7FFFu32.to_le_bytes());
+
+    let parsed = parse_format_bytes("3dm", &raw).expect("parse OpenNURBS 3dm");
+    assert_eq!(parsed.triangle_count, 2);
+    assert_eq!(parsed.layers, vec!["Chassis", "Fasteners"]);
+    assert!(parsed.embedded_thumbnail_png.as_deref() == Some(sample_png.as_slice()));
+    assert!(parsed.web_derivative_glb.is_some());
+    let meta = parsed.cad_metadata.expect("3dm cad metadata");
+    assert_eq!(meta.source_app.as_deref(), Some("Rhinoceros 7.36"));
+    assert_eq!(meta.format_version.as_deref(), Some("3DM v7"));
+}
+
+#[test]
+fn extracts_fusion_f3d_and_f3z_preview_and_component_manifest() {
+    let stl = parse_format_bytes("stl", &make_unit_cube_ascii_stl()).unwrap();
+    let sample_png = render_mesh_thumbnail_png(&stl.triangles, 64).unwrap();
+
+    // Build synthetic .f3d ZIP archive
+    let mut f3d_cursor = Cursor::new(Vec::new());
+    {
+        let mut zw = zip::ZipWriter::new(&mut f3d_cursor);
+        let opts = zip::write::SimpleFileOptions::default();
+        zw.start_file("Previews/Thumbnail.png", opts).unwrap();
+        zw.write_all(&sample_png).unwrap();
+        zw.start_file("Manifest.dat", opts).unwrap();
+        zw.write_all(
+            br#"{
+                "designName": "Planetary Gearbox",
+                "applicationVersion": "2.0.19440",
+                "components": ["Sun Gear", "Carrier Plate", "Ring Housing"]
+            }"#,
+        )
+        .unwrap();
+        zw.finish().unwrap();
+    }
+    let f3d_bytes = f3d_cursor.into_inner();
+
+    let parsed_f3d = parse_format_bytes("f3d", &f3d_bytes).expect("parse synthetic f3d");
+    assert!(parsed_f3d.embedded_thumbnail_png.as_deref() == Some(sample_png.as_slice()));
+    let meta = parsed_f3d.cad_metadata.expect("f3d metadata");
+    assert_eq!(meta.design_name.as_deref(), Some("Planetary Gearbox"));
+    assert_eq!(meta.format_version.as_deref(), Some("2.0.19440"));
+    assert_eq!(
+        meta.components,
+        vec!["Sun Gear", "Carrier Plate", "Ring Housing"]
+    );
+    assert_eq!(parsed_f3d.assembly_parts.len(), 3);
+
+    // Build synthetic .f3z distributed archive wrapping the .f3d
+    let mut f3z_cursor = Cursor::new(Vec::new());
+    {
+        let mut zw = zip::ZipWriter::new(&mut f3z_cursor);
+        let opts = zip::write::SimpleFileOptions::default();
+        zw.start_file("RootAssembly.f3d", opts).unwrap();
+        zw.write_all(&f3d_bytes).unwrap();
+        zw.start_file("SubComponents/Bracket.f3d", opts).unwrap();
+        zw.write_all(&f3d_bytes).unwrap();
+        zw.finish().unwrap();
+    }
+    let parsed_f3z = parse_format_bytes("f3z", &f3z_cursor.into_inner()).expect("parse f3z");
+    assert!(parsed_f3z.embedded_thumbnail_png.as_deref() == Some(sample_png.as_slice()));
+    let f3z_meta = parsed_f3z.cad_metadata.expect("f3z metadata");
+    assert!(f3z_meta.components.contains(&"RootAssembly".to_string()));
+    assert!(f3z_meta.components.contains(&"Bracket".to_string()));
+    assert_eq!(f3z_meta.design_name.as_deref(), Some("Planetary Gearbox"));
+}

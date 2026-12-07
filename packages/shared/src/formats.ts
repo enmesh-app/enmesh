@@ -92,3 +92,55 @@ export function is3DViewableFormat(format: string): boolean {
   const normalized = format.toLowerCase();
   return ["stl", "3mf", "obj", "glb", "gltf", "ply"].includes(normalized);
 }
+
+export interface FormatBadgeMeta {
+  format: SupportedFormat;
+  label: string;
+  shortLabel: string;
+  category: FileCategory;
+  filterQuery: string;
+}
+
+export const FORMAT_BADGES: Partial<Record<SupportedFormat, FormatBadgeMeta>> = {
+  stl: { format: "stl", label: "STL Mesh", shortLabel: "STL", category: "mesh", filterQuery: "format:stl" },
+  "3mf": { format: "3mf", label: "3MF Project", shortLabel: "3MF", category: "mesh", filterQuery: "format:3mf" },
+  obj: { format: "obj", label: "Wavefront OBJ", shortLabel: "OBJ", category: "mesh", filterQuery: "format:obj" },
+  glb: { format: "glb", label: "glTF Binary", shortLabel: "GLB", category: "mesh", filterQuery: "format:glb" },
+  ply: { format: "ply", label: "PLY Mesh", shortLabel: "PLY", category: "mesh", filterQuery: "format:ply" },
+  fbx: { format: "fbx", label: "Autodesk FBX", shortLabel: "FBX", category: "mesh", filterQuery: "format:fbx" },
+  step: { format: "step", label: "STEP CAD", shortLabel: "STEP", category: "cad", filterQuery: "format:step" },
+  stp: { format: "stp", label: "STEP CAD", shortLabel: "STP", category: "cad", filterQuery: "format:stp" },
+  iges: { format: "iges", label: "IGES CAD", shortLabel: "IGES", category: "cad", filterQuery: "format:iges" },
+  igs: { format: "igs", label: "IGES CAD", shortLabel: "IGS", category: "cad", filterQuery: "format:igs" },
+  "3dm": { format: "3dm", label: "Rhino 3DM", shortLabel: "3DM", category: "cad", filterQuery: "format:3dm" },
+  f3d: { format: "f3d", label: "Fusion 360", shortLabel: "F3D", category: "cad", filterQuery: "format:f3d" },
+  f3z: { format: "f3z", label: "Fusion Archive", shortLabel: "F3Z", category: "cad", filterQuery: "format:f3z" },
+  sc: { format: "sc", label: "SolidCraft", shortLabel: "SC", category: "cad", filterQuery: "format:sc" },
+  fcstd: { format: "fcstd", label: "FreeCAD", shortLabel: "FCSTD", category: "cad", filterQuery: "format:fcstd" },
+};
+
+export const FORMAT_FILTER_PRESETS: readonly FormatBadgeMeta[] = [
+  FORMAT_BADGES.stl!,
+  FORMAT_BADGES["3mf"]!,
+  FORMAT_BADGES.obj!,
+  FORMAT_BADGES.glb!,
+  FORMAT_BADGES.fbx!,
+  FORMAT_BADGES.step!,
+  FORMAT_BADGES.iges!,
+  FORMAT_BADGES["3dm"]!,
+  FORMAT_BADGES.f3d!,
+  FORMAT_BADGES.f3z!,
+];
+
+export function getFormatBadge(format: string): FormatBadgeMeta {
+  const normalized = format.toLowerCase() as SupportedFormat;
+  const known = FORMAT_BADGES[normalized];
+  if (known) return known;
+  return {
+    format: normalized in FORMAT_CATEGORIES ? normalized : "unknown",
+    label: format.toUpperCase(),
+    shortLabel: format.toUpperCase(),
+    category: classifyFileFormat(format),
+    filterQuery: `format:${normalized}`,
+  };
+}
