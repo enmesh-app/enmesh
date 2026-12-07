@@ -1,4 +1,5 @@
 pub mod cad;
+pub mod descriptor;
 pub mod fbx;
 pub mod fusion;
 pub mod glb;
@@ -148,6 +149,7 @@ pub struct ParsedGeometry {
     pub volume_mm3: Option<f64>,
     pub surface_area_mm2: Option<f64>,
     pub canonical_mesh_hash: Option<String>,
+    pub shape_vector: Option<[f32; 128]>,
     pub is_binary: Option<bool>,
     pub plates: Vec<PlateMetadata>,
     pub filaments: Vec<FilamentSlot>,
@@ -170,6 +172,7 @@ pub fn summarize_triangles(triangles: Vec<Triangle>, is_binary: Option<bool>) ->
             volume_mm3: None,
             surface_area_mm2: None,
             canonical_mesh_hash: None,
+            shape_vector: None,
             is_binary,
             plates: Vec::new(),
             filaments: Vec::new(),
@@ -238,6 +241,7 @@ pub fn summarize_triangles(triangles: Vec<Triangle>, is_binary: Option<bool>) ->
     let canonical_hash = hex::encode(hasher.finalize());
 
     let round2 = |v: f64| (v * 100.0).round() / 100.0;
+    let shape_vector = descriptor::compute_shape_vector_128(&triangles);
 
     ParsedGeometry {
         triangle_count: triangles.len(),
@@ -251,6 +255,7 @@ pub fn summarize_triangles(triangles: Vec<Triangle>, is_binary: Option<bool>) ->
         volume_mm3: Some(round2((signed_vol6 / 6.0).abs())),
         surface_area_mm2: Some(round2(surface_area)),
         canonical_mesh_hash: Some(canonical_hash),
+        shape_vector,
         is_binary,
         plates: Vec::new(),
         filaments: Vec::new(),

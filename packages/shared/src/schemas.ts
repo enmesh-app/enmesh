@@ -73,6 +73,7 @@ export const ExtractedMetaSchema = z.object({
     .optional(),
   slicerName: z.string().optional(),
   archiveMemberCount: z.number().int().optional(),
+  archiveManifestHash: z.string().optional(),
   webDerivativeKey: z.string().optional(),
   assemblyParts: z.array(AssemblyPartSchema).optional(),
   partCount: z.number().int().optional(),

@@ -9,7 +9,11 @@ const { Client } = pg;
 
 export interface EnqueueJobOptions {
   orgId: string;
-  jobType: "scan_storage_source" | "process_geometry" | "extract_archive_member";
+  jobType:
+    | "scan_storage_source"
+    | "process_geometry"
+    | "extract_archive_member"
+    | "run_dedup_scan";
   lane?: JobLane;
   priority?: number;
   payload: Record<string, unknown>;

@@ -106,6 +106,7 @@ pub fn parse_3dm(bytes: &[u8]) -> Result<ParsedGeometry> {
             volume_mm3: None,
             surface_area_mm2: None,
             canonical_mesh_hash: None,
+            shape_vector: None,
             is_binary: Some(true),
             plates: Vec::new(),
             filaments: Vec::new(),

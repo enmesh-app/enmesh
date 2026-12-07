@@ -799,3 +799,103 @@ fn extracts_fusion_f3d_and_f3z_preview_and_component_manifest() {
     assert!(f3z_meta.components.contains(&"Bracket".to_string()));
     assert_eq!(f3z_meta.design_name.as_deref(), Some("Planetary Gearbox"));
 }
+
+#[test]
+fn computes_order_independent_stage3_manifest_hash_and_stage5_pca_d2_similarity() {
+    use crate::archive::{compute_archive_manifest_hash, ArchiveMemberInfo};
+    use crate::geometry::descriptor::{compute_shape_vector_128, cosine_similarity};
+    use crate::geometry::{Triangle, Vec3};
+
+    // Stage 3: sorted archive manifest hash is identical regardless of member order
+    let m1 = ArchiveMemberInfo {
+        inner_path: "Models/Body.stl".into(),
+        filename: "Body.stl".into(),
+        format: "stl".into(),
+        category: "mesh".into(),
+        compressed_size: 500,
+        uncompressed_size: 2048,
+        byte_offset: 0,
+    };
+    let m2 = ArchiveMemberInfo {
+        inner_path: "Models/Lid.stl".into(),
+        filename: "Lid.stl".into(),
+        format: "stl".into(),
+        category: "mesh".into(),
+        compressed_size: 300,
+        uncompressed_size: 1024,
+        byte_offset: 600,
+    };
+    assert_eq!(
+        compute_archive_manifest_hash(&[m1.clone(), m2.clone()]),
+        compute_archive_manifest_hash(&[m2, m1]),
+    );
+
+    // Stage 5: build a 40x20x10 mm box mesh
+    let make_box = |lx: f32, ly: f32, lz: f32| -> Vec<Triangle> {
+        let v = [
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(lx, 0.0, 0.0),
+            Vec3::new(lx, ly, 0.0),
+            Vec3::new(0.0, ly, 0.0),
+            Vec3::new(0.0, 0.0, lz),
+            Vec3::new(lx, 0.0, lz),
+            Vec3::new(lx, ly, lz),
+            Vec3::new(0.0, ly, lz),
+        ];
+        let idx = [
+            (0, 2, 1), (0, 3, 2),
+            (4, 5, 6), (4, 6, 7),
+            (0, 1, 5), (0, 5, 4),
+            (2, 3, 7), (2, 7, 6),
+            (0, 4, 7), (0, 7, 3),
+            (1, 2, 6), (1, 6, 5),
+        ];
+        idx.iter()
+            .map(|&(a, b, c)| Triangle { a: v[a], b: v[b], c: v[c] })
+            .collect()
+    };
+
+    let base_box = make_box(40.0, 20.0, 10.0);
+
+    // Create a rotated, translated, scaled, AND 4x-subdivided (remeshed) variant of the same box
+    let angle = 0.73_f32;
+    let (sa, ca) = angle.sin_cos();
+    let xform = |p: Vec3| -> Vec3 {
+        let sx = p.x * 2.5;
+        let sy = p.y * 2.5;
+        let sz = p.z * 2.5;
+        Vec3::new(sx * ca - sy * sa + 125.0, sx * sa + sy * ca - 40.0, sz + 15.0)
+    };
+    let mut remeshed_rotated = Vec::new();
+    for t in &base_box {
+        let a = xform(t.a);
+        let b = xform(t.b);
+        let c = xform(t.c);
+        let mid = |u: Vec3, v: Vec3| Vec3::new((u.x + v.x) * 0.5, (u.y + v.y) * 0.5, (u.z + v.z) * 0.5);
+        let ab = mid(a, b);
+        let bc = mid(b, c);
+        let ca_m = mid(c, a);
+        remeshed_rotated.push(Triangle { a, b: ab, c: ca_m });
+        remeshed_rotated.push(Triangle { a: ab, b, c: bc });
+        remeshed_rotated.push(Triangle { a: ca_m, b: bc, c });
+        remeshed_rotated.push(Triangle { a: ab, b: bc, c: ca_m });
+    }
+
+    // Create an unrelated thin needle/rod shape (200x2x2 mm)
+    let thin_rod = make_box(200.0, 2.0, 2.0);
+
+    let v_base = compute_shape_vector_128(&base_box).expect("base descriptor");
+    let v_rot_remesh = compute_shape_vector_128(&remeshed_rotated).expect("remeshed descriptor");
+    let v_rod = compute_shape_vector_128(&thin_rod).expect("rod descriptor");
+
+    let sim_same = cosine_similarity(&v_base, &v_rot_remesh);
+    let sim_diff = cosine_similarity(&v_base, &v_rod);
+    assert!(
+        sim_same >= 0.96,
+        "rotated+remeshed variant should match with high cosine similarity (got {sim_same})"
+    );
+    assert!(
+        sim_diff < 0.85,
+        "unrelated thin rod shape should stay distinct (got {sim_diff})"
+    );
+}

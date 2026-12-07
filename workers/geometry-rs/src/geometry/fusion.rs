@@ -176,6 +176,7 @@ fn parse_fusion_inner(bytes: &[u8], depth: usize) -> Result<ParsedGeometry> {
         volume_mm3: None,
         surface_area_mm2: None,
         canonical_mesh_hash: None,
+        shape_vector: None,
         is_binary: Some(true),
         plates: Vec::new(),
         filaments: Vec::new(),

@@ -1,5 +1,6 @@
 mod archive;
 mod config;
+mod dedup;
 mod formats;
 mod geometry;
 mod handlers;

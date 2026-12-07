@@ -543,3 +543,111 @@ export async function triageLicenseDocument(
   const triage = evaluateLicenseTriage(response.answers as Record<string, unknown>, candidates);
   return { triage, candidates, requestPayload };
 }
+
+export type DuplicateTriageVerdict =
+  | "exact_duplicate"
+  | "presupported_variant"
+  | "unsupported_variant"
+  | "distinct_remix";
+
+const DUPLICATE_VERDICTS: readonly DuplicateTriageVerdict[] = [
+  "exact_duplicate",
+  "presupported_variant",
+  "unsupported_variant",
+  "distinct_remix",
+];
+
+export interface DuplicateTriageCandidate {
+  id: string;
+  filename: string;
+  relativePath: string;
+  format: string;
+  sizeBytes: number;
+  triangleCount?: number | null;
+  dimensionsMm?: { x: number; y: number; z: number } | null;
+}
+
+export interface DuplicateTriageEvidence {
+  matchStage: number;
+  matchConfidence: number;
+  geometryCosineSimilarity: number | null;
+}
+
+export interface DuplicateTriageResult {
+  verdict: DuplicateTriageVerdict;
+  confidence: number;
+  probabilities: Record<string, number>;
+  shouldPromptMerge: boolean;
+}
+
+/**
+ * Optional Milestone 3 TypeSafe Jev multimodal triage for near-duplicate 3D models.
+ * Classifies a candidate pair as exact_duplicate, presupported_variant, unsupported_variant,
+ * or distinct_remix alongside PCA/D2 geometry similarity before merge prompts.
+ */
+export async function triageDuplicatePair(
+  cfg: TypeSafeConfig,
+  candidateA: DuplicateTriageCandidate,
+  candidateB: DuplicateTriageCandidate,
+  evidence: DuplicateTriageEvidence,
+  fetchImpl: FetchLike = fetch,
+): Promise<DuplicateTriageResult> {
+  const requestPayload: SystemOneRequestBody = {
+    model: cfg.model,
+    state: {
+      matchStage: evidence.matchStage,
+      matchConfidence: Number(evidence.matchConfidence.toFixed(4)),
+      geometryCosineSimilarity:
+        evidence.geometryCosineSimilarity !== null
+          ? Number(evidence.geometryCosineSimilarity.toFixed(4))
+          : null,
+      fileA: {
+        filename: candidateA.filename,
+        relativePath: candidateA.relativePath,
+        format: candidateA.format,
+        sizeBytes: candidateA.sizeBytes,
+        triangleCount: candidateA.triangleCount ?? null,
+        dimensionsMm: candidateA.dimensionsMm ?? null,
+      },
+      fileB: {
+        filename: candidateB.filename,
+        relativePath: candidateB.relativePath,
+        format: candidateB.format,
+        sizeBytes: candidateB.sizeBytes,
+        triangleCount: candidateB.triangleCount ?? null,
+        dimensionsMm: candidateB.dimensionsMm ?? null,
+      },
+    },
+    questions: {
+      relationship: {
+        type: "choice",
+        instructions:
+          "Classify the relationship between 3D model fileA and fileB using their filenames, paths, triangle counts, dimensions, matchStage, matchConfidence, and geometryCosineSimilarity (null when 3D shape vectors are unavailable).",
+        criteria: {
+          exact_duplicate:
+            "Same 3D model exported in the same or another mesh format without structural support or remix differences.",
+          presupported_variant:
+            "One file is a resin presupported version (e.g. supported/presupported/lys/chitubox or higher triangle count from support pillars) of the other.",
+          unsupported_variant:
+            "One file is the clean unsupported base model corresponding to a supported or hollowed sibling.",
+          distinct_remix:
+            "A meaningfully modified remix, scale variant, or distinct part that should not be merged automatically.",
+        },
+      },
+    },
+  };
+
+  const response = await callSystemOne(cfg, requestPayload, fetchImpl);
+  const choice = readChoice(
+    response.answers as Record<string, unknown>,
+    "relationship",
+    DUPLICATE_VERDICTS,
+  );
+  const verdict = choice.choice as DuplicateTriageVerdict;
+  return {
+    verdict,
+    confidence: choice.confidence,
+    probabilities: choice.probabilities,
+    shouldPromptMerge: verdict === "exact_duplicate" && choice.confidence >= 0.8,
+  };
+}

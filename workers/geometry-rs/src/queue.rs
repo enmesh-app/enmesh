@@ -61,14 +61,17 @@ pub async fn update_job_progress(
     progress: i32,
     message: &str,
 ) -> Result<()> {
+    let mut tx = crate::handlers::begin_org_tx(pool, job.org_id).await?;
     sqlx::query(
-        "UPDATE jobs SET progress = $1, progress_message = $2, updated_at = NOW() WHERE id = $3",
+        "UPDATE jobs SET progress = $1, progress_message = $2, updated_at = NOW() WHERE id = $3 AND org_id = $4",
     )
     .bind(progress.clamp(0, 100))
     .bind(message)
     .bind(job.id)
-    .execute(pool)
+    .bind(job.org_id)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
 
     notify_event(
         pool,
