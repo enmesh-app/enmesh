@@ -113,8 +113,9 @@ fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Result<Vec<Triangle>> {
         .and_then(|v| v.as_array())
         .unwrap_or(&empty);
 
-    // Pre-extract local triangles for each mesh index
+    // Pre-extract local triangles for each mesh index with a strict cumulative budget
     let mut mesh_tris: Vec<Vec<Triangle>> = Vec::with_capacity(meshes.len());
+    let mut total_local_tris = 0usize;
     for mesh in meshes {
         let mut tris = Vec::new();
         if let Some(primitives) = mesh.get("primitives").and_then(|v| v.as_array()) {
@@ -131,6 +132,32 @@ fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Result<Vec<Triangle>> {
                 else {
                     continue;
                 };
+
+                // Pre-check triangle budget before decoding/allocating vertex or index buffers
+                let expected_tris = if let Some(idx_acc) = prim
+                    .get("indices")
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as usize)
+                {
+                    accessors
+                        .get(idx_acc)
+                        .and_then(|a| a.get("count"))
+                        .and_then(|c| c.as_u64())
+                        .unwrap_or(0) as usize
+                        / 3
+                } else {
+                    accessors
+                        .get(pos_idx)
+                        .and_then(|a| a.get("count"))
+                        .and_then(|c| c.as_u64())
+                        .unwrap_or(0) as usize
+                        / 3
+                };
+                total_local_tris = total_local_tris.saturating_add(expected_tris);
+                if total_local_tris > MAX_GLB_TRIANGLES {
+                    bail!("GLB local mesh triangle count exceeds safety limit ({MAX_GLB_TRIANGLES})");
+                }
+
                 let Some(positions) = read_vec3_accessor(accessors, buffer_views, bin, pos_idx) else {
                     continue;
                 };

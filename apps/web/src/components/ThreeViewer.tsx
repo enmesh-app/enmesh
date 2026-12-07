@@ -221,11 +221,15 @@ export function ThreeViewer({
           gltf.scene.traverse((child) => {
             const assoc = associations?.get(child);
             if (assoc && typeof assoc.nodes === "number" && !seenNodeIndices.has(assoc.nodes)) {
-              let hasMesh = false;
-              child.traverse((sub) => {
-                if (sub instanceof THREE.Mesh) hasMesh = true;
-              });
-              if (hasMesh) {
+              const isMeshNode =
+                child instanceof THREE.Mesh ||
+                typeof assoc.meshes === "number" ||
+                (child instanceof THREE.Group &&
+                  child.children.length > 0 &&
+                  child.children.every(
+                    (c) => c instanceof THREE.Mesh && associations?.get(c)?.nodes === undefined,
+                  ));
+              if (isMeshNode) {
                 seenNodeIndices.add(assoc.nodes);
                 registerObject(child, `node-${assoc.nodes}`, `Part ${discovered.length + 1}`);
                 return;
