@@ -69,6 +69,8 @@ export function extractPage(selectors: PageSelectors): SourcePage {
     cover: urlOf(content('meta[property="og:image"]') ?? content('meta[name="twitter:image"]'))?.href,
     download: downloads[0],
     downloads,
+    usesPageDownload: Boolean(selectors.downloadControl &&
+      document.querySelector(selectors.downloadControl)),
     licenses,
     candidates: { titles, creators, merchantLabels },
   };

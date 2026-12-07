@@ -11,6 +11,37 @@ beforeEach(() => {
 });
 
 describe("Capture page extractors", () => {
+  it("reads MyMiniFactory model details and identifies its authenticated file picker", () => {
+    document.head.innerHTML = '<meta property="og:image" content="https://example.test/beetle.png">';
+    document.body.innerHTML = `
+      <section id="main">
+        <h1 class="obj-title hide-for-large-up">Fixture Beetle</h1>
+        <div class="user-download-container">
+          <div class="rowUserInfo">
+            <div class="designerWordFlex">
+              <p class="txt-obj-medium"><a href="/users/maker">Fixture Creator</a></p>
+            </div>
+          </div>
+          <button class="downloadButton">Download</button>
+        </div>
+        <a href="/object-licensing">Standard Digital File Store License</a>
+      </section>
+    `;
+    const page = extractPage(selectorsForPage(new URL("https://www.myminifactory.com/object/3d-print-fixture")));
+    expect(page).toMatchObject({
+      title: "Fixture Beetle",
+      creator: "Fixture Creator",
+      cover: "https://example.test/beetle.png",
+      downloads: [],
+      usesPageDownload: true,
+    });
+    expect(page.licenses).toContain("Standard Digital File Store License");
+    expect(inferCaptureLicense(page.licenses!)).toEqual({
+      usageRights: "unverified",
+      licenseSpdx: "UNKNOWN",
+    });
+  });
+
   it.each([
     ["https://www.printables.com/model/123-mount", '<span data-testid="print-detail-title">Mount</span><a href="/@maker">Creator</a>', "/mount.stl"],
     ["https://makerworld.com/en/models/123-mount", '<span data-testid="model-title">Mount</span><a href="/en/@maker">Creator</a>', "/mount.3mf"],

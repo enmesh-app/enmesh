@@ -2,6 +2,7 @@ export interface PageSelectors {
   title?: string;
   creator?: string;
   attachmentLinks?: string;
+  downloadControl?: string;
   licenses?: string;
   merchant?: string;
 }
@@ -53,9 +54,10 @@ const sites: Array<{ hosts: string[]; path?: RegExp; selectors: PageSelectors }>
   {
     hosts: ["myminifactory.com"],
     selectors: {
-      title: 'main h1, [data-testid="object-title"], [data-testid="tribe-post-title"]',
-      creator: 'main [itemprop="author"], main a[href*="/users/"]',
-      licenses: 'main [itemprop="license"], main [data-testid="object-license"]',
+      title: '#main h1.obj-title, main h1, [data-testid="object-title"], [data-testid="tribe-post-title"]',
+      creator: '#main .rowUserInfo .txt-obj-medium a[href^="/users/"], main [itemprop="author"], main a[href*="/users/"]',
+      downloadControl: "#main .user-download-container button.downloadButton",
+      licenses: '#main a[href*="/object-licensing"], main [itemprop="license"], main [data-testid="object-license"]',
       merchant: 'main [data-testid="tribe-tier"], main [data-testid="membership-tier"]',
     },
   },

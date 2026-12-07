@@ -265,6 +265,7 @@ async function initialize() {
   input("creator").value = (source.creator ?? "").slice(0, 160);
   input("cover").value = source.cover ?? "";
   input("download").value = source.download ?? "";
+  byId("page-download-hint").hidden = !source.usesPageDownload || Boolean(source.download);
   byId("download-options").replaceChildren(
     ...(source.downloads ?? []).map((url) => new Option(url, url)),
   );

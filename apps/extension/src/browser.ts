@@ -15,6 +15,7 @@ export interface SourcePage {
   cover?: string;
   download?: string;
   downloads?: string[];
+  usesPageDownload?: boolean;
   licenses?: string[];
   candidates?: CaptureCandidates;
 }
