@@ -5,17 +5,21 @@ use anyhow::{anyhow, Context, Result};
 use chrono::Utc;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 use walkdir::WalkDir;
 
-use crate::archive::{inspect_zip_bytes, read_zip_member};
+use crate::archive::{
+    inspect_archive_path, inspect_zip_range, read_archive_member, read_zip_member_range,
+    ArchiveMemberInfo,
+};
 use crate::config::WorkerConfig;
 use crate::formats::{classify_format, detect_format, is_indexable_format};
 use crate::geometry::parse_format_bytes;
-use crate::geometry::render::render_mesh_thumbnail_png;
+use crate::geometry::render::{render_contact_sheet_2x2, render_mesh_thumbnail_png};
 use crate::queue::{notify_event, update_job_progress, ClaimedJob};
+use crate::s3_range::{RangeReader, S3RangeReader, S3SourceConfig};
 
 #[derive(Debug, FromRow)]
 struct StorageSourceRow {
@@ -32,7 +36,11 @@ struct FileEntryRow {
     parent_archive_id: Option<Uuid>,
     relative_path: String,
     inner_path: Option<String>,
+    filename: String,
     format: String,
+    size_bytes: i64,
+    compressed_size: Option<i64>,
+    byte_offset: Option<i64>,
 }
 
 pub async fn dispatch_job(pool: &PgPool, cfg: &WorkerConfig, job: &ClaimedJob) -> Result<String> {
@@ -63,7 +71,7 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
     .ok_or_else(|| anyhow!("storage source {source_id} not found"))?;
 
     if source.kind == "s3" {
-        return Ok("S3 remote scan queued (Milestone 1 S3 listing runs via API driver)".into());
+        return handle_scan_s3_source(pool, job, &source).await;
     }
 
     let root_str = source
@@ -153,57 +161,16 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
 
         indexed_count += 1;
 
-        // In-place ZIP archive browsing: index virtual members without unpacking archive
-        if format == "zip" {
-            match inspect_zip_bytes(&bytes) {
+        // In-place multi-format archive browsing (ZIP, RAR, 7Z, TAR, TGZ): index virtual members
+        // without ever extracting or writing sidecars into source directories.
+        if matches!(format, "zip" | "rar" | "7z" | "tar" | "tgz") {
+            match inspect_archive_path(format, full_path) {
                 Ok(members) => {
-                    let member_count = members.len() as i32;
-                    sqlx::query(
-                        "UPDATE file_entries SET extracted_meta_json = jsonb_set(extracted_meta_json, '{archiveMemberCount}', to_jsonb($1::int)) WHERE id = $2",
-                    )
-                    .bind(member_count)
-                    .bind(entry_id)
-                    .execute(pool)
-                    .await?;
-
-                    for member in members {
-                        let member_id: Uuid = sqlx::query_scalar(
-                            r#"
-                            INSERT INTO file_entries (
-                                org_id, storage_source_id, parent_archive_id, relative_path, inner_path,
-                                filename, format, category, size_bytes, compressed_size, byte_offset
-                            )
-                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-                            ON CONFLICT (org_id, storage_source_id, relative_path, COALESCE(inner_path, ''))
-                            DO UPDATE SET
-                                size_bytes = EXCLUDED.size_bytes,
-                                compressed_size = EXCLUDED.compressed_size,
-                                byte_offset = EXCLUDED.byte_offset,
-                                updated_at = NOW()
-                            RETURNING id
-                            "#,
-                        )
-                        .bind(job.org_id)
-                        .bind(source.id)
-                        .bind(entry_id)
-                        .bind(&rel_path)
-                        .bind(&member.inner_path)
-                        .bind(&member.filename)
-                        .bind(&member.format)
-                        .bind(&member.category)
-                        .bind(member.uncompressed_size)
-                        .bind(member.compressed_size)
-                        .bind(member.byte_offset)
-                        .fetch_one(pool)
+                    index_archive_members(pool, job.org_id, source.id, entry_id, &rel_path, members)
                         .await?;
-
-                        if matches!(member.format.as_str(), "stl" | "3mf" | "obj" | "ply" | "glb") {
-                            enqueue_geometry_job(pool, job.org_id, member_id).await?;
-                        }
-                    }
                 }
                 Err(err) => {
-                    warn!(file = %rel_path, error = %err, "failed to inspect ZIP central directory");
+                    warn!(file = %rel_path, format = %format, error = %err, "failed to inspect archive headers");
                 }
             }
         } else if matches!(format, "stl" | "3mf" | "obj" | "ply" | "glb") {
@@ -231,6 +198,197 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
 
     info!(source_id = %source.id, indexed = indexed_count, "storage scan complete");
     Ok(format!("Indexed {indexed_count} files"))
+}
+
+/// Opens a PostgreSQL transaction with `app.current_org_id` bound so Row-Level Security
+/// policies (`tenant_isolation`) are enforced on every tenant-scoped query.
+async fn begin_org_tx(pool: &PgPool, org_id: Uuid) -> Result<Transaction<'_, Postgres>> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT set_config('app.current_org_id', $1, true)")
+        .bind(org_id.to_string())
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+async fn index_archive_members(
+    pool: &PgPool,
+    org_id: Uuid,
+    storage_source_id: Uuid,
+    archive_entry_id: Uuid,
+    rel_path: &str,
+    members: Vec<ArchiveMemberInfo>,
+) -> Result<()> {
+    let mut tx = begin_org_tx(pool, org_id).await?;
+    let member_count = members.len() as i32;
+    sqlx::query(
+        "UPDATE file_entries SET extracted_meta_json = jsonb_set(COALESCE(extracted_meta_json, '{}'::jsonb), '{archiveMemberCount}', to_jsonb($1::int)) WHERE id = $2 AND org_id = $3",
+    )
+    .bind(member_count)
+    .bind(archive_entry_id)
+    .bind(org_id)
+    .execute(&mut *tx)
+    .await?;
+
+    for member in members {
+        let member_id: Uuid = sqlx::query_scalar(
+            r#"
+            INSERT INTO file_entries (
+                org_id, storage_source_id, parent_archive_id, relative_path, inner_path,
+                filename, format, category, size_bytes, compressed_size, byte_offset
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            ON CONFLICT (org_id, storage_source_id, relative_path, COALESCE(inner_path, ''))
+            DO UPDATE SET
+                size_bytes = EXCLUDED.size_bytes,
+                compressed_size = EXCLUDED.compressed_size,
+                byte_offset = EXCLUDED.byte_offset,
+                updated_at = NOW()
+            RETURNING id
+            "#,
+        )
+        .bind(org_id)
+        .bind(storage_source_id)
+        .bind(archive_entry_id)
+        .bind(rel_path)
+        .bind(&member.inner_path)
+        .bind(&member.filename)
+        .bind(&member.format)
+        .bind(&member.category)
+        .bind(member.uncompressed_size)
+        .bind(member.compressed_size)
+        .bind(member.byte_offset)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        if matches!(member.format.as_str(), "stl" | "3mf" | "obj" | "ply" | "glb") {
+            sqlx::query(
+                r#"
+                INSERT INTO jobs (org_id, job_type, lane, priority, payload_json, status)
+                VALUES ($1, 'process_geometry', 'ingest', 150, $2, 'queued')
+                "#,
+            )
+            .bind(org_id)
+            .bind(json!({ "fileEntryId": member_id }))
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Scans an S3/R2 bucket source, inspecting remote ZIP archives via HTTP Range requests
+/// (Central Directory only) without downloading multi-gigabyte archives.
+async fn handle_scan_s3_source(
+    pool: &PgPool,
+    job: &ClaimedJob,
+    source: &StorageSourceRow,
+) -> Result<String> {
+    let s3_cfg = S3SourceConfig::from_config_json(&source.config_json)?;
+    update_job_progress(pool, job, 5, "Listing S3 objects...").await?;
+
+    let objects = s3_cfg.list_objects().await?;
+    let indexable: Vec<_> = objects
+        .into_iter()
+        .filter(|obj| {
+            let fname = Path::new(&obj.relative_path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&obj.relative_path);
+            !fname.starts_with('.') && is_indexable_format(detect_format(fname))
+        })
+        .collect();
+
+    let total = indexable.len().max(1);
+    let mut indexed_count = 0usize;
+
+    for (idx, obj) in indexable.iter().enumerate() {
+        let filename = Path::new(&obj.relative_path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(&obj.relative_path)
+            .to_string();
+        let format = detect_format(&filename);
+        let category = classify_format(format);
+
+        let entry_id: Uuid = {
+            let mut tx = begin_org_tx(pool, job.org_id).await?;
+            let id: Uuid = sqlx::query_scalar(
+                r#"
+                INSERT INTO file_entries (
+                    org_id, storage_source_id, relative_path, inner_path, filename,
+                    format, category, size_bytes
+                )
+                VALUES ($1, $2, $3, NULL, $4, $5, $6, $7)
+                ON CONFLICT (org_id, storage_source_id, relative_path, COALESCE(inner_path, ''))
+                DO UPDATE SET
+                    size_bytes = EXCLUDED.size_bytes,
+                    updated_at = NOW()
+                RETURNING id
+                "#,
+            )
+            .bind(job.org_id)
+            .bind(source.id)
+            .bind(&obj.relative_path)
+            .bind(&filename)
+            .bind(format)
+            .bind(category)
+            .bind(obj.size_bytes)
+            .fetch_one(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            id
+        };
+
+        indexed_count += 1;
+
+        if format == "zip" {
+            let reader = S3RangeReader::new(s3_cfg.clone(), &obj.relative_path)?;
+            match inspect_zip_range(&reader).await {
+                Ok(members) => {
+                    index_archive_members(
+                        pool,
+                        job.org_id,
+                        source.id,
+                        entry_id,
+                        &obj.relative_path,
+                        members,
+                    )
+                    .await?;
+                }
+                Err(err) => {
+                    warn!(file = %obj.relative_path, error = %err, "failed to inspect S3 ZIP via HTTP Range");
+                }
+            }
+        } else if matches!(format, "stl" | "3mf" | "obj" | "ply" | "glb") {
+            enqueue_geometry_job(pool, job.org_id, entry_id).await?;
+        }
+
+        if idx % 10 == 0 || idx + 1 == total {
+            let pct = 10 + (((idx + 1) * 85) / total) as i32;
+            update_job_progress(
+                pool,
+                job,
+                pct,
+                &format!("Indexed {}/{} S3 objects", idx + 1, indexable.len()),
+            )
+            .await?;
+        }
+    }
+
+    let mut tx = begin_org_tx(pool, job.org_id).await?;
+    sqlx::query(
+        "UPDATE storage_sources SET last_scanned_at = NOW(), file_count = (SELECT count(*)::int FROM file_entries WHERE storage_source_id = $1 AND org_id = $2), updated_at = NOW() WHERE id = $1 AND org_id = $2",
+    )
+    .bind(source.id)
+    .bind(job.org_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(format!("Indexed {indexed_count} S3 objects"))
 }
 
 async fn enqueue_geometry_job(pool: &PgPool, org_id: Uuid, file_entry_id: Uuid) -> Result<()> {
@@ -263,7 +421,8 @@ async fn handle_process_geometry(
 
     let entry = sqlx::query_as::<_, FileEntryRow>(
         r#"
-        SELECT id, org_id, storage_source_id, parent_archive_id, relative_path, inner_path, format
+        SELECT id, org_id, storage_source_id, parent_archive_id, relative_path, inner_path,
+               filename, format, size_bytes, compressed_size, byte_offset
         FROM file_entries
         WHERE id = $1 AND org_id = $2
         "#,
@@ -281,22 +440,51 @@ async fn handle_process_geometry(
     .fetch_one(pool)
     .await?;
 
-    let root_str = source
-        .config_json
-        .get("rootPath")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| anyhow!("storage source {} missing rootPath", source.id))?;
-    let full_path = Path::new(root_str).join(&entry.relative_path);
-
-    let bytes = if entry.parent_archive_id.is_some() {
-        let inner = entry
-            .inner_path
-            .as_deref()
-            .ok_or_else(|| anyhow!("archive member entry missing inner_path"))?;
-        read_zip_member(&full_path, inner)?
+    let bytes = if source.kind == "s3" {
+        let s3_cfg = S3SourceConfig::from_config_json(&source.config_json)?;
+        let reader = S3RangeReader::new(s3_cfg, &entry.relative_path)?;
+        if entry.parent_archive_id.is_some() {
+            let inner = entry
+                .inner_path
+                .as_deref()
+                .ok_or_else(|| anyhow!("archive member entry missing inner_path"))?;
+            let member = ArchiveMemberInfo {
+                inner_path: inner.to_string(),
+                filename: entry.filename.clone(),
+                format: entry.format.clone(),
+                category: classify_format(&entry.format).to_string(),
+                compressed_size: entry.compressed_size.unwrap_or(0),
+                uncompressed_size: entry.size_bytes,
+                byte_offset: entry.byte_offset.unwrap_or(0),
+            };
+            read_zip_member_range(&reader, &member).await?
+        } else {
+            let len = reader.content_length().await?;
+            if len == 0 {
+                Vec::new()
+            } else {
+                reader.read_range(0, len - 1).await?
+            }
+        }
     } else {
-        fs::read(&full_path)
-            .with_context(|| format!("failed reading model file {}", full_path.display()))?
+        let root_str = source
+            .config_json
+            .get("rootPath")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| anyhow!("storage source {} missing rootPath", source.id))?;
+        let full_path = Path::new(root_str).join(&entry.relative_path);
+
+        if entry.parent_archive_id.is_some() {
+            let inner = entry
+                .inner_path
+                .as_deref()
+                .ok_or_else(|| anyhow!("archive member entry missing inner_path"))?;
+            let archive_fmt = detect_format(&entry.relative_path);
+            read_archive_member(archive_fmt, &full_path, inner)?
+        } else {
+            fs::read(&full_path)
+                .with_context(|| format!("failed reading model file {}", full_path.display()))?
+        }
     };
 
     let parsed = parse_format_bytes(&entry.format, &bytes)?;
@@ -399,6 +587,15 @@ async fn handle_process_geometry(
             }),
         )
         .await?;
+
+        // Refresh 2x2 contact-sheet thumbnail on the parent archive pack (stored in derivatives_dir)
+        if let Some(parent_id) = entry.parent_archive_id {
+            if let Err(err) =
+                refresh_archive_contact_sheet(pool, cfg, entry.org_id, parent_id).await
+            {
+                warn!(archive_id = %parent_id, error = %err, "failed to update archive 2x2 contact sheet");
+            }
+        }
     }
 
     Ok(format!(
@@ -406,4 +603,77 @@ async fn handle_process_geometry(
         entry.format.to_uppercase(),
         parsed.triangle_count
     ))
+}
+
+async fn refresh_archive_contact_sheet(
+    pool: &PgPool,
+    cfg: &WorkerConfig,
+    org_id: Uuid,
+    archive_id: Uuid,
+) -> Result<()> {
+    let thumb_keys: Vec<String> = {
+        let mut tx = begin_org_tx(pool, org_id).await?;
+        let keys = sqlx::query_scalar(
+            r#"
+            SELECT thumbnail_key
+            FROM file_entries
+            WHERE org_id = $1 AND parent_archive_id = $2 AND thumbnail_key IS NOT NULL
+            ORDER BY filename ASC
+            LIMIT 4
+            "#,
+        )
+        .bind(org_id)
+        .bind(archive_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        keys
+    };
+
+    if thumb_keys.is_empty() {
+        return Ok(());
+    }
+
+    let mut tiles = Vec::with_capacity(thumb_keys.len());
+    for key in thumb_keys {
+        let p = cfg.derivatives_dir.join(&key);
+        if let Ok(bytes) = fs::read(&p) {
+            tiles.push(bytes);
+        }
+    }
+    if tiles.is_empty() {
+        return Ok(());
+    }
+
+    let sheet_png = render_contact_sheet_2x2(&tiles, 512)?;
+    let rel_key = format!("thumbnails/{org_id}/{archive_id}.png");
+    let out_path = cfg.derivatives_dir.join(&rel_key);
+    if let Some(parent) = out_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&out_path, &sheet_png)?;
+
+    let mut tx = begin_org_tx(pool, org_id).await?;
+    sqlx::query(
+        "UPDATE file_entries SET thumbnail_key = $1, updated_at = NOW() WHERE id = $2 AND org_id = $3",
+    )
+    .bind(&rel_key)
+    .bind(archive_id)
+    .bind(org_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    notify_event(
+        pool,
+        json!({
+            "type": "thumbnail.ready",
+            "orgId": org_id,
+            "fileEntryId": archive_id,
+            "timestamp": Utc::now().to_rfc3339(),
+        }),
+    )
+    .await?;
+
+    Ok(())
 }

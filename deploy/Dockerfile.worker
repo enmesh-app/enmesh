@@ -13,6 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     libssl3 \
     libarchive13 \
+    libarchive-tools \
     p7zip-full \
     libgl1-mesa-dri \
     libosmesa6 \

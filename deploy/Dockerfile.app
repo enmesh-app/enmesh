@@ -32,6 +32,10 @@ ENV PORT=3000
 ENV SERVE_WEB_DIST=true
 WORKDIR /app
 
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libarchive-tools p7zip-full \
+ && rm -rf /var/lib/apt/lists/*
+
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/packages/shared ./packages/shared

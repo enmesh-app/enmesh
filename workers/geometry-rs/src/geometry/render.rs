@@ -1,6 +1,7 @@
 use std::io::Cursor;
 
 use anyhow::Result;
+use image::imageops::{self, FilterType};
 use image::{ImageFormat, Rgb, RgbImage};
 
 use super::{Triangle, Vec3};
@@ -146,5 +147,43 @@ pub fn render_mesh_thumbnail_png(triangles: &[Triangle], size: u32) -> Result<Ve
 
     let mut out = Vec::new();
     img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)?;
+    Ok(out)
+}
+
+/// Composites 1 to 4 member thumbnails (PNG/WebP bytes) into a 2x2 contact-sheet PNG
+/// for archive pack cards without ever touching the source archive directory.
+pub fn render_contact_sheet_2x2(tiles: &[Vec<u8>], size: u32) -> Result<Vec<u8>> {
+    let size = size.max(64);
+    let mut canvas = RgbImage::from_pixel(size, size, Rgb([19, 22, 28]));
+
+    let decoded: Vec<RgbImage> = tiles
+        .iter()
+        .take(4)
+        .filter_map(|raw| image::load_from_memory(raw).ok().map(|img| img.to_rgb8()))
+        .collect();
+
+    if decoded.is_empty() {
+        let mut out = Vec::new();
+        canvas.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)?;
+        return Ok(out);
+    }
+
+    let gap = 2u32;
+    let cell = (size.saturating_sub(gap)) / 2;
+    let offsets = [
+        (0u32, 0u32),
+        (cell + gap, 0u32),
+        (0u32, cell + gap),
+        (cell + gap, cell + gap),
+    ];
+
+    for (idx, tile) in decoded.iter().enumerate() {
+        let (ox, oy) = offsets[idx];
+        let resized = imageops::resize(tile, cell, cell, FilterType::Triangle);
+        imageops::overlay(&mut canvas, &resized, ox as i64, oy as i64);
+    }
+
+    let mut out = Vec::new();
+    canvas.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)?;
     Ok(out)
 }
