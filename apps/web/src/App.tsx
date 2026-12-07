@@ -558,7 +558,6 @@ export function App() {
                 onClick={() => {
                   setCollectionId(collection.id);
                   setTab("files");
-                  setCollectionId(null);
                   setActiveStorageId(null);
                   setArchiveTrail([]);
                   setSearchQuery("");
