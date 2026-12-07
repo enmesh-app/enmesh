@@ -2,6 +2,26 @@ import { eq, inArray, notInArray, sql, type SQL } from "drizzle-orm";
 import type { SearchQueryAST } from "@enmesh/shared";
 import { fileEntries } from "../db/index.js";
 
+function escapeLike(term: string): string {
+  return term.replace(/[\\%_]/g, "\\$&");
+}
+
+/** Score matches without changing which files the catalog filters admit. */
+export function catalogSearchRank(terms: readonly string[]): SQL<number> {
+  if (!terms.length) return sql<number>`0`;
+  const scores = terms.map((term) => {
+    const literal = escapeLike(term);
+    const pattern = `%${literal}%`;
+    return sql`CASE
+      WHEN ${fileEntries.filename} ILIKE ${literal} THEN 3
+      WHEN ${fileEntries.filename} ILIKE ${pattern} THEN 2
+      WHEN ${fileEntries.innerPath} ILIKE ${pattern} THEN 1
+      ELSE 0
+    END`;
+  });
+  return sql<number>`(${sql.join(scores, sql` + `)})`;
+}
+
 export function catalogSearchConditions(
   ast: SearchQueryAST,
   orgId: string,
@@ -41,7 +61,7 @@ export function catalogSearchConditions(
     [ast.excludedTerms, false],
   ] as const) {
     for (const term of terms) {
-      const pattern = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
+      const pattern = `%${escapeLike(term)}%`;
       clauses.push(sql`(
         ${fileEntries.filename} ILIKE ${pattern}
         OR ${fileEntries.relativePath} ILIKE ${pattern}
