@@ -132,8 +132,9 @@ fn parse_fusion_inner(bytes: &[u8], depth: usize) -> Result<ParsedGeometry> {
         }
     }
 
-    // For .f3z containers without a top-level thumbnail, pull preview/metadata from the root .f3d
-    if preview_png.is_none() && depth == 0 {
+    // For .f3z containers, extract nested .f3d metadata independently of whether an outer
+    // preview PNG was already found, while keeping the outer thumbnail if present.
+    if depth == 0 && (preview_png.is_none() || design_name.is_none() || format_version.is_none()) {
         if let Some(nested) = nested_f3d_bytes {
             if let Ok(child) = parse_fusion_inner(&nested, depth + 1) {
                 if preview_png.is_none() {

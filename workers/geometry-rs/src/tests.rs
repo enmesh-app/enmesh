@@ -663,50 +663,79 @@ fn extracts_rhino_3dm_preview_layers_bbox_and_render_mesh() {
     let stl = parse_format_bytes("stl", &make_unit_cube_ascii_stl()).unwrap();
     let sample_png = render_mesh_thumbnail_png(&stl.triangles, 64).unwrap();
 
-    let mut raw = Vec::new();
-    // 32-byte OpenNURBS magic + 8-byte version "       7"
-    raw.extend_from_slice(b"3D Geometry File Format         ");
-    raw.extend_from_slice(b"       7");
-
     let push_chunk = |buf: &mut Vec<u8>, tcode: u32, payload: &[u8]| {
+        let has_crc = (tcode & 0x0000_8000) != 0;
+        let len = payload.len() + if has_crc { 4 } else { 0 };
         buf.extend_from_slice(&tcode.to_le_bytes());
-        buf.extend_from_slice(&(payload.len() as i64).to_le_bytes());
+        buf.extend_from_slice(&(len as i64).to_le_bytes());
         buf.extend_from_slice(payload);
+        if has_crc {
+            buf.extend_from_slice(&0u32.to_le_bytes());
+        }
+    };
+    let on_string = |s: &str| -> Vec<u8> {
+        let mut v = Vec::new();
+        v.extend_from_slice(&(s.len() as i32).to_le_bytes());
+        v.extend_from_slice(s.as_bytes());
+        v
     };
 
-    push_chunk(&mut raw, 0x2000_0001, &sample_png); // preview PNG
-    push_chunk(&mut raw, 0x2000_0002, b"Rhinoceros 7.36"); // app
-    push_chunk(&mut raw, 0x2000_0021, b"Chassis"); // layer 1
-    push_chunk(&mut raw, 0x2000_0021, b"Fasteners"); // layer 2
+    // Spec-compliant 32-byte OpenNURBS start header: 24-byte banner + 8-byte version at 24..32
+    let mut raw = Vec::new();
+    raw.extend_from_slice(b"3D Geometry File Format ");
+    raw.extend_from_slice(b"       7");
+    assert_eq!(raw.len(), 32);
 
-    // Bounding box (40 x 20 x 10 mm)
-    let mut bbox = Vec::new();
-    for v in [0.0_f64, 0.0, 0.0, 40.0, 20.0, 10.0] {
-        bbox.extend_from_slice(&v.to_le_bytes());
+    // TCODE_PROPERTIES_TABLE (0x10000014) with nested preview (0x20008023) and app (0x20008024)
+    let mut props_table = Vec::new();
+    push_chunk(&mut props_table, 0x2000_8023, &sample_png);
+    let mut app_payload = vec![1u8, 0u8];
+    app_payload.extend_from_slice(&on_string("Rhinoceros 7.36"));
+    push_chunk(&mut props_table, 0x2000_8024, &app_payload);
+    props_table.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+    push_chunk(&mut raw, 0x1000_0014, &props_table);
+
+    // TCODE_LAYER_TABLE (0x10000011) with nested TCODE_LAYER_RECORD (0x20008050)
+    let mut layer_table = Vec::new();
+    for (idx, name) in [(0i32, "Chassis"), (1i32, "Fasteners")] {
+        let mut layer_data = vec![1u8, 0u8];
+        layer_data.extend_from_slice(&idx.to_le_bytes());
+        layer_data.extend_from_slice(&on_string(name));
+        let mut class_chunk = Vec::new();
+        push_chunk(&mut class_chunk, 0x0002_FFFC, &layer_data);
+        let mut rec = Vec::new();
+        push_chunk(&mut rec, 0x0002_7FFA, &class_chunk);
+        push_chunk(&mut layer_table, 0x2000_8050, &rec);
     }
-    push_chunk(&mut raw, 0x2000_0082, &bbox);
+    layer_table.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+    push_chunk(&mut raw, 0x1000_0011, &layer_table);
 
-    // Compact render mesh (1 quad = 2 triangles)
-    let mut mesh = Vec::new();
-    mesh.extend_from_slice(&4u32.to_le_bytes());
+    // TCODE_OBJECT_TABLE (0x10000013) with nested TCODE_OBJECT_RECORD (0x20008070) -> ON_Mesh
+    let mut mesh_data = vec![1u8, 0u8];
+    mesh_data.extend_from_slice(&4u32.to_le_bytes());
     for (x, y, z) in [
         (0.0f32, 0.0f32, 0.0f32),
         (40.0, 0.0, 0.0),
         (40.0, 20.0, 0.0),
         (0.0, 20.0, 0.0),
     ] {
-        mesh.extend_from_slice(&x.to_le_bytes());
-        mesh.extend_from_slice(&y.to_le_bytes());
-        mesh.extend_from_slice(&z.to_le_bytes());
+        mesh_data.extend_from_slice(&x.to_le_bytes());
+        mesh_data.extend_from_slice(&y.to_le_bytes());
+        mesh_data.extend_from_slice(&z.to_le_bytes());
     }
-    mesh.extend_from_slice(&1u32.to_le_bytes());
+    mesh_data.extend_from_slice(&1u32.to_le_bytes());
     for idx in [0u32, 1, 2, 3] {
-        mesh.extend_from_slice(&idx.to_le_bytes());
+        mesh_data.extend_from_slice(&idx.to_le_bytes());
     }
-    push_chunk(&mut raw, 0x2000_0081, &mesh);
-    raw.extend_from_slice(&0x7FFF_FFFFu32.to_le_bytes());
+    let mut obj_rec = Vec::new();
+    push_chunk(&mut obj_rec, 0x0010_0015, &mesh_data);
+    let mut obj_table = Vec::new();
+    push_chunk(&mut obj_table, 0x2000_8070, &obj_rec);
+    obj_table.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+    push_chunk(&mut raw, 0x1000_0013, &obj_table);
+    raw.extend_from_slice(&0x0000_7FFFu32.to_le_bytes());
 
-    let parsed = parse_format_bytes("3dm", &raw).expect("parse synthetic 3dm");
+    let parsed = parse_format_bytes("3dm", &raw).expect("parse OpenNURBS 3dm");
     assert_eq!(parsed.triangle_count, 2);
     assert_eq!(parsed.layers, vec!["Chassis", "Fasteners"]);
     assert!(parsed.embedded_thumbnail_png.as_deref() == Some(sample_png.as_slice()));
