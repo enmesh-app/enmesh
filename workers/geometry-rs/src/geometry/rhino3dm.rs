@@ -233,7 +233,9 @@ fn walk_chunks(
                 }
             }
             TCODE_LAYER_RECORD => {
-                if let Some(layer_name) = parse_layer_record(payload, is_64bit_len) {
+                if let Some(layer_name) =
+                    parse_layer_record(payload, is_64bit_len, depth + 1, &mut state.chunks_seen)?
+                {
                     if !state.layers.contains(&layer_name) {
                         state.layers.push(layer_name);
                     }
@@ -273,29 +275,42 @@ fn parse_notes_record(payload: &[u8]) -> Option<String> {
 }
 
 /// Decodes `TCODE_LAYER_RECORD` (`ON_Layer` inside `TCODE_OPENNURBS_CLASS` or direct record).
-fn parse_layer_record(payload: &[u8], is_64bit_len: bool) -> Option<String> {
+fn parse_layer_record(
+    payload: &[u8],
+    is_64bit_len: bool,
+    depth: usize,
+    chunks_seen: &mut usize,
+) -> Result<Option<String>> {
     // Check if payload wraps an ON_Layer inside nested TCODE_OPENNURBS_CLASS chunks
     if payload.len() >= 12 {
-        let first_tc = u32::from_le_bytes(payload[0..4].try_into().ok()?);
+        let first_tc = u32::from_le_bytes(payload[0..4].try_into()?);
         if first_tc == TCODE_OPENNURBS_CLASS {
-            let mut sub = RhinoExtractState::default();
-            if let Ok(()) = walk_layer_class_chunks(payload, is_64bit_len, &mut sub) {
-                if let Some(name) = sub.layers.into_iter().next() {
-                    return Some(name);
-                }
+            let mut sub_layers = Vec::new();
+            walk_layer_class_chunks(payload, is_64bit_len, depth, chunks_seen, &mut sub_layers)?;
+            if let Some(name) = sub_layers.into_iter().next() {
+                return Ok(Some(name));
             }
         }
     }
-    parse_on_layer_data(payload)
+    Ok(parse_on_layer_data(payload))
 }
 
 fn walk_layer_class_chunks(
     stream: &[u8],
     is_64bit_len: bool,
-    state: &mut RhinoExtractState,
+    depth: usize,
+    chunks_seen: &mut usize,
+    layers: &mut Vec<String>,
 ) -> Result<()> {
+    if depth > 8 {
+        bail!("Rhino .3dm layer class hierarchy exceeds maximum nesting depth (8)");
+    }
     let mut pos = 0usize;
     while pos + 4 <= stream.len() {
+        *chunks_seen += 1;
+        if *chunks_seen > MAX_RHINO_CHUNKS {
+            bail!("Rhino .3dm exceeds maximum chunk limit ({MAX_RHINO_CHUNKS})");
+        }
         let tc = u32::from_le_bytes(stream[pos..pos + 4].try_into()?);
         pos += 4;
         if (tc & TCODE_SHORT) != 0 {
@@ -334,10 +349,10 @@ fn walk_layer_class_chunks(
             raw
         };
         if tc == TCODE_OPENNURBS_CLASS {
-            walk_layer_class_chunks(payload, is_64bit_len, state)?;
+            walk_layer_class_chunks(payload, is_64bit_len, depth + 1, chunks_seen, layers)?;
         } else if tc == TCODE_OPENNURBS_CLASS_DATA {
             if let Some(name) = parse_on_layer_data(payload) {
-                state.layers.push(name);
+                layers.push(name);
             }
         }
     }
