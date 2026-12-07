@@ -9,7 +9,7 @@
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "preview": "vite preview --port 4173",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "echo \"Web unit tests ready for expansion\""
+    "test": "vitest run"
   },
   "dependencies": {
     "@enmesh/shared": "workspace:*",
@@ -22,13 +22,18 @@
     "three": "^0.174.0"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.0.15",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.1",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@types/three": "^0.174.0",
-    "@vitejs/plugin-react": "^4.3.4",
-    "tailwindcss": "^4.0.15",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^26.1.0",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.8.2",
-    "vite": "^6.2.3"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   }
 }

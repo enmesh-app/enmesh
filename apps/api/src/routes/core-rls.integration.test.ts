@@ -1,0 +1,572 @@
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { count, eq, inArray, sql } from "drizzle-orm";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../app.js";
+import { generateApiKey } from "../auth/better-auth.js";
+import { config } from "../config.js";
+import {
+  apiKeys,
+  db,
+  fileEntries,
+  jobs,
+  memberships,
+  modelSets,
+  organizations,
+  pool,
+  storageSources,
+  users,
+  withOrgTx,
+} from "../db/index.js";
+import { runMigrations } from "../db/migrate.js";
+
+function makeBinaryStl(): Buffer {
+  const buf = Buffer.alloc(84 + 50);
+  buf.write("core_rls_stl", 0, "ascii");
+  buf.writeUInt32LE(1, 80);
+  buf.writeFloatLE(0, 84);
+  buf.writeFloatLE(0, 88);
+  buf.writeFloatLE(1, 92);
+  buf.writeFloatLE(0, 96);
+  buf.writeFloatLE(0, 100);
+  buf.writeFloatLE(0, 104);
+  buf.writeFloatLE(10, 108);
+  buf.writeFloatLE(0, 112);
+  buf.writeFloatLE(0, 116);
+  buf.writeFloatLE(0, 120);
+  buf.writeFloatLE(10, 124);
+  buf.writeFloatLE(0, 128);
+  return buf;
+}
+
+async function checkDbReachable(): Promise<boolean> {
+  const probe = new pg.Pool({
+    connectionString: config.databaseUrl,
+    connectionTimeoutMillis: 1500,
+  });
+  try {
+    await probe.query("SELECT 1");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await probe.end().catch(() => undefined);
+  }
+}
+
+const dbAvailable = await checkDbReachable();
+if (!dbAvailable && process.env.ENMESH_REQUIRE_DB_TESTS === "1") {
+  throw new Error("ENMESH_REQUIRE_DB_TESTS=1 is set, but PostgreSQL is not reachable");
+}
+
+describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & PostgreSQL RLS (#37)", () => {
+  const app = createApp();
+  const createdOrgIds: string[] = [];
+  const createdUserIds: string[] = [];
+  const tempDirs: string[] = [];
+
+  let orgAId = "";
+  let orgBId = "";
+  let userAId = "";
+  let userBId = "";
+  let orgAInboxSourceId = "";
+  let orgARoSourceId = "";
+  let orgAInboxDir = "";
+  let orgARoDir = "";
+  let orgBInboxDir = "";
+  let orgAFullKey = "";
+  let orgAReadKey = "";
+  let orgBFullKey = "";
+  let uploadedFileId = "";
+
+  beforeAll(async () => {
+    await runMigrations();
+
+    // First verify Setup Wizard lifecycle cleanly when the database starts empty (CI).
+    const [existingUsers] = await db.select({ total: count() }).from(users);
+    if ((existingUsers?.total ?? 0) === 0) {
+      const preStatusRes = await app.request("/api/v1/setup/status");
+      expect(preStatusRes.status).toBe(200);
+      const preStatus = (await preStatusRes.json()) as { initialized: boolean };
+      expect(preStatus.initialized).toBe(false);
+
+      const badSetupRes = await app.request("/api/v1/setup/init", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          adminName: "Disallowed NAS Admin",
+          adminEmail: `setup-bad-${crypto.randomUUID().slice(0, 8)}@example.test`,
+          adminPassword: "StrongPassword123!",
+          organizationName: "Bad Setup Workshop",
+          nasLibraryPath: "/etc/outside-allowed-library-roots",
+        }),
+      });
+      expect(badSetupRes.status).toBe(400);
+
+      const setupRes = await app.request("/api/v1/setup/init", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          adminName: "Initial CI Admin",
+          adminEmail: `setup-admin-${crypto.randomUUID().slice(0, 8)}@example.test`,
+          adminPassword: "StrongPassword123!",
+          organizationName: "CI Bootstrap Workshop",
+        }),
+      });
+      expect(setupRes.status).toBe(201);
+      const setupJson = (await setupRes.json()) as {
+        initialized: boolean;
+        user: { id: string; isInstanceAdmin: boolean };
+        organization: { id: string };
+        storageSources: { kind: string; isManagedInbox: boolean }[];
+      };
+      expect(setupJson.initialized).toBe(true);
+      expect(setupJson.user.isInstanceAdmin).toBe(true);
+      expect(setupJson.storageSources.some((s) => s.kind === "local_rw" && s.isManagedInbox)).toBe(true);
+      expect(setupRes.headers.get("set-cookie")).toBeTruthy();
+
+      createdUserIds.push(setupJson.user.id);
+      createdOrgIds.push(setupJson.organization.id);
+    }
+
+    const suffix = crypto.randomUUID().slice(0, 8);
+    orgAInboxDir = await fs.mkdtemp(path.join(os.tmpdir(), "enmesh-core-inbox-a-"));
+    orgARoDir = await fs.mkdtemp(path.join(os.tmpdir(), "enmesh-core-ro-a-"));
+    orgBInboxDir = await fs.mkdtemp(path.join(os.tmpdir(), "enmesh-core-inbox-b-"));
+    tempDirs.push(orgAInboxDir, orgARoDir, orgBInboxDir);
+
+    userAId = `core-user-a-${suffix}`;
+    userBId = `core-user-b-${suffix}`;
+    createdUserIds.push(userAId, userBId);
+
+    await db.insert(users).values([
+      {
+        id: userAId,
+        name: "Workspace Alpha Owner",
+        email: `alpha-${suffix}@example.test`,
+        emailVerified: true,
+      },
+      {
+        id: userBId,
+        name: "Workspace Beta Owner",
+        email: `beta-${suffix}@example.test`,
+        emailVerified: true,
+      },
+    ]);
+
+    const [orgA] = await db
+      .insert(organizations)
+      .values({
+        name: `Core Org Alpha ${suffix}`,
+        slug: `core-org-alpha-${suffix}`,
+        isPersonal: false,
+      })
+      .returning();
+    const [orgB] = await db
+      .insert(organizations)
+      .values({
+        name: `Core Org Beta ${suffix}`,
+        slug: `core-org-beta-${suffix}`,
+        isPersonal: false,
+      })
+      .returning();
+
+    orgAId = orgA!.id;
+    orgBId = orgB!.id;
+    createdOrgIds.push(orgAId, orgBId);
+
+    await withOrgTx(orgAId, async (tx) => {
+      await tx.insert(memberships).values({ orgId: orgAId, userId: userAId, role: "owner" });
+      const inserted = await tx
+        .insert(storageSources)
+        .values([
+          {
+            orgId: orgAId,
+            name: "Alpha Managed Inbox",
+            kind: "local_rw",
+            isManagedInbox: true,
+            configJson: { rootPath: orgAInboxDir },
+          },
+          {
+            orgId: orgAId,
+            name: "Alpha Read-Only NAS",
+            kind: "local_ro",
+            isManagedInbox: false,
+            configJson: { rootPath: orgARoDir },
+          },
+        ])
+        .returning();
+      orgAInboxSourceId = inserted.find((s) => s.isManagedInbox)!.id;
+      orgARoSourceId = inserted.find((s) => s.kind === "local_ro")!.id;
+    });
+
+    await withOrgTx(orgBId, async (tx) => {
+      await tx.insert(memberships).values({ orgId: orgBId, userId: userBId, role: "owner" });
+      await tx.insert(storageSources).values({
+        orgId: orgBId,
+        name: "Beta Managed Inbox",
+        kind: "local_rw",
+        isManagedInbox: true,
+        configJson: { rootPath: orgBInboxDir },
+      });
+    });
+
+    const kAFull = generateApiKey();
+    const kARead = generateApiKey();
+    const kBFull = generateApiKey();
+    orgAFullKey = kAFull.rawKey;
+    orgAReadKey = kARead.rawKey;
+    orgBFullKey = kBFull.rawKey;
+
+    await withOrgTx(orgAId, (tx) =>
+      tx.insert(apiKeys).values([
+        {
+          orgId: orgAId,
+          userId: userAId,
+          name: "Alpha Full Key",
+          keyPrefix: kAFull.prefix,
+          keyHash: kAFull.hash,
+          scopes: ["read", "write", "upload"],
+        },
+        {
+          orgId: orgAId,
+          userId: userAId,
+          name: "Alpha Read Key",
+          keyPrefix: kARead.prefix,
+          keyHash: kARead.hash,
+          scopes: ["read"],
+        },
+      ]),
+    );
+
+    await withOrgTx(orgBId, (tx) =>
+      tx.insert(apiKeys).values({
+        orgId: orgBId,
+        userId: userBId,
+        name: "Beta Full Key",
+        keyPrefix: kBFull.prefix,
+        keyHash: kBFull.hash,
+        scopes: ["read", "write", "upload"],
+      }),
+    );
+  });
+
+  afterAll(async () => {
+    if (createdOrgIds.length > 0) {
+      await db.delete(organizations).where(inArray(organizations.id, createdOrgIds)).catch(() => undefined);
+    }
+    if (createdUserIds.length > 0) {
+      await db.delete(users).where(inArray(users.id, createdUserIds)).catch(() => undefined);
+    }
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!;
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  });
+
+  it("reports initialized=true and blocks duplicate /api/v1/setup/init calls with 409", async () => {
+    const statusRes = await app.request("/api/v1/setup/status");
+    expect(statusRes.status).toBe(200);
+    const status = (await statusRes.json()) as { initialized: boolean; allowedLibraryRoots: string[] };
+    expect(status.initialized).toBe(true);
+    expect(Array.isArray(status.allowedLibraryRoots)).toBe(true);
+
+    const dupInit = await app.request("/api/v1/setup/init", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        adminName: "Second Admin",
+        adminEmail: "second@example.test",
+        adminPassword: "StrongPassword123!",
+        organizationName: "Duplicate Workshop",
+      }),
+    });
+    expect(dupInit.status).toBe(409);
+  });
+
+  it("manages API keys with org isolation and revokes access immediately", async () => {
+    const createRes = await app.request("/api/v1/api-keys", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${orgAFullKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Temporary Capture Key", scopes: ["read", "upload"] }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: string; key: string; scopes: string[] };
+    expect(created.key.startsWith("enm_")).toBe(true);
+    expect(created.scopes).toEqual(["read", "upload"]);
+
+    const useNewKey = await app.request("/api/v1/auth/me", {
+      headers: { Authorization: `Bearer ${created.key}` },
+    });
+    expect(useNewKey.status).toBe(200);
+    const me = (await useNewKey.json()) as { activeOrgId: string };
+    expect(me.activeOrgId).toBe(orgAId);
+
+    // Org B listing does not include Org A's keys
+    const listB = await app.request("/api/v1/api-keys", {
+      headers: { Authorization: `Bearer ${orgBFullKey}` },
+    });
+    expect(listB.status).toBe(200);
+    const bKeys = (await listB.json()) as { items: { id: string }[] };
+    expect(bKeys.items.some((k) => k.id === created.id)).toBe(false);
+
+    // Org B cannot revoke Org A's key
+    const crossRevoke = await app.request(`/api/v1/api-keys/${created.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${orgBFullKey}` },
+    });
+    expect(crossRevoke.status).toBe(404);
+
+    // Org A revokes key cleanly; subsequent auth fails with 401
+    const revokeA = await app.request(`/api/v1/api-keys/${created.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${orgAFullKey}` },
+    });
+    expect(revokeA.status).toBe(200);
+
+    const revokedUse = await app.request("/api/v1/auth/me", {
+      headers: { Authorization: `Bearer ${created.key}` },
+    });
+    expect(revokedUse.status).toBe(401);
+  });
+
+  it("uploads to Managed Inbox (local_rw), blocks writes to local_ro, and enforces workspace isolation", async () => {
+    const stlBytes = makeBinaryStl();
+    const roForm = new FormData();
+    roForm.set("storageSourceId", orgARoSourceId);
+    roForm.set("file", new File([stlBytes], "readonly-blocked.stl", { type: "model/stl" }));
+
+    const roRes = await app.request("/api/v1/storage-sources/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${orgAFullKey}` },
+      body: roForm,
+    });
+    expect(roRes.status).toBe(403);
+    expect(await fs.readdir(orgARoDir)).toEqual([]);
+
+    // Now upload to Org A's Managed Inbox (local_rw)
+    const rwForm = new FormData();
+    rwForm.set("storageSourceId", orgAInboxSourceId);
+    rwForm.set("folder", "brackets");
+    rwForm.set("file", new File([stlBytes], "sensor-mount.stl", { type: "model/stl" }));
+
+    const rwRes = await app.request("/api/v1/storage-sources/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${orgAFullKey}` },
+      body: rwForm,
+    });
+    expect(rwRes.status).toBe(201);
+    const uploaded = (await rwRes.json()) as {
+      fileEntry: { id: string; filename: string; storageSourceId: string; orgId: string };
+      job: { id: string; jobType: string };
+    };
+    expect(uploaded.fileEntry.orgId).toBe(orgAId);
+    expect(uploaded.fileEntry.storageSourceId).toBe(orgAInboxSourceId);
+    expect(uploaded.fileEntry.filename).toBe("sensor-mount.stl");
+    expect(uploaded.job.jobType).toBe("process_geometry");
+    uploadedFileId = uploaded.fileEntry.id;
+
+    // Storage listing & file catalog are isolated per org
+    const storageB = await app.request("/api/v1/storage-sources", {
+      headers: { Authorization: `Bearer ${orgBFullKey}` },
+    });
+    expect(storageB.status).toBe(200);
+    const storageBJson = (await storageB.json()) as { items: { id: string }[] };
+    expect(storageBJson.items.some((s) => s.id === orgAInboxSourceId)).toBe(false);
+
+    const fileGetB = await app.request(`/api/v1/files/${uploadedFileId}`, {
+      headers: { Authorization: `Bearer ${orgBFullKey}` },
+    });
+    expect(fileGetB.status).toBe(404);
+
+    // Clean up queued job so test fixtures stay tidy
+    await withOrgTx(orgAId, (tx) => tx.delete(jobs).where(eq(jobs.orgId, orgAId)));
+  });
+
+  it("supports Model Set CRUD with three-part rights and strict cross-workspace isolation", async () => {
+    const createRes = await app.request("/api/v1/model-sets", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${orgAFullKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        name: "Sensor Bracket Pack",
+        description: "Multi-part functional mount",
+        usageRights: "licensed",
+        rightsHolder: "Studio Alpha",
+        licenseSpdx: "CC-BY-4.0",
+        fileEntryIds: [uploadedFileId],
+        tags: ["functional", "mount"],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      id: string;
+      orgId: string;
+      usageRights: string;
+      rightsHolder: string;
+      licenseSpdx: string;
+    };
+    expect(created.orgId).toBe(orgAId);
+    expect(created.usageRights).toBe("licensed");
+    expect(created.rightsHolder).toBe("Studio Alpha");
+    expect(created.licenseSpdx).toBe("CC-BY-4.0");
+
+    // Org A can list and retrieve full detail with tags & attached file
+    const getARes = await app.request(`/api/v1/model-sets/${created.id}`, {
+      headers: { Authorization: `Bearer ${orgAReadKey}` },
+    });
+    expect(getARes.status).toBe(200);
+    const detailA = (await getARes.json()) as {
+      id: string;
+      usageRights: string;
+      rightsHolder: string;
+      licenseSpdx: string;
+      tags: { name: string }[];
+      files: { id: string }[];
+    };
+    expect(detailA.tags.map((t) => t.name).sort()).toEqual(["functional", "mount"]);
+    expect(detailA.files.map((f) => f.id)).toEqual([uploadedFileId]);
+
+    // Org B cannot read, patch, or delete Org A's Model Set
+    const listBRes = await app.request("/api/v1/model-sets", {
+      headers: { Authorization: `Bearer ${orgBFullKey}` },
+    });
+    expect(listBRes.status).toBe(200);
+    const listB = (await listBRes.json()) as { items: { id: string }[] };
+    expect(listB.items.some((m) => m.id === created.id)).toBe(false);
+
+    const getBRes = await app.request(`/api/v1/model-sets/${created.id}`, {
+      headers: { Authorization: `Bearer ${orgBFullKey}` },
+    });
+    expect(getBRes.status).toBe(404);
+
+    const patchBRes = await app.request(`/api/v1/model-sets/${created.id}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${orgBFullKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Hijacked Set" }),
+    });
+    expect(patchBRes.status).toBe(404);
+
+    const deleteBRes = await app.request(`/api/v1/model-sets/${created.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${orgBFullKey}` },
+    });
+    expect(deleteBRes.status).toBe(404);
+
+    // Org A PATCH keeps three-part rights distinct & DELETE cleans up
+    const patchARes = await app.request(`/api/v1/model-sets/${created.id}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${orgAFullKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        usageRights: "third_party_exclusive",
+        rightsHolder: "Client Robotics LLC",
+        licenseSpdx: "PROPRIETARY",
+      }),
+    });
+    expect(patchARes.status).toBe(200);
+    const patched = (await patchARes.json()) as {
+      usageRights: string;
+      rightsHolder: string;
+      licenseSpdx: string;
+      commercialPrintsAllowed: boolean;
+    };
+    expect(patched.usageRights).toBe("third_party_exclusive");
+    expect(patched.rightsHolder).toBe("Client Robotics LLC");
+    expect(patched.licenseSpdx).toBe("PROPRIETARY");
+    expect(patched.commercialPrintsAllowed).toBe(false);
+
+    const delARes = await app.request(`/api/v1/model-sets/${created.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${orgAFullKey}` },
+    });
+    expect(delARes.status).toBe(200);
+  });
+
+  it("enforces PostgreSQL tenant_isolation RLS policies under a NOBYPASSRLS database role", async () => {
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const probeRole = `enmesh_rls_probe_${suffix}`;
+
+    // Seed one Model Set inside Org A and one inside Org B
+    const [setA] = await withOrgTx(orgAId, (tx) =>
+      tx
+        .insert(modelSets)
+        .values({ orgId: orgAId, name: "RLS Probe Set A", usageRights: "owned", licenseSpdx: "MIT" })
+        .returning(),
+    );
+    const [setB] = await withOrgTx(orgBId, (tx) =>
+      tx
+        .insert(modelSets)
+        .values({ orgId: orgBId, name: "RLS Probe Set B", usageRights: "owned", licenseSpdx: "MIT" })
+        .returning(),
+    );
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(`CREATE ROLE ${probeRole} NOLOGIN NOBYPASSRLS`);
+      await client.query(`GRANT USAGE ON SCHEMA public TO ${probeRole}`);
+      await client.query(
+        `GRANT SELECT, INSERT, UPDATE, DELETE ON model_sets, file_entries, storage_sources, api_keys TO ${probeRole}`,
+      );
+      await client.query(`SET LOCAL ROLE ${probeRole}`);
+
+      // Bind tenant context to Org A
+      await client.query("SELECT set_config('app.current_org_id', $1, true)", [orgAId]);
+
+      // Unfiltered SELECTs must return ONLY Org A rows and NEVER Org B rows
+      const visibleSets = await client.query<{ id: string; org_id: string }>(
+        "SELECT id, org_id FROM model_sets",
+      );
+      expect(visibleSets.rows.some((r) => r.id === setA!.id)).toBe(true);
+      expect(visibleSets.rows.some((r) => r.id === setB!.id)).toBe(false);
+      expect(visibleSets.rows.every((r) => r.org_id === orgAId)).toBe(true);
+
+      const visibleFiles = await client.query<{ id: string; org_id: string }>(
+        "SELECT id, org_id FROM file_entries",
+      );
+      expect(visibleFiles.rows.some((r) => r.id === uploadedFileId)).toBe(true);
+      expect(visibleFiles.rows.every((r) => r.org_id === orgAId)).toBe(true);
+
+      const visibleSources = await client.query<{ org_id: string }>(
+        "SELECT org_id FROM storage_sources",
+      );
+      expect(visibleSources.rows.length).toBeGreaterThanOrEqual(2);
+      expect(visibleSources.rows.every((r) => r.org_id === orgAId)).toBe(true);
+
+      const visibleKeys = await client.query<{ org_id: string }>("SELECT org_id FROM api_keys");
+      expect(visibleKeys.rows.length).toBeGreaterThanOrEqual(2);
+      expect(visibleKeys.rows.every((r) => r.org_id === orgAId)).toBe(true);
+
+      // Attempting a cross-tenant INSERT for Org B inside Org A's transaction must fail RLS CHECK
+      await expect(
+        client.query("INSERT INTO model_sets (org_id, name) VALUES ($1, 'Cross-Tenant Bypass')", [
+          orgBId,
+        ]),
+      ).rejects.toThrow(/row-level security/i);
+
+      await client.query("ROLLBACK");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+      // Remove probe model sets inside their own org transactions
+      await withOrgTx(orgAId, (tx) => tx.delete(modelSets).where(eq(modelSets.id, setA!.id)));
+      await withOrgTx(orgBId, (tx) => tx.delete(modelSets).where(eq(modelSets.id, setB!.id)));
+    }
+  });
+});

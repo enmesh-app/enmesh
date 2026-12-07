@@ -69,6 +69,9 @@ async function checkDbReachable(): Promise<boolean> {
 }
 
 const dbAvailable = await checkDbReachable();
+if (!dbAvailable && process.env.ENMESH_REQUIRE_DB_TESTS === "1") {
+  throw new Error("ENMESH_REQUIRE_DB_TESTS=1 is set, but PostgreSQL is not reachable");
+}
 
 describe.skipIf(!dbAvailable)("Signed slicer tokens (#35) & Printbuddy handoff (#36) integration", () => {
   const app = createApp();
