@@ -15,9 +15,9 @@ export default defineConfig({
         src: "./public/favicon.svg",
         alt: "Enmesh",
       },
-      social: {
-        github: "https://github.com/enmesh-app/enmesh",
-      },
+      social: [
+        { icon: "github", label: "GitHub", href: "https://github.com/enmesh-app/enmesh" },
+      ],
       editLink: {
         baseUrl: "https://github.com/enmesh-app/enmesh/edit/main/apps/site/",
       },

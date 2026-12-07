@@ -3,7 +3,7 @@ import { count, eq } from "drizzle-orm";
 import { SetupInitRequestSchema } from "@enmesh/shared";
 import { auth } from "../auth/better-auth.js";
 import { config } from "../config.js";
-import { db, memberships, organizations, storageSources, users } from "../db/index.js";
+import { db, memberships, organizations, storageSources, users, withOrgTx } from "../db/index.js";
 import { enqueueJob } from "../jobs/queue.js";
 import { isAllowedLocalLibraryRoot } from "../storage/index.js";
 
@@ -81,46 +81,50 @@ setupRoutes.post("/init", async (c) => {
     })
     .returning();
 
-  await db.insert(memberships).values({
-    orgId: org!.id,
-    userId,
-    role: "owner",
-  });
-
-  // Always create default writable Managed Inbox for uploads & browser capture
-  const [inboxSource] = await db
-    .insert(storageSources)
-    .values({
+  const { inboxSource, nasSource } = await withOrgTx(org!.id, async (tx) => {
+    await tx.insert(memberships).values({
       orgId: org!.id,
-      name: "Managed Inbox",
-      kind: "local_rw",
-      isManagedInbox: true,
-      configJson: { rootPath: config.dataDir },
-    })
-    .returning();
+      userId,
+      role: "owner",
+    });
 
-  let nasSource = null;
-  if (nasLibraryPath) {
-    const [createdNas] = await db
+    // Always create default writable Managed Inbox for uploads & browser capture
+    const [createdInbox] = await tx
       .insert(storageSources)
       .values({
         orgId: org!.id,
-        name: "Local / NAS Library",
-        kind: "local_ro",
-        isManagedInbox: false,
-        configJson: { rootPath: nasLibraryPath },
+        name: "Managed Inbox",
+        kind: "local_rw",
+        isManagedInbox: true,
+        configJson: { rootPath: config.dataDir },
       })
       .returning();
-    nasSource = createdNas ?? null;
 
-    if (nasSource) {
-      await enqueueJob({
-        orgId: org!.id,
-        jobType: "scan_storage_source",
-        lane: "ingest",
-        payload: { storageSourceId: nasSource.id },
-      });
+    let createdNasRow = null;
+    if (nasLibraryPath) {
+      const [createdNas] = await tx
+        .insert(storageSources)
+        .values({
+          orgId: org!.id,
+          name: "Local / NAS Library",
+          kind: "local_ro",
+          isManagedInbox: false,
+          configJson: { rootPath: nasLibraryPath },
+        })
+        .returning();
+      createdNasRow = createdNas ?? null;
     }
+
+    return { inboxSource: createdInbox!, nasSource: createdNasRow };
+  });
+
+  if (nasSource) {
+    await enqueueJob({
+      orgId: org!.id,
+      jobType: "scan_storage_source",
+      lane: "ingest",
+      payload: { storageSourceId: nasSource.id },
+    });
   }
 
   // Forward Better Auth session Set-Cookie header so the new admin is signed in immediately

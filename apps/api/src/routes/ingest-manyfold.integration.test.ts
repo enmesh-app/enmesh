@@ -30,6 +30,7 @@ import { runMigrations } from "../db/migrate.js";
 const execFileAsync = promisify(execFile);
 
 const MANYFOLD_PY_DIR =
+  process.env.ENMESH_STUDIO_DIR ||
   "/Users/cpritchett/.gemini/antigravity/brain/19a49eb8-d82b-4cfb-a943-e2b0be97cd79/scratch/enmesh-studio";
 const MANYFOLD_PY_PATH = path.join(MANYFOLD_PY_DIR, "workbench", "manyfold.py");
 
@@ -49,6 +50,9 @@ async function checkDbReachable(): Promise<boolean> {
 }
 
 const dbAvailable = await checkDbReachable();
+if (!dbAvailable && process.env.ENMESH_REQUIRE_DB_TESTS === "1") {
+  throw new Error("ENMESH_REQUIRE_DB_TESTS=1 is set, but PostgreSQL is not reachable");
+}
 
 describe.skipIf(!dbAvailable)("Studio ingest & Manyfold v0 PostgreSQL/RLS integration", () => {
   const app = createApp();

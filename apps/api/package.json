@@ -18,7 +18,7 @@
     "@enmesh/shared": "workspace:*",
     "@hono/node-server": "^2.1.11",
     "better-auth": "^1.2.4",
-    "drizzle-orm": "^0.40.0",
+    "drizzle-orm": "^0.45.4",
     "hono": "^4.7.4",
     "pg": "^8.14.0",
     "yauzl": "^3.2.0",
@@ -31,6 +31,6 @@
     "drizzle-kit": "^0.30.5",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",
-    "vitest": "^3.0.8"
+    "vitest": "^5.1.2"
   }
 }

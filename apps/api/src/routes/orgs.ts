@@ -5,7 +5,7 @@ import { z } from "zod";
 import { generateApiKey } from "../auth/better-auth.js";
 import { requireAuth, type AppVariables } from "../auth/middleware.js";
 import { config } from "../config.js";
-import { apiKeys, db, memberships, organizations, storageSources } from "../db/index.js";
+import { apiKeys, db, memberships, organizations, storageSources, withOrgTx } from "../db/index.js";
 
 export const orgRoutes = new Hono<{ Variables: AppVariables }>();
 
@@ -75,18 +75,20 @@ orgRoutes.post("/orgs", async (c) => {
     })
     .returning();
 
-  await db.insert(memberships).values({
-    orgId: org!.id,
-    userId: principal.userId,
-    role: "owner",
-  });
+  await withOrgTx(org!.id, async (tx) => {
+    await tx.insert(memberships).values({
+      orgId: org!.id,
+      userId: principal.userId,
+      role: "owner",
+    });
 
-  await db.insert(storageSources).values({
-    orgId: org!.id,
-    name: "Managed Inbox",
-    kind: "local_rw",
-    isManagedInbox: true,
-    configJson: { rootPath: `${config.dataDir}/${org!.slug}` },
+    await tx.insert(storageSources).values({
+      orgId: org!.id,
+      name: "Managed Inbox",
+      kind: "local_rw",
+      isManagedInbox: true,
+      configJson: { rootPath: `${config.dataDir}/${org!.slug}` },
+    });
   });
 
   return c.json(org, 201);
@@ -99,19 +101,21 @@ const CreateApiKeySchema = z.object({
 
 orgRoutes.get("/api-keys", async (c) => {
   const { orgId } = c.get("principal");
-  const rows = await db
-    .select({
-      id: apiKeys.id,
-      name: apiKeys.name,
-      keyPrefix: apiKeys.keyPrefix,
-      scopes: apiKeys.scopes,
-      lastUsedAt: apiKeys.lastUsedAt,
-      expiresAt: apiKeys.expiresAt,
-      createdAt: apiKeys.createdAt,
-    })
-    .from(apiKeys)
-    .where(and(eq(apiKeys.orgId, orgId), isNull(apiKeys.revokedAt)))
-    .orderBy(desc(apiKeys.createdAt));
+  const rows = await withOrgTx(orgId, (tx) =>
+    tx
+      .select({
+        id: apiKeys.id,
+        name: apiKeys.name,
+        keyPrefix: apiKeys.keyPrefix,
+        scopes: apiKeys.scopes,
+        lastUsedAt: apiKeys.lastUsedAt,
+        expiresAt: apiKeys.expiresAt,
+        createdAt: apiKeys.createdAt,
+      })
+      .from(apiKeys)
+      .where(and(eq(apiKeys.orgId, orgId), isNull(apiKeys.revokedAt)))
+      .orderBy(desc(apiKeys.createdAt)),
+  );
 
   return c.json({ items: rows });
 });
@@ -125,23 +129,25 @@ orgRoutes.post("/api-keys", async (c) => {
   }
 
   const { rawKey, prefix, hash } = generateApiKey();
-  const [created] = await db
-    .insert(apiKeys)
-    .values({
-      orgId,
-      userId,
-      name: parsed.data.name,
-      keyPrefix: prefix,
-      keyHash: hash,
-      scopes: parsed.data.scopes,
-    })
-    .returning({
-      id: apiKeys.id,
-      name: apiKeys.name,
-      keyPrefix: apiKeys.keyPrefix,
-      scopes: apiKeys.scopes,
-      createdAt: apiKeys.createdAt,
-    });
+  const [created] = await withOrgTx(orgId, (tx) =>
+    tx
+      .insert(apiKeys)
+      .values({
+        orgId,
+        userId,
+        name: parsed.data.name,
+        keyPrefix: prefix,
+        keyHash: hash,
+        scopes: parsed.data.scopes,
+      })
+      .returning({
+        id: apiKeys.id,
+        name: apiKeys.name,
+        keyPrefix: apiKeys.keyPrefix,
+        scopes: apiKeys.scopes,
+        createdAt: apiKeys.createdAt,
+      }),
+  );
 
   return c.json({ ...created, key: rawKey }, 201);
 });
@@ -149,11 +155,13 @@ orgRoutes.post("/api-keys", async (c) => {
 orgRoutes.delete("/api-keys/:id", async (c) => {
   const { orgId } = c.get("principal");
   const id = c.req.param("id");
-  const updated = await db
-    .update(apiKeys)
-    .set({ revokedAt: new Date() })
-    .where(and(eq(apiKeys.id, id), eq(apiKeys.orgId, orgId)))
-    .returning({ id: apiKeys.id });
+  const updated = await withOrgTx(orgId, (tx) =>
+    tx
+      .update(apiKeys)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(apiKeys.id, id), eq(apiKeys.orgId, orgId)))
+      .returning({ id: apiKeys.id }),
+  );
 
   if (updated.length === 0) return c.json({ error: "API key not found" }, 404);
   return c.json({ revoked: true, id });

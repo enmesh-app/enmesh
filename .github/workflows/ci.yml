@@ -42,13 +42,27 @@ jobs:
   typescript:
     name: TypeScript Typecheck, Test & Build
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: enmesh
+          POSTGRES_PASSWORD: enmesh_dev_password
+          POSTGRES_DB: enmesh
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U enmesh -d enmesh"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Checkout Enmesh Studio docs
+      - name: Checkout Enmesh Studio docs & ingest client
         uses: actions/checkout@v7
         with:
           repository: enmesh-app/enmesh-studio
@@ -57,6 +71,7 @@ jobs:
           sparse-checkout: |
             docs
             desktop/README.md
+            workbench/manyfold.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -80,9 +95,25 @@ jobs:
       - name: Typecheck workspace
         env:
           ENMESH_STUDIO_DIR: ${{ github.workspace }}/.suite-sources/enmesh-studio
+          ASTRO_TELEMETRY_DISABLED: "1"
         run: pnpm typecheck
 
-      - name: Run unit tests
+      - name: Build Enmesh site & docs
+        env:
+          ENMESH_STUDIO_DIR: ${{ github.workspace }}/.suite-sources/enmesh-studio
+          ASTRO_TELEMETRY_DISABLED: "1"
+        run: pnpm build:site
+
+      - name: Run PostgreSQL migrations
+        env:
+          DATABASE_URL: postgres://enmesh:enmesh_dev_password@localhost:5432/enmesh
+        run: pnpm --filter @enmesh/api db:migrate
+
+      - name: Run unit & PostgreSQL RLS integration tests
+        env:
+          DATABASE_URL: postgres://enmesh:enmesh_dev_password@localhost:5432/enmesh
+          ENMESH_REQUIRE_DB_TESTS: "1"
+          ENMESH_STUDIO_DIR: ${{ github.workspace }}/.suite-sources/enmesh-studio
         run: pnpm test
 
   rust-worker:
