@@ -409,12 +409,58 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
         sizeBytes: 5_200_000,
         triangleCount: 165_000,
       },
-      0.975,
+      {
+        matchStage: 5,
+        matchConfidence: 0.975,
+        geometryCosineSimilarity: 0.975,
+      },
       mockFetch,
     );
 
     expect(res.verdict).toBe("presupported_variant");
     expect(res.confidence).toBeCloseTo(0.94, 2);
     expect(res.shouldPromptMerge).toBe(false);
+
+    // Also verify null geometry similarity when vectors are unavailable (e.g., Stage 7 folder match)
+    let capturedBody: Record<string, unknown> | null = null;
+    const captureFetch: typeof fetch = async (_url, init) => {
+      capturedBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      return mockFetch();
+    };
+
+    await triageDuplicatePair(
+      {
+        apiKey: "test-key",
+        baseUrl: "https://api.typesafe.ai",
+        model: "jev-system-one",
+        rerankEnabled: false,
+        licenseTriageEnabled: false,
+      },
+      {
+        id: "f1",
+        filename: "dragon_bust.stl",
+        relativePath: "pack_a/dragon_bust.stl",
+        format: "stl",
+        sizeBytes: 4_000_000,
+      },
+      {
+        id: "f2",
+        filename: "dragon_bust.stl",
+        relativePath: "pack_b/dragon_bust.stl",
+        format: "stl",
+        sizeBytes: 5_200_000,
+      },
+      {
+        matchStage: 7,
+        matchConfidence: 1.0,
+        geometryCosineSimilarity: null,
+      },
+      captureFetch,
+    );
+
+    const state = (capturedBody as { state?: Record<string, unknown> } | null)?.state;
+    expect(state?.matchStage).toBe(7);
+    expect(state?.matchConfidence).toBe(1);
+    expect(state?.geometryCosineSimilarity).toBeNull();
   });
 });

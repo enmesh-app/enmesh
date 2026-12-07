@@ -567,6 +567,12 @@ export interface DuplicateTriageCandidate {
   dimensionsMm?: { x: number; y: number; z: number } | null;
 }
 
+export interface DuplicateTriageEvidence {
+  matchStage: number;
+  matchConfidence: number;
+  geometryCosineSimilarity: number | null;
+}
+
 export interface DuplicateTriageResult {
   verdict: DuplicateTriageVerdict;
   confidence: number;
@@ -583,13 +589,18 @@ export async function triageDuplicatePair(
   cfg: TypeSafeConfig,
   candidateA: DuplicateTriageCandidate,
   candidateB: DuplicateTriageCandidate,
-  geometrySimilarity: number,
+  evidence: DuplicateTriageEvidence,
   fetchImpl: FetchLike = fetch,
 ): Promise<DuplicateTriageResult> {
   const requestPayload: SystemOneRequestBody = {
     model: cfg.model,
     state: {
-      geometryCosineSimilarity: Number(geometrySimilarity.toFixed(4)),
+      matchStage: evidence.matchStage,
+      matchConfidence: Number(evidence.matchConfidence.toFixed(4)),
+      geometryCosineSimilarity:
+        evidence.geometryCosineSimilarity !== null
+          ? Number(evidence.geometryCosineSimilarity.toFixed(4))
+          : null,
       fileA: {
         filename: candidateA.filename,
         relativePath: candidateA.relativePath,
@@ -611,7 +622,7 @@ export async function triageDuplicatePair(
       relationship: {
         type: "choice",
         instructions:
-          "Classify the relationship between 3D model fileA and fileB using their filenames, paths, triangle counts, dimensions, and geometryCosineSimilarity.",
+          "Classify the relationship between 3D model fileA and fileB using their filenames, paths, triangle counts, dimensions, matchStage, matchConfidence, and geometryCosineSimilarity (null when 3D shape vectors are unavailable).",
         criteria: {
           exact_duplicate:
             "Same 3D model exported in the same or another mesh format without structural support or remix differences.",

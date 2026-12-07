@@ -526,9 +526,32 @@ duplicateRoutes.post("/:groupId/triage", async (c) => {
       })
       .from(duplicateGroupItems)
       .innerJoin(fileEntries, eq(fileEntries.id, duplicateGroupItems.fileEntryId))
-      .where(eq(duplicateGroupItems.groupId, group.id));
+      .where(eq(duplicateGroupItems.groupId, group.id))
+      .orderBy(desc(duplicateGroupItems.isPrimary), fileEntries.id);
 
-    return { group, items };
+    let geometryCosineSimilarity: number | null = null;
+    if (items.length >= 2) {
+      const simRes = await tx.execute<{ similarity: number | string }>(sql`
+        SELECT (1 - (a.shape_vector <=> b.shape_vector)) AS similarity
+        FROM geometry_fingerprints a
+        JOIN geometry_fingerprints b ON b.org_id = a.org_id
+        WHERE a.org_id = ${orgId}::uuid
+          AND a.file_entry_id = ${items[0]!.id}::uuid
+          AND b.file_entry_id = ${items[1]!.id}::uuid
+          AND a.shape_vector IS NOT NULL
+          AND b.shape_vector IS NOT NULL
+        LIMIT 1
+      `);
+      const rawSim = simRes.rows[0]?.similarity;
+      if (rawSim !== undefined && rawSim !== null) {
+        const parsed = Number(rawSim);
+        if (Number.isFinite(parsed)) {
+          geometryCosineSimilarity = parsed;
+        }
+      }
+    }
+
+    return { group, items, geometryCosineSimilarity };
   });
 
   if (!groupData || groupData.items.length < 2) {
@@ -553,7 +576,11 @@ duplicateRoutes.post("/:groupId/triage", async (c) => {
       config.typesafe,
       toCandidate(groupData.items[0]!),
       toCandidate(groupData.items[1]!),
-      groupData.group.confidence,
+      {
+        matchStage: groupData.group.matchStage,
+        matchConfidence: groupData.group.confidence,
+        geometryCosineSimilarity: groupData.geometryCosineSimilarity,
+      },
     );
     return c.json({ groupId, triage: result });
   } catch (err) {
