@@ -4,6 +4,7 @@ mod formats;
 mod geometry;
 mod handlers;
 mod queue;
+mod s3_range;
 
 #[cfg(test)]
 mod tests;
