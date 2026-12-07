@@ -479,20 +479,29 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       }
     }
 
-    // Stage 5: 128-dim pgvector PCA/D2 cosine similarity (>= 0.96), excluding already-grouped pairs before LIMIT
+    // Stage 5: 128-dim pgvector HNSW-backed top-K nearest neighbors (>= 0.96 cosine similarity),
+    // excluding already-covered or resolved pairs before LIMIT
     const vectorMatches = await tx.execute(sql`
       SELECT
         a.file_entry_id AS file_a,
-        b.file_entry_id AS file_b,
-        (1.0 - (a.shape_vector <=> b.shape_vector))::float8 AS similarity
+        nn.file_entry_id AS file_b,
+        (1.0 - nn.dist)::float8 AS similarity
       FROM geometry_fingerprints a
-      JOIN geometry_fingerprints b
-        ON a.org_id = b.org_id
-       AND a.file_entry_id < b.file_entry_id
-       AND a.shape_vector IS NOT NULL
-       AND b.shape_vector IS NOT NULL
-       AND (a.shape_vector <=> b.shape_vector) <= 0.04
+      CROSS JOIN LATERAL (
+        SELECT
+          b.file_entry_id,
+          (b.shape_vector <=> a.shape_vector) AS dist
+        FROM geometry_fingerprints b
+        WHERE b.org_id = a.org_id
+          AND b.shape_vector IS NOT NULL
+          AND b.file_entry_id <> a.file_entry_id
+        ORDER BY b.shape_vector <=> a.shape_vector
+        LIMIT 10
+      ) nn
       WHERE a.org_id = ${orgId}::uuid
+        AND a.shape_vector IS NOT NULL
+        AND a.file_entry_id < nn.file_entry_id
+        AND nn.dist <= 0.04
         AND NOT EXISTS (
           SELECT 1
           FROM duplicate_group_items d1
@@ -500,7 +509,7 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
           JOIN duplicate_groups g ON g.id = d1.group_id
           WHERE g.org_id = ${orgId}::uuid
             AND d1.file_entry_id = a.file_entry_id
-            AND d2.file_entry_id = b.file_entry_id
+            AND d2.file_entry_id = nn.file_entry_id
             AND (g.match_stage <= 5 OR g.resolution_status <> 'open')
         )
       ORDER BY similarity DESC
