@@ -572,7 +572,10 @@ fn parse_rar4_entries(bytes: &[u8]) -> Result<Vec<RarEntrySpan>> {
                 name_offset += 8;
             }
             if !is_dir && name_offset + name_size <= pos + head_size {
-                let raw_name = String::from_utf8_lossy(&bytes[name_offset..name_offset + name_size]);
+                let raw_name = decode_rar4_filename(
+                    &bytes[name_offset..name_offset + name_size],
+                    head_flags & 0x0200 != 0,
+                );
                 if let Some(inner_path) = sanitize_archive_inner_path(&raw_name)? {
                     let data_offset = pos + head_size;
                     if let Some(info) =
@@ -597,6 +600,102 @@ fn parse_rar4_entries(bytes: &[u8]) -> Result<Vec<RarEntrySpan>> {
     }
 
     Ok(entries)
+}
+
+fn decode_rar4_filename(raw: &[u8], is_unicode: bool) -> String {
+    if !is_unicode {
+        return String::from_utf8_lossy(raw).into_owned();
+    }
+    let Some(nul_pos) = raw.iter().position(|&b| b == 0) else {
+        return String::from_utf8_lossy(raw).into_owned();
+    };
+    let ascii = &raw[..nul_pos];
+    let enc = &raw[nul_pos + 1..];
+    if enc.is_empty() {
+        return String::from_utf8_lossy(ascii).into_owned();
+    }
+
+    let high_byte = enc[0] as u16;
+    let mut enc_pos = 1usize;
+    let mut ascii_pos = 0usize;
+    let mut flags: u8 = 0;
+    let mut flag_bits: u8 = 0;
+    let mut units: Vec<u16> = Vec::with_capacity(ascii.len());
+
+    while enc_pos < enc.len() {
+        if flag_bits == 0 {
+            flags = enc[enc_pos];
+            enc_pos += 1;
+            flag_bits = 8;
+        }
+        let mode = (flags >> 6) & 0x03;
+        flags <<= 2;
+        flag_bits -= 2;
+
+        match mode {
+            0 => {
+                if enc_pos >= enc.len() {
+                    break;
+                }
+                units.push(enc[enc_pos] as u16);
+                enc_pos += 1;
+            }
+            1 => {
+                if enc_pos >= enc.len() {
+                    break;
+                }
+                units.push((high_byte << 8) | (enc[enc_pos] as u16));
+                enc_pos += 1;
+            }
+            2 => {
+                if enc_pos + 1 >= enc.len() {
+                    break;
+                }
+                let lo = enc[enc_pos] as u16;
+                let hi = enc[enc_pos + 1] as u16;
+                units.push((hi << 8) | lo);
+                enc_pos += 2;
+            }
+            _ => {
+                if enc_pos >= enc.len() {
+                    break;
+                }
+                let mut length = enc[enc_pos] as usize;
+                enc_pos += 1;
+                if (length & 0x80) != 0 {
+                    if enc_pos >= enc.len() {
+                        break;
+                    }
+                    let correction = enc[enc_pos];
+                    enc_pos += 1;
+                    length = (length & 0x7F) + 2;
+                    for _ in 0..length {
+                        if ascii_pos >= ascii.len() {
+                            break;
+                        }
+                        let lo = ascii[ascii_pos].wrapping_add(correction) as u16;
+                        units.push((high_byte << 8) | lo);
+                        ascii_pos += 1;
+                    }
+                } else {
+                    length += 2;
+                    for _ in 0..length {
+                        if ascii_pos >= ascii.len() {
+                            break;
+                        }
+                        units.push(ascii[ascii_pos] as u16);
+                        ascii_pos += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    if units.is_empty() {
+        String::from_utf8_lossy(ascii).into_owned()
+    } else {
+        String::from_utf16_lossy(&units)
+    }
 }
 
 fn parse_rar_spans(bytes: &[u8]) -> Result<Vec<RarEntrySpan>> {
@@ -770,9 +869,14 @@ pub async fn inspect_zip_range(reader: &dyn RangeReader) -> Result<Vec<ArchiveMe
 
     let cd_bytes = reader.read_range(cd_offset, cd_offset + cd_size - 1).await?;
     let mut pos = 0usize;
+    let mut parsed_entries = 0usize;
     let mut members = Vec::new();
 
     while pos + 46 <= cd_bytes.len() {
+        parsed_entries += 1;
+        if parsed_entries > MAX_ARCHIVE_MEMBERS {
+            bail!("ZIP archive exceeds maximum member limit ({MAX_ARCHIVE_MEMBERS})");
+        }
         if le_u32(&cd_bytes, pos)? != ZIP_CD_HEADER_SIG {
             bail!("unexpected Central Directory header signature at offset {pos}");
         }
