@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.1.3](https://github.com/enmesh-app/enmesh/compare/v0.1.2...v0.1.3) (2026-12-07)
+
+
+### Features
+
+* **ai:** prototype opt-in TypeSafe Jev search reranking and license triage ([#58](https://github.com/enmesh-app/enmesh/issues/58)) ([d65073f](https://github.com/enmesh-app/enmesh/commit/d65073faedee8045ecccdd1a7b1f80a72eb95a1c))
+* **api:** add signed slicer download tokens and Printbuddy push handoff ([#62](https://github.com/enmesh-app/enmesh/issues/62)) ([ed28e39](https://github.com/enmesh-app/enmesh/commit/ed28e39b0bfe42e9bb781bab6ffa9d2640357c36))
+* **api:** add Studio revision ingest API and Manyfold v0 shim ([#61](https://github.com/enmesh-app/enmesh/issues/61)) ([af1c0f5](https://github.com/enmesh-app/enmesh/commit/af1c0f5dfd333a7ee1eab622c45570b7ea005a65))
+* **site:** consolidate suite documentation and cross-repo CI/CD sync ([#31](https://github.com/enmesh-app/enmesh/issues/31)) ([7b6b2b0](https://github.com/enmesh-app/enmesh/commit/7b6b2b0b4c3b9d72ad1ea46e1f140235f145ddee))
+* **site:** redesign enmesh.app landing page around the Enmesh Suite and link live roadmap ([#52](https://github.com/enmesh-app/enmesh/issues/52)) ([8e566fa](https://github.com/enmesh-app/enmesh/commit/8e566fa9cd186eff31b428bcee33407a35c550c0))
+
+
+### Bug Fixes
+
+* **ai:** omit single-option grant_url Choice in TypeSafe license triage ([#59](https://github.com/enmesh-app/enmesh/issues/59)) ([30efd04](https://github.com/enmesh-app/enmesh/commit/30efd04ecddd54144316a1e0150b8421e6c0c7ec))
+
+
+### Documentation
+
+* **roadmap:** document optional TypeSafe Jev triage items for Milestone 3 ([#56](https://github.com/enmesh-app/enmesh/issues/56)) ([2954ffd](https://github.com/enmesh-app/enmesh/commit/2954ffd38ab36d04df2174e4b5978e4b3d1456f1))
+* **site:** align roadmap and Studio docs with SolidCraft CAD pivot ([#60](https://github.com/enmesh-app/enmesh/issues/60)) ([f1b6317](https://github.com/enmesh-app/enmesh/commit/f1b63170763727ce5cf50ec03b462fd76c6c29cb))
+* streamline documentation and align with Simple English standard ([#53](https://github.com/enmesh-app/enmesh/issues/53)) ([d7f5e7a](https://github.com/enmesh-app/enmesh/commit/d7f5e7a7177a431b0e6326dd8ce84db9fbd23bbc))
+* **suite:** link enmesh-app/enmesh-studio across README, landing page, and docs ([#27](https://github.com/enmesh-app/enmesh/issues/27)) ([1777a4b](https://github.com/enmesh-app/enmesh/commit/1777a4bdc0bfcb5f06e02642c810d9b70f001e7d))
+
 ## [0.1.2](https://github.com/enmesh-app/enmesh/compare/v0.1.1...v0.1.2) (2026-12-06)
 
 

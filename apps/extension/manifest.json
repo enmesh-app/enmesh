@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Enmesh Capture",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Capture 3D models, metadata, and creator packs directly into your Enmesh workspace.",
   "permissions": [
     "storage",
