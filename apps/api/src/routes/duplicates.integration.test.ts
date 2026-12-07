@@ -349,7 +349,7 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
     expect(listA.status).toBe(200);
     const groupsA = ((await listA.json()) as { items: Array<{ matchStage: number; resolutionStatus: string }> }).items;
     expect(groupsA.find((g) => g.matchStage === 1)?.resolutionStatus).toBe("auto_grouped");
-    expect(groupsA.find((g) => g.matchStage === 3)?.resolutionStatus).toBe("auto_grouped");
+    expect(groupsA.find((g) => g.matchStage === 3)?.resolutionStatus).toBe("open");
     expect(groupsA.find((g) => g.matchStage === 4)?.resolutionStatus).toBe("auto_grouped");
     expect(groupsA.find((g) => g.matchStage === 5)?.resolutionStatus).toBe("open");
     expect(groupsA.find((g) => g.matchStage === 6)?.resolutionStatus).toBe("open");

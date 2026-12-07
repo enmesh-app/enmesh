@@ -11,6 +11,7 @@ use crate::queue::{update_job_progress, ClaimedJob};
 #[derive(Debug, FromRow)]
 struct FileDedupRow {
     id: Uuid,
+    storage_source_id: Uuid,
     sha256: Option<String>,
     relative_path: String,
     filename: String,
@@ -47,7 +48,7 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
 
     let files: Vec<FileDedupRow> = sqlx::query_as(
         r#"
-        SELECT id, sha256, relative_path, filename, category, parent_archive_id, extracted_meta_json
+        SELECT id, storage_source_id, sha256, relative_path, filename, category, parent_archive_id, extracted_meta_json
         FROM file_entries
         WHERE org_id = $1
         ORDER BY created_at ASC
@@ -135,7 +136,7 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
     }
     for members in by_manifest.values() {
         if members.len() >= 2 && register_group(members) {
-            insert_group(&mut tx, job.org_id, 3, 0.99, "auto_grouped", members).await?;
+            insert_group(&mut tx, job.org_id, 3, 0.95, "open", members).await?;
             created_groups += 1;
         }
     }
@@ -155,7 +156,7 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         }
     }
 
-    // Stage 5: 128-dim pgvector PCA/D2 cosine similarity (>= 0.96)
+    // Stage 5: 128-dim pgvector PCA/D2 cosine similarity (>= 0.96), excluding already-grouped pairs before LIMIT
     let vector_pairs: Vec<VectorPairRow> = sqlx::query_as(
         r#"
         SELECT
@@ -170,6 +171,15 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
          AND b.shape_vector IS NOT NULL
          AND (a.shape_vector <=> b.shape_vector) <= 0.04
         WHERE a.org_id = $1
+          AND NOT EXISTS (
+              SELECT 1
+              FROM duplicate_group_items d1
+              JOIN duplicate_group_items d2 ON d1.group_id = d2.group_id
+              JOIN duplicate_groups g ON g.id = d1.group_id
+              WHERE g.org_id = $1
+                AND d1.file_entry_id = a.file_entry_id
+                AND d2.file_entry_id = b.file_entry_id
+          )
         ORDER BY similarity DESC
         LIMIT 500
         "#,
@@ -237,7 +247,7 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         let pack_key = if let Some(aid) = f.parent_archive_id {
             format!("archive:{aid}")
         } else if let Some(dir) = f.relative_path.rsplit_once('/').map(|(d, _)| d) {
-            format!("folder:{dir}")
+            format!("folder:{}:{dir}", f.storage_source_id)
         } else {
             continue;
         };

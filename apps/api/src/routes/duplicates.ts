@@ -52,6 +52,7 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
     const files = await tx
       .select({
         id: fileEntries.id,
+        storageSourceId: fileEntries.storageSourceId,
         sha256: fileEntries.sha256,
         relativePath: fileEntries.relativePath,
         filename: fileEntries.filename,
@@ -182,7 +183,7 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
     }
     for (const members of byManifest.values()) {
       if (members.length >= 2) {
-        await recordGroup(3, 0.99, "auto_grouped", members);
+        await recordGroup(3, 0.95, "open", members);
       }
     }
 
@@ -201,7 +202,7 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       }
     }
 
-    // Stage 5: 128-dim pgvector PCA/D2 cosine similarity (>= 0.96)
+    // Stage 5: 128-dim pgvector PCA/D2 cosine similarity (>= 0.96), excluding already-grouped pairs before LIMIT
     const vectorMatches = await tx.execute(sql`
       SELECT
         a.file_entry_id AS file_a,
@@ -215,6 +216,15 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
        AND b.shape_vector IS NOT NULL
        AND (a.shape_vector <=> b.shape_vector) <= 0.04
       WHERE a.org_id = ${orgId}::uuid
+        AND NOT EXISTS (
+          SELECT 1
+          FROM duplicate_group_items d1
+          JOIN duplicate_group_items d2 ON d1.group_id = d2.group_id
+          JOIN duplicate_groups g ON g.id = d1.group_id
+          WHERE g.org_id = ${orgId}::uuid
+            AND d1.file_entry_id = a.file_entry_id
+            AND d2.file_entry_id = b.file_entry_id
+        )
       ORDER BY similarity DESC
       LIMIT 500
     `);
@@ -270,7 +280,7 @@ export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult
       } else {
         const slash = f.relativePath.lastIndexOf("/");
         if (slash > 0) {
-          key = `folder:${f.relativePath.slice(0, slash)}`;
+          key = `folder:${f.storageSourceId}:${f.relativePath.slice(0, slash)}`;
         }
       }
       if (!key) continue;
