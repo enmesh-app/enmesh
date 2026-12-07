@@ -1,0 +1,420 @@
+import crypto from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { eq, sql } from "drizzle-orm";
+import { triageDuplicatePair } from "../ai/typesafe.js";
+import { createApp } from "../app.js";
+import {
+  apiKeys,
+  db,
+  fileEntries,
+  geometryFingerprints,
+  memberships,
+  organizations,
+  pool,
+  storageSources,
+  users,
+  withOrgTx,
+} from "../db/index.js";
+import { runMigrations } from "../db/migrate.js";
+
+const REQUIRE_DB_TESTS = process.env.ENMESH_REQUIRE_DB_TESTS === "1";
+
+async function canConnectToPostgres(): Promise<boolean> {
+  try {
+    await pool.query("SELECT 1");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const dbReady = await canConnectToPostgres();
+if (REQUIRE_DB_TESTS && !dbReady) {
+  throw new Error(
+    "ENMESH_REQUIRE_DB_TESTS=1 is set, but PostgreSQL is unreachable for dedup RLS integration tests.",
+  );
+}
+
+function makeUnitVector(peakIndex: number, noise = 0): number[] {
+  const vec = new Array<number>(128).fill(0.01);
+  vec[peakIndex % 128] = 1.0;
+  vec[(peakIndex + 1) % 128] = 0.2 + noise;
+  const norm = Math.sqrt(vec.reduce((s, v) => s + v * v, 0));
+  return vec.map((v) => v / norm);
+}
+
+describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
+  const app = createApp();
+  const suffix = crypto.randomBytes(4).toString("hex");
+  const orgIds: string[] = [];
+  const userIds: string[] = [];
+
+  let orgAId = "";
+  let orgBId = "";
+  let tokenA = "";
+  let tokenB = "";
+
+  async function createWorkspace(label: string) {
+    const [user] = await db
+      .insert(users)
+      .values({
+        id: crypto.randomUUID(),
+        email: `dedup-${label}-${suffix}@enmesh.test`,
+        name: `Dedup ${label}`,
+        isInstanceAdmin: false,
+      })
+      .returning();
+    userIds.push(user!.id);
+
+    const [org] = await db
+      .insert(organizations)
+      .values({
+        name: `Dedup Org ${label} ${suffix}`,
+        slug: `dedup-${label}-${suffix}`,
+        isPersonal: false,
+      })
+      .returning();
+    orgIds.push(org!.id);
+
+    await db.insert(memberships).values({
+      orgId: org!.id,
+      userId: user!.id,
+      role: "owner",
+    });
+
+    const rawToken = `enm_dedup_${label}_${crypto.randomBytes(16).toString("hex")}`;
+    const keyHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+    await db.insert(apiKeys).values({
+      orgId: org!.id,
+      userId: user!.id,
+      name: `Dedup Key ${label}`,
+      keyPrefix: rawToken.slice(0, 12),
+      keyHash,
+      scopes: ["catalog:read", "catalog:write"],
+    });
+
+    const [source] = await withOrgTx(org!.id, (tx) =>
+      tx
+        .insert(storageSources)
+        .values({
+          orgId: org!.id,
+          name: `Source ${label}`,
+          kind: "local_rw",
+          isManagedInbox: true,
+          configJson: { rootPath: `/tmp/enmesh-dedup-${label}-${suffix}` },
+        })
+        .returning(),
+    );
+
+    return { orgId: org!.id, sourceId: source!.id, token: rawToken };
+  }
+
+  beforeAll(async () => {
+    await runMigrations();
+    const wsA = await createWorkspace("a");
+    const wsB = await createWorkspace("b");
+    orgAId = wsA.orgId;
+    orgBId = wsB.orgId;
+    tokenA = wsA.token;
+    tokenB = wsB.token;
+
+    // Seed Org A with examples covering Stages 1, 3, 4, 5, 6, and 7
+    await withOrgTx(orgAId, async (tx) => {
+      // Stage 1: exact SHA-256 duplicate
+      await tx.insert(fileEntries).values([
+        {
+          orgId: orgAId,
+          storageSourceId: wsA.sourceId,
+          relativePath: "s1/copy1.stl",
+          filename: "copy1.stl",
+          format: "stl",
+          category: "mesh",
+          sizeBytes: 1000,
+          sha256: `sha-exact-${suffix}`,
+        },
+        {
+          orgId: orgAId,
+          storageSourceId: wsA.sourceId,
+          relativePath: "s1/copy2.stl",
+          filename: "copy2.stl",
+          format: "stl",
+          category: "mesh",
+          sizeBytes: 1000,
+          sha256: `sha-exact-${suffix}`,
+        },
+      ]);
+
+      // Stage 3: sorted archive manifest hash
+      await tx.insert(fileEntries).values([
+        {
+          orgId: orgAId,
+          storageSourceId: wsA.sourceId,
+          relativePath: "packs/packA.zip",
+          filename: "packA.zip",
+          format: "zip",
+          category: "archive",
+          sizeBytes: 5000,
+          extractedMetaJson: { archiveManifestHash: `manifest-${suffix}` },
+        },
+        {
+          orgId: orgAId,
+          storageSourceId: wsA.sourceId,
+          relativePath: "packs/packB.7z",
+          filename: "packB.7z",
+          format: "7z",
+          category: "archive",
+          sizeBytes: 4200,
+          extractedMetaJson: { archiveManifestHash: `manifest-${suffix}` },
+        },
+      ]);
+
+      // Stage 4: canonical mesh hash across format conversion
+      const [s4a, s4b] = await tx
+        .insert(fileEntries)
+        .values([
+          {
+            orgId: orgAId,
+            storageSourceId: wsA.sourceId,
+            relativePath: "s4/part.stl",
+            filename: "part.stl",
+            format: "stl",
+            category: "mesh",
+            sizeBytes: 2000,
+          },
+          {
+            orgId: orgAId,
+            storageSourceId: wsA.sourceId,
+            relativePath: "s4/part.3mf",
+            filename: "part.3mf",
+            format: "3mf",
+            category: "mesh",
+            sizeBytes: 1800,
+          },
+        ])
+        .returning();
+      await tx.insert(geometryFingerprints).values([
+        { orgId: orgAId, fileEntryId: s4a!.id, canonicalMeshHash: `canon-${suffix}`, triCount: 120 },
+        { orgId: orgAId, fileEntryId: s4b!.id, canonicalMeshHash: `canon-${suffix}`, triCount: 120 },
+      ]);
+
+      // Stage 5: 128-dim pgvector cosine similarity >= 0.96
+      const [s5a, s5b] = await tx
+        .insert(fileEntries)
+        .values([
+          {
+            orgId: orgAId,
+            storageSourceId: wsA.sourceId,
+            relativePath: "s5/gear_orig.stl",
+            filename: "gear_orig.stl",
+            format: "stl",
+            category: "mesh",
+            sizeBytes: 3000,
+          },
+          {
+            orgId: orgAId,
+            storageSourceId: wsA.sourceId,
+            relativePath: "s5/gear_presupported.stl",
+            filename: "gear_presupported.stl",
+            format: "stl",
+            category: "mesh",
+            sizeBytes: 3600,
+          },
+        ])
+        .returning();
+      const vecA = `[${makeUnitVector(10, 0).map((v) => v.toFixed(6)).join(",")}]`;
+      const vecB = `[${makeUnitVector(10, 0.01).map((v) => v.toFixed(6)).join(",")}]`;
+      await tx.execute(sql`
+        INSERT INTO geometry_fingerprints (org_id, file_entry_id, shape_vector, tri_count)
+        VALUES
+          (${orgAId}::uuid, ${s5a!.id}::uuid, ${vecA}::vector(128), 400),
+          (${orgAId}::uuid, ${s5b!.id}::uuid, ${vecB}::vector(128), 650)
+      `);
+
+      // Stage 6: multi-part assembly overlap
+      await tx.insert(fileEntries).values([
+        {
+          orgId: orgAId,
+          storageSourceId: wsA.sourceId,
+          relativePath: "s6/assembly_v1.step",
+          filename: "assembly_v1.step",
+          format: "step",
+          category: "cad",
+          sizeBytes: 8000,
+          extractedMetaJson: {
+            assemblyParts: [
+              { id: "node-0", name: "Housing Base" },
+              { id: "node-1", name: "Drive Flange" },
+              { id: "node-2", name: "Top Lid" },
+            ],
+          },
+        },
+        {
+          orgId: orgAId,
+          storageSourceId: wsA.sourceId,
+          relativePath: "s6/assembly_v2.step",
+          filename: "assembly_v2.step",
+          format: "step",
+          category: "cad",
+          sizeBytes: 8200,
+          extractedMetaJson: {
+            assemblyParts: [
+              { id: "node-0", name: "Housing Base" },
+              { id: "node-1", name: "Drive Flange" },
+            ],
+          },
+        },
+      ]);
+
+      // Stage 7: folder pack Jaccard overlap
+      await tx.insert(fileEntries).values([
+        {
+          orgId: orgAId,
+          storageSourceId: wsA.sourceId,
+          relativePath: "folderA/knight_torso.stl",
+          filename: "knight_torso.stl",
+          format: "stl",
+          category: "mesh",
+          sizeBytes: 1100,
+        },
+        {
+          orgId: orgAId,
+          storageSourceId: wsA.sourceId,
+          relativePath: "folderA/knight_shield.stl",
+          filename: "knight_shield.stl",
+          format: "stl",
+          category: "mesh",
+          sizeBytes: 1100,
+        },
+        {
+          orgId: orgAId,
+          storageSourceId: wsA.sourceId,
+          relativePath: "folderB/knight_torso.obj",
+          filename: "knight_torso.obj",
+          format: "obj",
+          category: "mesh",
+          sizeBytes: 1200,
+        },
+        {
+          orgId: orgAId,
+          storageSourceId: wsA.sourceId,
+          relativePath: "folderB/knight_shield.obj",
+          filename: "knight_shield.obj",
+          format: "obj",
+          category: "mesh",
+          sizeBytes: 1200,
+        },
+      ]);
+    });
+  });
+
+  afterAll(async () => {
+    for (const id of orgIds) {
+      await db.delete(organizations).where(eq(organizations.id, id));
+    }
+    for (const id of userIds) {
+      await db.delete(users).where(eq(users.id, id));
+    }
+  });
+
+  it("populates duplicate_groups across all stages with idempotency and strict workspace RLS", async () => {
+    const scanRes = await app.request("/api/v1/duplicates/scan?sync=true", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
+    expect(scanRes.status).toBe(200);
+    const scanBody = (await scanRes.json()) as {
+      groupsCreated: number;
+      byStage: Record<string, number>;
+    };
+    expect(scanBody.groupsCreated).toBeGreaterThanOrEqual(6);
+    expect(scanBody.byStage["1"]).toBe(1);
+    expect(scanBody.byStage["3"]).toBe(1);
+    expect(scanBody.byStage["4"]).toBe(1);
+    expect(scanBody.byStage["5"]).toBe(1);
+    expect(scanBody.byStage["6"]).toBe(1);
+    expect(scanBody.byStage["7"]).toBe(1);
+
+    // Re-running scan is idempotent
+    const rescanRes = await app.request("/api/v1/duplicates/scan?sync=true", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
+    expect(rescanRes.status).toBe(200);
+    expect(((await rescanRes.json()) as { groupsCreated: number }).groupsCreated).toBe(0);
+
+    // Org A lists groups with accurate resolution_status (Stages 1-4 auto_grouped, 5-7 open)
+    const listA = await app.request("/api/v1/duplicates", {
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
+    expect(listA.status).toBe(200);
+    const groupsA = ((await listA.json()) as { items: Array<{ matchStage: number; resolutionStatus: string }> }).items;
+    expect(groupsA.find((g) => g.matchStage === 1)?.resolutionStatus).toBe("auto_grouped");
+    expect(groupsA.find((g) => g.matchStage === 3)?.resolutionStatus).toBe("auto_grouped");
+    expect(groupsA.find((g) => g.matchStage === 4)?.resolutionStatus).toBe("auto_grouped");
+    expect(groupsA.find((g) => g.matchStage === 5)?.resolutionStatus).toBe("open");
+    expect(groupsA.find((g) => g.matchStage === 6)?.resolutionStatus).toBe("open");
+    expect(groupsA.find((g) => g.matchStage === 7)?.resolutionStatus).toBe("open");
+
+    // Org B cannot see any of Org A's duplicate groups (PostgreSQL RLS)
+    const listB = await app.request("/api/v1/duplicates", {
+      headers: { Authorization: `Bearer ${tokenB}` },
+    });
+    expect(listB.status).toBe(200);
+    expect(((await listB.json()) as { items: unknown[] }).items).toHaveLength(0);
+  });
+
+  it("supports optional TypeSafe Jev multimodal duplicate triage before merge prompts", async () => {
+    const mockFetch = async () =>
+      new Response(
+        JSON.stringify({
+          model: "jev-system-one",
+          answers: {
+            relationship: {
+              type: "choice",
+              choice: "presupported_variant",
+              confidence: 0.94,
+              probabilities: {
+                exact_duplicate: 0.03,
+                presupported_variant: 0.94,
+                unsupported_variant: 0.02,
+                distinct_remix: 0.01,
+              },
+            },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+
+    const res = await triageDuplicatePair(
+      {
+        apiKey: "test-key",
+        baseUrl: "https://api.typesafe.ai",
+        model: "jev-system-one",
+        rerankEnabled: false,
+        licenseTriageEnabled: false,
+      },
+      {
+        id: "f1",
+        filename: "dragon_bust.stl",
+        relativePath: "minis/dragon_bust.stl",
+        format: "stl",
+        sizeBytes: 4_000_000,
+        triangleCount: 120_000,
+      },
+      {
+        id: "f2",
+        filename: "dragon_bust_presupported.stl",
+        relativePath: "minis/dragon_bust_presupported.stl",
+        format: "stl",
+        sizeBytes: 5_200_000,
+        triangleCount: 165_000,
+      },
+      0.975,
+      mockFetch,
+    );
+
+    expect(res.verdict).toBe("presupported_variant");
+    expect(res.confidence).toBeCloseTo(0.94, 2);
+    expect(res.shouldPromptMerge).toBe(false);
+  });
+});

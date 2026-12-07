@@ -11,12 +11,14 @@ use uuid::Uuid;
 use walkdir::WalkDir;
 
 use crate::archive::{
-    inspect_archive_path, inspect_zip_range, read_archive_member, read_zip_member_range,
-    ArchiveMemberInfo,
+    compute_archive_manifest_hash, inspect_archive_path, inspect_zip_range, read_archive_member,
+    read_zip_member_range, ArchiveMemberInfo,
 };
 use crate::config::WorkerConfig;
+use crate::dedup::handle_run_dedup_scan;
 use crate::formats::{classify_format, detect_format, is_indexable_format};
 use crate::geometry::cad::parse_cad_with_solidcraft;
+use crate::geometry::descriptor::format_pgvector;
 use crate::geometry::parse_format_bytes;
 use crate::geometry::render::{
     render_contact_sheet_2x2, render_mesh_thumbnail_png, render_mesh_thumbnail_webp,
@@ -50,6 +52,7 @@ pub async fn dispatch_job(pool: &PgPool, cfg: &WorkerConfig, job: &ClaimedJob) -
     match job.job_type.as_str() {
         "scan_storage_source" => handle_scan_storage_source(pool, job).await,
         "process_geometry" => handle_process_geometry(pool, cfg, job).await,
+        "run_dedup_scan" => handle_run_dedup_scan(pool, job).await,
         other => Err(anyhow!("unsupported job_type '{other}'")),
     }
 }
@@ -224,7 +227,7 @@ fn is_geometry_processable(format: &str) -> bool {
 
 /// Opens a PostgreSQL transaction with `app.current_org_id` bound so Row-Level Security
 /// policies (`tenant_isolation`) are enforced on every tenant-scoped query.
-async fn begin_org_tx(pool: &PgPool, org_id: Uuid) -> Result<Transaction<'_, Postgres>> {
+pub(crate) async fn begin_org_tx(pool: &PgPool, org_id: Uuid) -> Result<Transaction<'_, Postgres>> {
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT set_config('app.current_org_id', $1, true)")
         .bind(org_id.to_string())
@@ -243,10 +246,15 @@ async fn index_archive_members(
 ) -> Result<()> {
     let mut tx = begin_org_tx(pool, org_id).await?;
     let member_count = members.len() as i32;
+    let manifest_hash = compute_archive_manifest_hash(&members);
+    let archive_meta = json!({
+        "archiveMemberCount": member_count,
+        "archiveManifestHash": manifest_hash,
+    });
     sqlx::query(
-        "UPDATE file_entries SET extracted_meta_json = jsonb_set(COALESCE(extracted_meta_json, '{}'::jsonb), '{archiveMemberCount}', to_jsonb($1::int)) WHERE id = $2 AND org_id = $3",
+        "UPDATE file_entries SET extracted_meta_json = COALESCE(extracted_meta_json, '{}'::jsonb) || $1::jsonb WHERE id = $2 AND org_id = $3",
     )
-    .bind(member_count)
+    .bind(&archive_meta)
     .bind(archive_entry_id)
     .bind(org_id)
     .execute(&mut *tx)
@@ -609,20 +617,22 @@ async fn handle_process_geometry(
         .execute(&mut *tx)
         .await?;
 
-        // Store Stage-4 canonical mesh hash & bounding-box ratios for Milestone 2 dedup
-        if let Some(canonical_hash) = parsed.canonical_mesh_hash.as_deref() {
+        // Store Stage-4 canonical mesh hash & Stage-5 128-dim PCA/D2 pgvector shape descriptor
+        if parsed.canonical_mesh_hash.is_some() || parsed.shape_vector.is_some() {
             let bbox_ratios = parsed.dimensions_mm.as_ref().map(|d| {
                 let max_d = d.x.max(d.y).max(d.z).max(1e-6);
                 json!([d.x / max_d, d.y / max_d, d.z / max_d])
             });
+            let shape_vec_lit = parsed.shape_vector.as_ref().map(format_pgvector);
 
             sqlx::query(
                 r#"
-                INSERT INTO geometry_fingerprints (org_id, file_entry_id, canonical_mesh_hash, tri_count, volume_mm3, bbox_ratios)
-                VALUES ($1, $2, $3, $4, $5, $6)
+                INSERT INTO geometry_fingerprints (org_id, file_entry_id, canonical_mesh_hash, shape_vector, tri_count, volume_mm3, bbox_ratios)
+                VALUES ($1, $2, $3, $4::vector(128), $5, $6, $7)
                 ON CONFLICT (file_entry_id)
                 DO UPDATE SET
-                    canonical_mesh_hash = EXCLUDED.canonical_mesh_hash,
+                    canonical_mesh_hash = COALESCE(EXCLUDED.canonical_mesh_hash, geometry_fingerprints.canonical_mesh_hash),
+                    shape_vector = COALESCE(EXCLUDED.shape_vector, geometry_fingerprints.shape_vector),
                     tri_count = EXCLUDED.tri_count,
                     volume_mm3 = EXCLUDED.volume_mm3,
                     bbox_ratios = EXCLUDED.bbox_ratios
@@ -630,7 +640,8 @@ async fn handle_process_geometry(
             )
             .bind(entry.org_id)
             .bind(entry.id)
-            .bind(canonical_hash)
+            .bind(parsed.canonical_mesh_hash.as_deref())
+            .bind(shape_vec_lit.as_deref())
             .bind(parsed.triangle_count as i32)
             .bind(parsed.volume_mm3)
             .bind(bbox_ratios)

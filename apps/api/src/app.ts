@@ -9,6 +9,7 @@ import { auth } from "./auth/better-auth.js";
 import { config } from "./config.js";
 import { pool } from "./db/index.js";
 import { catalogRoutes } from "./routes/catalog.js";
+import { duplicateRoutes } from "./routes/duplicates.js";
 import { filePublicDownloadRoutes, fileRoutes } from "./routes/files.js";
 import { ingestRoutes } from "./routes/ingest.js";
 import { manyfoldRoutes } from "./routes/manyfold.js";
@@ -78,6 +79,7 @@ export function createApp(): Hono {
   app.route("/api/v1", settingsRoutes);
   app.route("/api/v1/storage-sources", storageRoutes);
   app.route("/api/v1/files", fileRoutes);
+  app.route("/api/v1/duplicates", duplicateRoutes);
   app.route("/api/v1/ingest", ingestRoutes);
   app.route("/api/v1/model-sets", modelSetRoutes);
   // Printbuddy -> Enmesh Library browse & print-history callback alias (architecture.md §6.4)

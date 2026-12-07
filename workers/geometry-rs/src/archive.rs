@@ -5,6 +5,7 @@ use std::process::Command;
 use anyhow::{anyhow, bail, Context, Result};
 use flate2::read::{DeflateDecoder, GzDecoder};
 use sevenz_rust::{Archive as SevenZArchive, Password, SevenZReader};
+use sha2::{Digest, Sha256};
 use tar::Archive as TarArchive;
 use zip::ZipArchive;
 
@@ -26,6 +27,24 @@ pub struct ArchiveMemberInfo {
     pub compressed_size: i64,
     pub uncompressed_size: i64,
     pub byte_offset: i64,
+}
+
+/// Stage 3 dedup fingerprint: deterministic SHA-256 over the sorted `(inner_path, uncompressed_size)`
+/// manifest of an archive so re-zipped or re-compressed packs with identical contents match.
+pub fn compute_archive_manifest_hash(members: &[ArchiveMemberInfo]) -> String {
+    let mut entries: Vec<(String, i64)> = members
+        .iter()
+        .map(|m| (m.inner_path.to_ascii_lowercase(), m.uncompressed_size))
+        .collect();
+    entries.sort();
+    let mut hasher = Sha256::new();
+    for (path, size) in entries {
+        hasher.update(path.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(size.to_le_bytes());
+        hasher.update(b"\n");
+    }
+    hex::encode(hasher.finalize())
 }
 
 /// Validates and normalizes an archive member path, strictly rejecting path traversal (zip-slip),

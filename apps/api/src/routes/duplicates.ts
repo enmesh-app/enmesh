@@ -1,0 +1,453 @@
+import { Hono } from "hono";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import {
+  TypeSafeApiError,
+  triageDuplicatePair,
+  type DuplicateTriageCandidate,
+} from "../ai/typesafe.js";
+import { requireAuth, type AppVariables } from "../auth/middleware.js";
+import { config } from "../config.js";
+import {
+  duplicateGroupItems,
+  duplicateGroups,
+  fileEntries,
+  geometryFingerprints,
+  withOrgTx,
+} from "../db/index.js";
+import { enqueueJob } from "../jobs/queue.js";
+
+const UuidSchema = z.string().uuid();
+
+export const duplicateRoutes = new Hono<{ Variables: AppVariables }>();
+duplicateRoutes.use("*", requireAuth);
+
+function normalizeStem(filename: string): string {
+  const dotIdx = filename.lastIndexOf(".");
+  const base = dotIdx > 0 ? filename.slice(0, dotIdx) : filename;
+  return base.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function pairKey(a: string, b: string): string {
+  return a < b ? `${a}:${b}` : `${b}:${a}`;
+}
+
+export interface DedupScanResult {
+  groupsCreated: number;
+  byStage: Record<number, number>;
+}
+
+/**
+ * Executes the full 7-stage geometry-aware duplicate detection pipeline inside `withOrgTx`
+ * so PostgreSQL Row-Level Security (`tenant_isolation`) is enforced on every query:
+ * - Stage 1/2: Exact SHA-256 byte duplicates (`auto_grouped`)
+ * - Stage 3: Sorted archive manifest hash (`auto_grouped`)
+ * - Stage 4: Canonical mesh hash across format conversions (`auto_grouped`)
+ * - Stage 5: 128-dim pgvector PCA/D2 cosine similarity >= 0.96 (`open`)
+ * - Stage 6: Multi-part assembly overlap Jaccard >= 0.5 (`open`)
+ * - Stage 7: Folder / pack Jaccard similarity >= 0.6 (`open`)
+ */
+export async function runDedupScanForOrg(orgId: string): Promise<DedupScanResult> {
+  return withOrgTx(orgId, async (tx) => {
+    const files = await tx
+      .select({
+        id: fileEntries.id,
+        sha256: fileEntries.sha256,
+        relativePath: fileEntries.relativePath,
+        filename: fileEntries.filename,
+        category: fileEntries.category,
+        parentArchiveId: fileEntries.parentArchiveId,
+        extractedMetaJson: fileEntries.extractedMetaJson,
+      })
+      .from(fileEntries)
+      .where(eq(fileEntries.orgId, orgId));
+
+    const fingerprints = await tx
+      .select({
+        fileEntryId: geometryFingerprints.fileEntryId,
+        canonicalMeshHash: geometryFingerprints.canonicalMeshHash,
+      })
+      .from(geometryFingerprints)
+      .where(eq(geometryFingerprints.orgId, orgId));
+
+    // Existing pairs for idempotency
+    const existingGroups = await tx
+      .select({ id: duplicateGroups.id })
+      .from(duplicateGroups)
+      .where(eq(duplicateGroups.orgId, orgId));
+
+    const seenPairs = new Set<string>();
+    if (existingGroups.length > 0) {
+      const existingItems = await tx
+        .select({
+          groupId: duplicateGroupItems.groupId,
+          fileEntryId: duplicateGroupItems.fileEntryId,
+        })
+        .from(duplicateGroupItems)
+        .where(
+          inArray(
+            duplicateGroupItems.groupId,
+            existingGroups.map((g) => g.id),
+          ),
+        );
+      const byGroup = new Map<string, string[]>();
+      for (const item of existingItems) {
+        const list = byGroup.get(item.groupId) ?? [];
+        list.push(item.fileEntryId);
+        byGroup.set(item.groupId, list);
+      }
+      for (const members of byGroup.values()) {
+        for (let i = 0; i < members.length; i++) {
+          for (let j = i + 1; j < members.length; j++) {
+            seenPairs.add(pairKey(members[i]!, members[j]!));
+          }
+        }
+      }
+    }
+
+    const byStage: Record<number, number> = {};
+    let groupsCreated = 0;
+
+    const recordGroup = async (
+      matchStage: number,
+      confidence: number,
+      resolutionStatus: "auto_grouped" | "open",
+      members: string[],
+    ) => {
+      if (members.length < 2) return;
+      let anyNew = false;
+      for (let i = 0; i < members.length; i++) {
+        for (let j = i + 1; j < members.length; j++) {
+          const key = pairKey(members[i]!, members[j]!);
+          if (!seenPairs.has(key)) {
+            seenPairs.add(key);
+            anyNew = true;
+          }
+        }
+      }
+      if (!anyNew) return;
+
+      const [group] = await tx
+        .insert(duplicateGroups)
+        .values({
+          orgId,
+          matchStage,
+          confidence,
+          resolutionStatus,
+        })
+        .returning({ id: duplicateGroups.id });
+
+      if (!group) return;
+
+      await tx
+        .insert(duplicateGroupItems)
+        .values(
+          members.map((fileEntryId, idx) => ({
+            groupId: group.id,
+            fileEntryId,
+            isPrimary: idx === 0,
+          })),
+        )
+        .onConflictDoNothing();
+
+      groupsCreated += 1;
+      byStage[matchStage] = (byStage[matchStage] ?? 0) + 1;
+    };
+
+    // Stage 1/2: Exact SHA-256 duplicates
+    const bySha = new Map<string, string[]>();
+    for (const f of files) {
+      if (f.sha256) {
+        const list = bySha.get(f.sha256) ?? [];
+        list.push(f.id);
+        bySha.set(f.sha256, list);
+      }
+    }
+    for (const members of bySha.values()) {
+      if (members.length >= 2) {
+        await recordGroup(1, 1.0, "auto_grouped", members);
+      }
+    }
+
+    // Stage 3: Sorted archive manifest hash
+    const byManifest = new Map<string, string[]>();
+    for (const f of files) {
+      const meta = (f.extractedMetaJson ?? {}) as Record<string, unknown>;
+      const hash = typeof meta.archiveManifestHash === "string" ? meta.archiveManifestHash : null;
+      if (hash) {
+        const list = byManifest.get(hash) ?? [];
+        list.push(f.id);
+        byManifest.set(hash, list);
+      }
+    }
+    for (const members of byManifest.values()) {
+      if (members.length >= 2) {
+        await recordGroup(3, 0.99, "auto_grouped", members);
+      }
+    }
+
+    // Stage 4: Canonical mesh hash
+    const byCanonical = new Map<string, string[]>();
+    for (const fp of fingerprints) {
+      if (fp.canonicalMeshHash) {
+        const list = byCanonical.get(fp.canonicalMeshHash) ?? [];
+        list.push(fp.fileEntryId);
+        byCanonical.set(fp.canonicalMeshHash, list);
+      }
+    }
+    for (const members of byCanonical.values()) {
+      if (members.length >= 2) {
+        await recordGroup(4, 0.98, "auto_grouped", members);
+      }
+    }
+
+    // Stage 5: 128-dim pgvector PCA/D2 cosine similarity (>= 0.96)
+    const vectorMatches = await tx.execute(sql`
+      SELECT
+        a.file_entry_id AS file_a,
+        b.file_entry_id AS file_b,
+        (1.0 - (a.shape_vector <=> b.shape_vector))::float8 AS similarity
+      FROM geometry_fingerprints a
+      JOIN geometry_fingerprints b
+        ON a.org_id = b.org_id
+       AND a.file_entry_id < b.file_entry_id
+       AND a.shape_vector IS NOT NULL
+       AND b.shape_vector IS NOT NULL
+       AND (a.shape_vector <=> b.shape_vector) <= 0.04
+      WHERE a.org_id = ${orgId}::uuid
+      ORDER BY similarity DESC
+      LIMIT 500
+    `);
+    for (const row of vectorMatches.rows as Array<{
+      file_a: string;
+      file_b: string;
+      similarity: number;
+    }>) {
+      const sim = Math.max(0, Math.min(1, Number(row.similarity)));
+      await recordGroup(5, sim, "open", [row.file_a, row.file_b]);
+    }
+
+    // Stage 6: Multi-part assembly overlap (Jaccard >= 0.5)
+    const assemblies: Array<{ id: string; names: Set<string> }> = [];
+    for (const f of files) {
+      const meta = (f.extractedMetaJson ?? {}) as Record<string, unknown>;
+      const parts = Array.isArray(meta.assemblyParts) ? meta.assemblyParts : [];
+      const names = new Set<string>();
+      for (const p of parts) {
+        if (p && typeof p === "object" && typeof (p as { name?: unknown }).name === "string") {
+          const clean = ((p as { name: string }).name).trim().toLowerCase();
+          if (clean) names.add(clean);
+        }
+      }
+      if (names.size >= 2) {
+        assemblies.push({ id: f.id, names });
+      }
+    }
+    for (let i = 0; i < assemblies.length; i++) {
+      for (let j = i + 1; j < assemblies.length; j++) {
+        const a = assemblies[i]!;
+        const b = assemblies[j]!;
+        let inter = 0;
+        for (const n of a.names) {
+          if (b.names.has(n)) inter += 1;
+        }
+        const union = a.names.size + b.names.size - inter;
+        if (union > 0 && inter / union >= 0.5) {
+          await recordGroup(6, inter / union, "open", [a.id, b.id]);
+        }
+      }
+    }
+
+    // Stage 7: Folder / pack Jaccard similarity (>= 0.6)
+    const packs = new Map<string, { repId: string; stems: Set<string> }>();
+    for (const f of files) {
+      if (f.category === "archive") continue;
+      const stem = normalizeStem(f.filename);
+      if (!stem) continue;
+      let key: string | null = null;
+      if (f.parentArchiveId) {
+        key = `archive:${f.parentArchiveId}`;
+      } else {
+        const slash = f.relativePath.lastIndexOf("/");
+        if (slash > 0) {
+          key = `folder:${f.relativePath.slice(0, slash)}`;
+        }
+      }
+      if (!key) continue;
+      const existing = packs.get(key) ?? {
+        repId: f.parentArchiveId ?? f.id,
+        stems: new Set<string>(),
+      };
+      existing.stems.add(stem);
+      packs.set(key, existing);
+    }
+    const packList = [...packs.values()].filter((p) => p.stems.size >= 2);
+    for (let i = 0; i < packList.length; i++) {
+      for (let j = i + 1; j < packList.length; j++) {
+        const a = packList[i]!;
+        const b = packList[j]!;
+        let inter = 0;
+        for (const s of a.stems) {
+          if (b.stems.has(s)) inter += 1;
+        }
+        const union = a.stems.size + b.stems.size - inter;
+        if (union > 0 && inter / union >= 0.6) {
+          await recordGroup(7, inter / union, "open", [a.repId, b.repId]);
+        }
+      }
+    }
+
+    return { groupsCreated, byStage };
+  });
+}
+
+duplicateRoutes.post("/scan", async (c) => {
+  const { orgId } = c.get("principal");
+  const sync = c.req.query("sync") === "true";
+
+  if (sync) {
+    const result = await runDedupScanForOrg(orgId);
+    return c.json(result, 200);
+  }
+
+  const job = await enqueueJob({
+    orgId,
+    jobType: "run_dedup_scan",
+    lane: "analysis",
+    payload: { orgId },
+  });
+  return c.json({ job }, 202);
+});
+
+duplicateRoutes.get("/", async (c) => {
+  const { orgId } = c.get("principal");
+  const statusFilter = c.req.query("status");
+  const stageParam = c.req.query("stage");
+  const stageFilter = stageParam ? Number.parseInt(stageParam, 10) : null;
+
+  const groups = await withOrgTx(orgId, async (tx) => {
+    const conds = [eq(duplicateGroups.orgId, orgId)];
+    if (statusFilter) {
+      conds.push(eq(duplicateGroups.resolutionStatus, statusFilter));
+    }
+    if (stageFilter && Number.isFinite(stageFilter)) {
+      conds.push(eq(duplicateGroups.matchStage, stageFilter));
+    }
+
+    const groupRows = await tx
+      .select()
+      .from(duplicateGroups)
+      .where(and(...conds))
+      .orderBy(desc(duplicateGroups.confidence), desc(duplicateGroups.createdAt))
+      .limit(200);
+
+    if (groupRows.length === 0) return [];
+
+    const itemRows = await tx
+      .select({
+        groupId: duplicateGroupItems.groupId,
+        fileEntryId: duplicateGroupItems.fileEntryId,
+        isPrimary: duplicateGroupItems.isPrimary,
+        filename: fileEntries.filename,
+        relativePath: fileEntries.relativePath,
+        format: fileEntries.format,
+        sizeBytes: fileEntries.sizeBytes,
+        dimensionsMm: fileEntries.dimensionsMm,
+        thumbnailKey: fileEntries.thumbnailKey,
+        extractedMetaJson: fileEntries.extractedMetaJson,
+      })
+      .from(duplicateGroupItems)
+      .innerJoin(fileEntries, eq(fileEntries.id, duplicateGroupItems.fileEntryId))
+      .where(
+        inArray(
+          duplicateGroupItems.groupId,
+          groupRows.map((g) => g.id),
+        ),
+      );
+
+    const byGroup = new Map<string, typeof itemRows>();
+    for (const item of itemRows) {
+      const list = byGroup.get(item.groupId) ?? [];
+      list.push(item);
+      byGroup.set(item.groupId, list);
+    }
+
+    return groupRows.map((g) => ({
+      ...g,
+      items: byGroup.get(g.id) ?? [],
+    }));
+  });
+
+  return c.json({ items: groups });
+});
+
+duplicateRoutes.post("/:groupId/triage", async (c) => {
+  const { orgId } = c.get("principal");
+  const groupId = c.req.param("groupId");
+  if (!UuidSchema.safeParse(groupId).success) {
+    return c.json({ error: "Duplicate group not found" }, 404);
+  }
+  if (!config.typesafe.apiKey) {
+    return c.json(
+      { error: "TypeSafe AI triage is not configured (set TYPESAFE_API_KEY)" },
+      503,
+    );
+  }
+
+  const groupData = await withOrgTx(orgId, async (tx) => {
+    const [group] = await tx
+      .select()
+      .from(duplicateGroups)
+      .where(and(eq(duplicateGroups.id, groupId), eq(duplicateGroups.orgId, orgId)))
+      .limit(1);
+    if (!group) return null;
+
+    const items = await tx
+      .select({
+        id: fileEntries.id,
+        filename: fileEntries.filename,
+        relativePath: fileEntries.relativePath,
+        format: fileEntries.format,
+        sizeBytes: fileEntries.sizeBytes,
+        dimensionsMm: fileEntries.dimensionsMm,
+        extractedMetaJson: fileEntries.extractedMetaJson,
+      })
+      .from(duplicateGroupItems)
+      .innerJoin(fileEntries, eq(fileEntries.id, duplicateGroupItems.fileEntryId))
+      .where(eq(duplicateGroupItems.groupId, group.id));
+
+    return { group, items };
+  });
+
+  if (!groupData || groupData.items.length < 2) {
+    return c.json({ error: "Duplicate group needs at least 2 files for triage" }, 404);
+  }
+
+  const toCandidate = (item: (typeof groupData.items)[number]): DuplicateTriageCandidate => {
+    const meta = (item.extractedMetaJson ?? {}) as Record<string, unknown>;
+    return {
+      id: item.id,
+      filename: item.filename,
+      relativePath: item.relativePath,
+      format: item.format,
+      sizeBytes: item.sizeBytes,
+      triangleCount: typeof meta.triangleCount === "number" ? meta.triangleCount : null,
+      dimensionsMm: item.dimensionsMm,
+    };
+  };
+
+  try {
+    const result = await triageDuplicatePair(
+      config.typesafe,
+      toCandidate(groupData.items[0]!),
+      toCandidate(groupData.items[1]!),
+      groupData.group.confidence,
+    );
+    return c.json({ groupId, triage: result });
+  } catch (err) {
+    if (err instanceof TypeSafeApiError) {
+      return c.json({ error: err.message }, 502);
+    }
+    throw err;
+  }
+});
