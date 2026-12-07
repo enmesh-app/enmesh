@@ -6,9 +6,10 @@ import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { ThreeMFLoader } from "three/examples/jsm/loaders/3MFLoader.js";
+import { drawMeasurement, disposeMeasurementLayer, emptyMeasurement, pickSurface, threeMfMillimeters, type Measurement } from "./viewer-measurements.js";
 import type { AssemblyPart } from "@enmesh/shared";
 import { Button } from "@enmesh/ui";
-import { ChevronDown, ChevronRight, Eye, EyeOff, Grid3x3, Layers, Pause, Play, RotateCcw } from "lucide-react";
+import { Camera, Ruler, ChevronDown, ChevronRight, Eye, EyeOff, Grid3x3, Layers, Pause, Play, RotateCcw } from "lucide-react";
 
 type ShadingMode = "solid" | "wireframe" | "xray";
 
@@ -25,6 +26,10 @@ export class LinkedCameras {
 }
 
 interface Props {
+  derivative?: boolean;
+  measurementUnit?: "mm" | "in";
+  onScreenshot?: (image: Blob) => void;
+  screenshotPending?: boolean;
   linkedCameras?: LinkedCameras;
   orgId?: string;
   url: string;
@@ -41,6 +46,10 @@ export function ThreeViewer({
   url,
   format,
   assemblyParts,
+  measurementUnit,
+  derivative,
+  onScreenshot,
+  screenshotPending,
   linkedCameras,
   orgId,
   defaultShading = "solid",
@@ -63,6 +72,16 @@ export function ThreeViewer({
   const [sceneParts, setSceneParts] = useState<AssemblyPart[]>([]);
   const [hiddenPartIds, setHiddenPartIds] = useState<Record<string, boolean>>({});
   const [partsOpen, setPartsOpen] = useState(true);
+
+  const [measuring, setMeasuring] = useState(false);
+  const [history, setHistory] = useState(() => ({ index: 0, values: [emptyMeasurement()] }));
+  const [bounds, setBounds] = useState<THREE.Vector3 | null>(null);
+  const enableMeasurements = Boolean(measurementUnit);
+  const currentMeasurement = history.values[history.index]!;
+  const millimetersPerUnit = useRef(1);
+  const measuringRef = useRef(false);
+  const drawMeasurementRef = useRef<((value: Measurement) => void) | null>(null);
+  const captureRef = useRef<((callback: (image: Blob) => void) => void) | null>(null);
 
   const resetViewRef = useRef<(() => void) | null>(null);
   const modelGroupRef = useRef<THREE.Group | null>(null);
@@ -122,8 +141,38 @@ export function ThreeViewer({
     scene.add(modelGroup);
     modelGroupRef.current = modelGroup;
 
+    const measurementLayer = new THREE.Group();
+    scene.add(measurementLayer);
+    const raycaster = new THREE.Raycaster();
+    const canvas = renderer.domElement;
+    let start: PointerEvent | undefined;
+    const pointerDown = (event: PointerEvent) => {
+      start = measuringRef.current && event.button === 0 ? event : undefined;
+    };
+    const pointerUp = (event: PointerEvent) => {
+      const press = start;
+      start = undefined;
+      if (!press || press.pointerId !== event.pointerId || !measuringRef.current ||
+          Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) > 5) return;
+      const point = pickSurface(raycaster, camera, modelGroup, canvas, event);
+      if (point) {
+        pushMeasurement(current => ({
+          ...current, points: current.points.length === 1 ? [...current.points, point] : [point],
+        }));
+      }
+    };
+    canvas.addEventListener("pointerdown", pointerDown);
+    canvas.addEventListener("pointerup", pointerUp);
+    captureRef.current = callback => {
+      renderer.render(scene, camera);
+      canvas.toBlob(blob => { if (blob) callback(blob); }, "image/png");
+    };
+
     let modelScale = 0;
     let receiving = false;
+    drawMeasurementRef.current = (measurement) => {
+      setBounds(drawMeasurement(measurementLayer, modelGroup, measurement, modelScale / 110));
+    };
     const centerTarget = new THREE.Vector3();
     const receivePose = (pose: CameraPose) => {
       if (!modelScale) return;
@@ -170,6 +219,8 @@ export function ThreeViewer({
     };
 
     let cancelled = false;
+    setHistory({ index: 0, values: [emptyMeasurement()] });
+    setMeasuring(false);
     setStatus("loading");
     setErrorMsg(null);
 
@@ -187,6 +238,10 @@ export function ThreeViewer({
         if (cancelled) return;
 
         const fmt = format.toLowerCase();
+        if (enableMeasurements) {
+          millimetersPerUnit.current = fmt === "3mf" ? threeMfMillimeters(buffer)
+            : !derivative && (fmt === "gltf" || fmt === "glb") ? 1000 : 1;
+        }
         let rootObject: THREE.Object3D;
 
         if (fmt === "stl") {
@@ -335,6 +390,11 @@ export function ThreeViewer({
       resizeObserver.disconnect();
       linkedCameras?.listeners.delete(receivePose);
       controls.removeEventListener("change", publishPose);
+      canvas.removeEventListener("pointerdown", pointerDown);
+      canvas.removeEventListener("pointerup", pointerUp);
+      captureRef.current = null;
+      drawMeasurementRef.current = null;
+      disposeMeasurementLayer(measurementLayer);
       controls.dispose();
       modelGroup.traverse(node => {
         if (node instanceof THREE.Mesh) {
@@ -346,7 +406,7 @@ export function ThreeViewer({
       grid.dispose();
       renderer.dispose();
     };
-  }, [url, format, materialColor, linkedCameras, orgId]);
+  }, [url, format, materialColor, linkedCameras, orgId, derivative, enableMeasurements]);
 
   useEffect(() => {
     const group = modelGroupRef.current;
@@ -372,8 +432,14 @@ export function ThreeViewer({
   }, [showGrid]);
 
   useEffect(() => {
-    if (controlsRef.current) controlsRef.current.autoRotate = autoRotate;
-  }, [autoRotate]);
+    measuringRef.current = measuring;
+    if (controlsRef.current) controlsRef.current.autoRotate = autoRotate && !measuring;
+    if (containerRef.current) containerRef.current.style.cursor = measuring ? "crosshair" : "";
+  }, [autoRotate, measuring]);
+
+  useEffect(() => {
+    if (status === "ready") drawMeasurementRef.current?.(currentMeasurement);
+  }, [currentMeasurement, status]);
 
   useEffect(() => {
     const nodeMap = partNodesRef.current;
@@ -385,6 +451,18 @@ export function ThreeViewer({
       }
     }
   }, [hiddenPartIds, effectiveParts, status]);
+
+  function pushMeasurement(edit: (value: Measurement) => Measurement) {
+    setHistory(previous => ({
+      index: previous.index + 1,
+      values: [...previous.values.slice(0, previous.index + 1), edit(previous.values[previous.index]!)],
+    }));
+  }
+
+  const formatLength = (size: number) =>
+    ((size * millimetersPerUnit.current) / (measurementUnit === "in" ? 25.4 : 1)).toLocaleString(undefined, { maximumFractionDigits: 3 });
+  const distance = currentMeasurement.points.length === 2
+    ? currentMeasurement.points[0]!.distanceTo(currentMeasurement.points[1]!) : null;
 
   const hiddenCount = effectiveParts.filter((p) => hiddenPartIds[p.id]).length;
   const togglePartVisibility = (partId: string) => {
@@ -456,6 +534,30 @@ export function ThreeViewer({
           <RotateCcw className="size-3.5" aria-hidden="true" />
         </Button>
       </div>
+
+      {(measurementUnit || onScreenshot) && status === "ready" && (
+        <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center gap-1 rounded-lg p-1 w-fit max-w-[calc(100%-1.5rem)] bg-card/95 border border-border">
+          {measurementUnit && <>
+            <Button size="sm" variant={measuring ? "primary" : "ghost"} aria-pressed={measuring}
+              onClick={() => setMeasuring(value => !value)}><Ruler className="size-3.5" aria-hidden="true" />Measure</Button>
+            <Button size="sm" variant={currentMeasurement.showBounds ? "primary" : "ghost"} aria-pressed={currentMeasurement.showBounds}
+              onClick={() => pushMeasurement(value => ({ ...value, showBounds: !value.showBounds }))}>Bounds</Button>
+            <Button size="sm" variant="ghost" disabled={history.index === 0}
+              onClick={() => setHistory(value => ({ ...value, index: value.index - 1 }))}>Undo</Button>
+            <Button size="sm" variant="ghost" disabled={history.index >= history.values.length - 1}
+              onClick={() => setHistory(value => ({ ...value, index: value.index + 1 }))}>Redo</Button>
+          </>}
+          {onScreenshot && <Button size="icon" variant="ghost" aria-label="Save screenshot" title="Save screenshot"
+            disabled={screenshotPending} onClick={() => captureRef.current?.(onScreenshot)}><Camera className="size-4" aria-hidden="true" /></Button>}
+          {(measuring || distance !== null || currentMeasurement.showBounds) && (
+            <div role="status" className="w-full px-2 py-1 text-xs font-mono text-foreground">
+              {distance !== null ? <div>Distance {formatLength(distance)} {measurementUnit}</div> :
+                measuring && <div>{currentMeasurement.points.length ? "Pick a second point" : "Pick a point on the model"}</div>}
+              {currentMeasurement.showBounds && bounds && <div>Bounds {bounds.toArray().map(formatLength).join(" × ")} {measurementUnit}</div>}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Assembly Parts Tree Overlay (STEP / IGES / FBX / multi-part GLB) */}
       {effectiveParts.length > 1 && (

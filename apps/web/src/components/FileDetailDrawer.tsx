@@ -48,6 +48,7 @@ import { ThreeViewer } from "./ThreeViewer.js";
 interface Props {
   file: FileEntryDto;
   preferences: UserPreferences;
+  canWrite?: boolean;
   onClose: () => void;
   onSelectChild: (child: FileEntryDto) => void;
   onNotify: (msg: string) => void;
@@ -73,7 +74,7 @@ function launchProtocolUri(uri: string) {
   link.remove();
 }
 
-export function FileDetailDrawer({ file, preferences, onClose, onSelectChild, onNotify }: Props) {
+export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, onSelectChild, onNotify }: Props) {
   const queryClient = useQueryClient();
 
   useEffect(() => {
@@ -134,6 +135,18 @@ export function FileDetailDrawer({ file, preferences, onClose, onSelectChild, on
   });
 
   const downloadUrl = api.fileDownloadUrl(entry.id);
+  const hasPreview = is3DViewableFormat(entry.format) || Boolean(entry.extractedMetaJson.webDerivativeKey);
+  const screenshots = useQuery({
+    queryKey: ["screenshots", entry.id], queryFn: () => api.listScreenshots(entry.id),
+    enabled: hasPreview,
+  });
+  const saveScreenshot = useMutation({
+    mutationFn: (image: Blob) => api.saveScreenshot(entry.id, image),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["screenshots", entry.id] });
+      onNotify("Screenshot saved");
+    },
+  });
   const isTextDocument = entry.format === "md" || entry.format === "txt";
   const isImageAsset = ["png", "jpg", "jpeg", "webp"].includes(entry.format);
   const isGcodeAsset =
@@ -251,8 +264,13 @@ export function FileDetailDrawer({ file, preferences, onClose, onSelectChild, on
 
         {/* Scrollable Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-5 flex flex-col gap-5">
-          {is3DViewableFormat(entry.format) || Boolean(meta.webDerivativeKey) ? (
+          {hasPreview ? (
+            <>
             <ThreeViewer
+              measurementUnit={unit}
+              derivative={!is3DViewableFormat(entry.format)}
+              onScreenshot={canWrite ? saveScreenshot.mutate : undefined}
+              screenshotPending={saveScreenshot.isPending}
               url={
                 is3DViewableFormat(entry.format)
                   ? downloadUrl
@@ -266,6 +284,19 @@ export function FileDetailDrawer({ file, preferences, onClose, onSelectChild, on
               materialColor={preferences.viewerMaterialColor}
               className="h-[380px]"
             />
+            {saveScreenshot.error && <p role="alert" className="text-destructive">{saveScreenshot.error.message}</p>}
+            {screenshots.isError && <p className="text-sm text-muted-foreground">Could not load screenshots.</p>}
+            {!!screenshots.data?.items.length && (
+              <section><h3 className="text-sm font-medium">Screenshots</h3>
+                <ul className="mt-2 space-y-1 text-sm">
+                  {screenshots.data.items.map(name => (
+                    <li key={name}><a className="text-primary underline" href={api.screenshotUrl(entry.id, name)}
+                      target="_blank" rel="noreferrer">{name.slice(0, 10)} · {name.slice(11, 19).replaceAll("-", ":")} UTC</a></li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            </>
           ) : isTextDocument ? (
             <div className="shrink-0 rounded-xl border border-border bg-background overflow-hidden">
               <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-card/60">

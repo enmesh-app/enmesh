@@ -3,9 +3,10 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { Hono } from "hono";
-import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   CreateSlicerTokenSchema,
+  SearchQueryASTSchema,
   PrintbuddyHandoffRequestSchema,
   UsageRightsStatusSchema,
   buildSlicerUri,
@@ -27,6 +28,7 @@ import {
 } from "../auth/middleware.js";
 import { config } from "../config.js";
 import {
+  collections,
   fileEntries,
   integrationConnections,
   slicerDownloadTokens,
@@ -47,6 +49,10 @@ import {
 } from "../storage/index.js";
 import { MAX_STL_BYTES, StlConversionError, convertStlTo3mf } from "../storage/stl-to-3mf.js";
 import { resolvePublicOrigin } from "./ingest-helpers.js";
+
+import { screenshotRoutes } from "./viewer-screenshots.js";
+import { bulkFileRoutes } from "./bulk-files.js";
+import { catalogSearchConditions } from "./catalog-search.js";
 
 const UuidSchema = z.string().uuid();
 
@@ -270,6 +276,8 @@ filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
 export const fileRoutes = new Hono<{ Variables: AppVariables }>();
 
 fileRoutes.use("*", requireAuth);
+fileRoutes.route("/", bulkFileRoutes);
+fileRoutes.route("/", screenshotRoutes);
 
 /**
  * Browse & search virtual file entries with Meshory query syntax:
@@ -290,6 +298,16 @@ fileRoutes.get("/", async (c) => {
   const limit = Math.min(Number(c.req.query("limit") ?? 100), 250);
   const offset = Math.max(Number(c.req.query("offset") ?? 0), 0);
 
+  const collectionId = c.req.query("collectionId");
+  if (collectionId && !UuidSchema.safeParse(collectionId).success) {
+    return c.json({ error: "Invalid collection ID." }, 400);
+  }
+  const collectionAst = collectionId ? await withOrgTx(orgId, async (tx) => {
+    const [row] = await tx.select({ filter: collections.filterAstJson }).from(collections)
+      .where(and(eq(collections.id, collectionId), eq(collections.orgId, orgId), eq(collections.isSmart, true)));
+    return row ? SearchQueryASTSchema.safeParse(row.filter ?? parseSearchQuery("")) : null;
+  }) : undefined;
+  if (collectionId && !collectionAst?.success) return c.json({ error: "Smart Collection not found." }, 404);
   const ast = parseSearchQuery(q);
   const conditions = [eq(fileEntries.orgId, orgId), visibleFile()];
 
@@ -305,56 +323,14 @@ fileRoutes.get("/", async (c) => {
     conditions.push(eq(fileEntries.storageSourceId, storageSourceId));
   }
 
-  if (ast.formats.length > 0) {
-    conditions.push(inArray(fileEntries.format, ast.formats));
-  }
-  if (ast.excludedFormats.length > 0) {
-    conditions.push(notInArray(fileEntries.format, ast.excludedFormats));
-  }
-
-  const effectiveRights = rightsParam ?? ast.rightsFilter;
-  if (effectiveRights === "commercial_ready") {
-    conditions.push(inArray(fileEntries.usageRights, ["owned", "licensed"]));
-  } else if (effectiveRights === "restricted") {
-    conditions.push(inArray(fileEntries.usageRights, ["personal_only", "third_party_exclusive"]));
-  } else if (
-    effectiveRights === "owned" ||
-    effectiveRights === "licensed" ||
-    effectiveRights === "personal_only" ||
-    effectiveRights === "third_party_exclusive" ||
-    effectiveRights === "unverified"
-  ) {
-    conditions.push(eq(fileEntries.usageRights, effectiveRights));
-  } else {
-    const effectiveLicense =
-      licenseParam === "commercial" || licenseParam === "non-commercial" || licenseParam === "unknown"
-        ? licenseParam
-        : commercialOnly
-          ? "commercial"
-          : ast.licenseFilter;
-
-    if (effectiveLicense === "commercial") {
-      conditions.push(inArray(fileEntries.usageRights, ["owned", "licensed"]));
-    } else if (effectiveLicense === "non-commercial") {
-      conditions.push(inArray(fileEntries.usageRights, ["personal_only", "third_party_exclusive"]));
-    } else if (effectiveLicense === "unknown") {
-      conditions.push(eq(fileEntries.usageRights, "unverified"));
+  conditions.push(...catalogSearchConditions(ast, orgId, rightsParam,
+    licenseParam ?? (commercialOnly ? "commercial" : null)));
+  if (collectionAst?.success) {
+    const saved = collectionAst.data;
+    conditions.push(...catalogSearchConditions(saved, orgId));
+    if (saved.inArchive !== null) {
+      conditions.push(saved.inArchive ? isNotNull(fileEntries.parentArchiveId) : isNull(fileEntries.parentArchiveId));
     }
-  }
-
-  if (ast.hasMultiPlate === true) {
-    conditions.push(sql`${fileEntries.plateCount} > 1`);
-  }
-
-  for (const term of ast.terms) {
-    const pattern = `%${term}%`;
-    conditions.push(
-      or(
-        ilike(fileEntries.filename, pattern),
-        ilike(fileEntries.relativePath, pattern),
-        ilike(fileEntries.innerPath, pattern),
-      )!,
-    );
   }
 
   const orderByClause =

@@ -9,6 +9,7 @@ import {
   detectFileFormat,
   isCommercialAllowed,
   parseSearchQuery,
+  SearchQueryASTSchema,
   slicerPrefers3mf,
 } from "./index.js";
 
@@ -17,6 +18,7 @@ describe("@enmesh/shared", () => {
     const ast = parseSearchQuery(
       'gridfinity "base plate" format:3mf -format:gcode tag:functional -tag:unsupported creator:"Zack Freedman" license:commercial in:archive is:multiplate',
     );
+    expect(SearchQueryASTSchema.parse(JSON.parse(JSON.stringify(ast)))).toEqual(ast);
     expect(ast.terms).toEqual(["gridfinity", "base plate"]);
     expect(ast.formats).toEqual(["3mf"]);
     expect(ast.excludedFormats).toEqual(["gcode"]);

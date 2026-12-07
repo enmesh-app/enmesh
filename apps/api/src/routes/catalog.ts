@@ -8,7 +8,7 @@ import {
   parseSearchQuery,
 } from "@enmesh/shared";
 import { z } from "zod";
-import { requireAuth, type AppVariables } from "../auth/middleware.js";
+import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
 import { collections, creators, tags, withOrgTx } from "../db/index.js";
 import { listOrgJobs, liveEventBus } from "../jobs/queue.js";
 
@@ -149,15 +149,19 @@ catalogRoutes.get("/collections", async (c) => {
 });
 
 catalogRoutes.post("/collections", async (c) => {
-  const { orgId } = c.get("principal");
+  const principal = c.get("principal");
+  if (!hasRequiredScopes(principal, ["write", "catalog:write"], "any")) {
+    return c.json({ error: "Write permission required." }, 403);
+  }
+  const { orgId } = principal;
   const body = await c.req.json().catch(() => null);
   const parsed = CreateCollectionSchema.safeParse(body);
   if (!parsed.success) {
     return c.json({ error: "Invalid collection payload", details: parsed.error.flatten() }, 400);
   }
   const filterAstJson =
-    parsed.data.isSmart && parsed.data.filterQuery
-      ? (parseSearchQuery(parsed.data.filterQuery) as unknown as Record<string, unknown>)
+    parsed.data.isSmart
+      ? parseSearchQuery(parsed.data.filterQuery ?? "")
       : null;
 
   const [created] = await withOrgTx(orgId, (tx) =>

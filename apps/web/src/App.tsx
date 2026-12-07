@@ -53,6 +53,7 @@ import {
   User,
   Users,
 } from "lucide-react";
+import { BulkFileEditor, SmartCollectionForm } from "./components/CatalogTools.js";
 import { DuplicateReview } from "./components/DuplicateReview.js";
 import { AuthScreen } from "./components/AuthScreen.js";
 import { FileDetailDrawer } from "./components/FileDetailDrawer.js";
@@ -97,6 +98,9 @@ export function App() {
   const [activeStorageId, setActiveStorageId] = useState<string | null>(null);
   const [archiveTrail, setArchiveTrail] = useState<FileEntryDto[]>([]);
   const [selectedFile, setSelectedFile] = useState<FileEntryDto | null>(null);
+  const [collectionId, setCollectionId] = useState<string | null>(null);
+  const [showCollectionForm, setShowCollectionForm] = useState(false);
+  const [showBulkEditor, setShowBulkEditor] = useState(false);
   const [checkedFileIds, setCheckedFileIds] = useState<string[]>([]);
   const [showStorageModal, setShowStorageModal] = useState(false);
   const [showModelSetModal, setShowModelSetModal] = useState(false);
@@ -201,12 +205,14 @@ export function App() {
       rightsFilter,
       activeStorageId,
       activeArchive?.id,
+      collectionId,
     ],
     queryFn: () =>
       api.listFiles({
         q: searchQuery,
         sort: sortBy,
         rights: rightsFilter,
+        collectionId,
         storageSourceId: activeStorageId,
         parentArchiveId: activeArchive?.id ?? null,
       }),
@@ -222,6 +228,12 @@ export function App() {
   const storageQuery = useQuery({
     queryKey: ["storage-sources", currentOrgId],
     queryFn: api.listStorageSources,
+    enabled: Boolean(meQuery.data),
+  });
+
+  const collectionsQuery = useQuery({
+    queryKey: ["collections", currentOrgId],
+    queryFn: api.listCollections,
     enabled: Boolean(meQuery.data),
   });
 
@@ -298,6 +310,9 @@ export function App() {
     setArchiveTrail([]);
     setActiveStorageId(null);
     setCheckedFileIds([]);
+    setCollectionId(null);
+    setShowCollectionForm(false);
+    setShowBulkEditor(false);
     void queryClient.invalidateQueries();
   };
 
@@ -476,11 +491,12 @@ export function App() {
               type="button"
               onClick={() => {
                 setTab("files");
+                setCollectionId(null);
                 setActiveStorageId(null);
                 setArchiveTrail([]);
               }}
               className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                tab === "files" && !activeStorageId
+                tab === "files" && !activeStorageId && !collectionId
                   ? "bg-primary/12 text-primary font-medium"
                   : "hover:bg-accent text-muted-foreground hover:text-foreground"
               }`}
@@ -530,6 +546,28 @@ export function App() {
             </button>
           </div>
 
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between px-2.5 text-muted-foreground">
+              <span>Smart Collections</span>
+              {activeOrg?.role !== "viewer" && <Button variant="ghost" size="icon" aria-label="Save Smart Collection"
+                onClick={() => setShowCollectionForm(true)}><Plus className="size-3.5" aria-hidden="true" /></Button>}
+            </div>
+            {collectionsQuery.data?.items.filter(collection => collection.isSmart).map(collection => (
+              <button key={collection.id} type="button" aria-pressed={collectionId === collection.id && tab === "files"}
+                className="px-2.5 py-1.5 text-left truncate rounded-lg hover:bg-accent aria-pressed:bg-primary/12 aria-pressed:text-primary"
+                onClick={() => {
+                  setCollectionId(collection.id);
+                  setTab("files");
+                  setActiveStorageId(null);
+                  setArchiveTrail([]);
+                  setSearchQuery("");
+                  setRightsFilter("all");
+                  setCheckedFileIds([]);
+                }}>{collection.name}</button>
+            ))}
+            {collectionsQuery.isError && <p className="px-2.5 text-muted-foreground">Could not load collections.</p>}
+          </div>
+
           {/* Storage Sources */}
           <div className="flex flex-col gap-1">
             <div className="flex items-center justify-between px-2.5 pb-0.5 text-[11px] font-medium text-muted-foreground">
@@ -549,6 +587,7 @@ export function App() {
                 type="button"
                 onClick={() => {
                   setTab("files");
+                  setCollectionId(null);
                   setActiveStorageId(activeStorageId === src.id ? null : src.id);
                   setArchiveTrail([]);
                 }}
@@ -581,6 +620,7 @@ export function App() {
                   type="button"
                   onClick={() => {
                     setTab("files");
+                    setCollectionId(null);
                     setSearchQuery(`creator:"${cr.name}"`);
                   }}
                   className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground truncate cursor-pointer"
@@ -603,6 +643,7 @@ export function App() {
                     type="button"
                     onClick={() => {
                       setTab("files");
+                      setCollectionId(null);
                       setSearchQuery(`tag:${t.name}`);
                     }}
                     className="cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -837,11 +878,15 @@ export function App() {
             )}
 
             <div className="flex items-center gap-2">
-              {checkedFileIds.length > 0 && (
+              {tab === "files" && activeOrg?.role !== "viewer" && checkedFileIds.length > 0 && (
+                <>
+                <Button size="sm" variant="secondary" onClick={() => setShowBulkEditor(true)}>Edit selected ({checkedFileIds.length})</Button>
                 <Button size="sm" variant="secondary" onClick={() => setShowModelSetModal(true)}>
                   <Layers className="size-3.5" aria-hidden="true" />
                   Group ({checkedFileIds.length})
                 </Button>
+                <Button size="sm" variant="ghost" onClick={() => setCheckedFileIds([])}>Clear selection</Button>
+                </>
               )}
               <Button size="sm" variant="outline" onClick={() => setShowStorageModal(true)}>
                 <HardDrive className="size-3.5" aria-hidden="true" />
@@ -1193,6 +1238,7 @@ export function App() {
       {selectedFile && (
         <FileDetailDrawer
           file={selectedFile}
+          canWrite={activeOrg?.role !== "viewer"}
           preferences={preferences}
           onClose={() => setSelectedFile(null)}
           onSelectChild={(child) => setSelectedFile(child)}
@@ -1207,6 +1253,28 @@ export function App() {
         onClose={() => setShowStorageModal(false)}
         onOpenFullSettings={() => openSettings("libraries")}
       />
+
+      {showCollectionForm && <SmartCollectionForm
+        query={[collectionsQuery.data?.items.find(collection => collection.id === collectionId)?.filterAstJson?.raw,
+          searchQuery, rightsFilter !== "all" ? `rights:${rightsFilter}` : ""].filter(Boolean).join(" ")}
+        onClose={() => setShowCollectionForm(false)}
+        onSave={(id) => {
+          setCollectionId(id);
+          setTab("files");
+          setActiveStorageId(null);
+          setArchiveTrail([]);
+          setSearchQuery("");
+          setRightsFilter("all");
+          setCheckedFileIds([]);
+          setShowCollectionForm(false);
+        }} />}
+      {showBulkEditor && <BulkFileEditor ids={checkedFileIds} creators={creatorsQuery.data?.items ?? []}
+        onClose={() => setShowBulkEditor(false)}
+        onSave={() => {
+          setShowBulkEditor(false);
+          setCheckedFileIds([]);
+          notify("Selected files updated");
+        }} />}
 
       <ModelSetModal
         open={showModelSetModal}

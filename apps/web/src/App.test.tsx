@@ -148,6 +148,9 @@ vi.mock("./lib/api.js", async () => {
     setActiveOrgId: vi.fn(),
     subscribeLiveEvents: vi.fn(() => () => {}),
     api: {
+      listCollections: vi.fn().mockResolvedValue({
+        items: [{ id: "collection-stl", name: "STL files", isSmart: true }],
+      }),
       getSetupStatus: vi.fn().mockResolvedValue({
         initialized: true,
         trustedProxyHeaders: false,
@@ -221,15 +224,39 @@ function renderApp() {
 
 describe("App catalog search and three-part rights badges", () => {
   beforeEach(() => {
-    listFilesMock.mockImplementation(async (params?: { q?: string }) => {
+    listFilesMock.mockImplementation(async (params?: { q?: string; collectionId?: string | null }) => {
       const q = (params?.q ?? "").toLowerCase();
       const filtered = mockState.files.filter((f) => {
+        if (params?.collectionId === "collection-stl") return f.format === "stl";
         if (!q) return true;
         if (q.includes("format:stl")) return f.format === "stl";
         return f.filename.toLowerCase().includes(q);
       });
       return { items: filtered, total: filtered.length };
     });
+  });
+
+  it("opens a saved Smart Collection from the sidebar after leaving it", async () => {
+    const user = userEvent.setup();
+    renderApp();
+
+    const allFiles = await screen.findByRole("button", { name: /All Catalog Files/ });
+    const collection = await screen.findByRole("button", { name: "STL files" });
+    expect(await screen.findByText("dragon.3mf")).toBeInTheDocument();
+
+    for (let visit = 0; visit < 2; visit++) {
+      await user.click(collection);
+      expect(collection).toHaveAttribute("aria-pressed", "true");
+      await waitFor(() => {
+        expect(listFilesMock).toHaveBeenCalledWith(
+          expect.objectContaining({ collectionId: "collection-stl" }),
+        );
+        expect(screen.getByText("cable-clip.stl")).toBeInTheDocument();
+        expect(screen.queryByText("dragon.3mf")).not.toBeInTheDocument();
+      });
+      await user.click(allFiles);
+      expect(await screen.findByText("dragon.3mf")).toBeInTheDocument();
+    }
   });
 
   it("renders catalog items with rights badges and updates api.listFiles on search and format toggle", async () => {
