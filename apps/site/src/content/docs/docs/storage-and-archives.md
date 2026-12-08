@@ -25,3 +25,11 @@ When the Rust worker scans a `.zip` file, it reads the ZIP central directory wit
 - Archive cards display automatic 2x2 3D contact sheets made from up to four meshes inside the ZIP.
 - When you open a file inside a ZIP, Enmesh streams only that entry to the Three.js viewer or download route.
 - Milestone 2 expands Archive VFS to `RAR`, `7Z`, `TAR/TGZ`, and S3 HTTP Range `ZIP` reading.
+
+## Compare duplicate previews with Jev
+
+Jev can compare previews for files with matching geometry or similar shapes. Each comparison sends the two selected previews and their geometry match information to TypeSafe.
+
+Set `TYPESAFE_API_KEY` on the Hub server. In **Settings → AI & Semantic Search**, turn on workspace AI and **Jev thumbnail matching**. Select the save button.
+
+In **Duplicate Review**, select two files and choose **Compare thumbnails with Jev**. The result applies to those files only. Use the manual controls to resolve duplicates. If Jev is unavailable, you can still inspect and resolve the files.

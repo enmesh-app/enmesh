@@ -254,6 +254,7 @@ export const WorkspaceSettingsSchema = z.object({
   aiProvider: AiProviderSchema.default("none"),
   aiBaseUrl: z.string().max(500).default("http://localhost:11434/v1"),
   aiVisionEnabled: z.boolean().default(false),
+  jevThumbnailMatchingEnabled: z.boolean().default(false),
   aiVisionProvider: z.enum(["ollama", "openai_compatible"]).default("ollama"),
   aiVisionModel: z.string().max(120).default("llava:13b"),
   aiEmbeddingModel: z.string().max(120).default("nomic-embed-text"),
@@ -272,6 +273,26 @@ export const UpdateWorkspaceSettingsSchema = WorkspaceSettingsSchema.partial().e
   clearAiApiKey: z.boolean().optional(),
 });
 export type UpdateWorkspaceSettingsInput = z.infer<typeof UpdateWorkspaceSettingsSchema>;
+
+export const DuplicateThumbnailPairSchema = z.tuple([z.string().uuid(), z.string().uuid()])
+  .refine(([left, right]) => left.toLowerCase() !== right.toLowerCase(), "Select two different files.");
+export type DuplicateThumbnailPair = z.infer<typeof DuplicateThumbnailPairSchema>;
+
+export type DuplicateThumbnailMatch = {
+  pair: DuplicateThumbnailPair;
+  evidence: { matchStage: number; cosineSimilarity: number | null };
+} & ({
+  status: "matched";
+  recommendation: "separate" | "manual_review" | "possible_match";
+  score: number;
+  confidence: number;
+  sameBaseModel: number;
+  supportVariant: number;
+  designDifference: number;
+} | {
+  status: "unavailable";
+  reason: "preview_unavailable" | "provider_unavailable";
+});
 
 export const IntegrationKindSchema = z.enum(["printbuddy", "enmesh_studio", "spoolman", "webhook"]);
 export type IntegrationKind = z.infer<typeof IntegrationKindSchema>;

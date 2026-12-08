@@ -3,6 +3,8 @@ import { resolutionRoutes } from "./duplicate-resolution.js";
 import { Hono } from "hono";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { DuplicateThumbnailPairSchema, type DuplicateThumbnailPair, type DuplicateThumbnailMatch } from "@enmesh/shared";
+import { isRenderedThumbnail, matchDuplicateThumbnails, readMatchingThumbnail } from "../ai/duplicate-thumbnail-matching.js";
 import {
   TypeSafeApiError,
   triageDuplicatePair,
@@ -17,10 +19,20 @@ import {
   geometryFingerprints,
   storageSources,
   withOrgTx,
+  workspaceSettings,
 } from "../db/index.js";
 import { insertJobRow, publishLiveEvent } from "../jobs/queue.js";
 
 const UuidSchema = z.string().uuid();
+
+type OrgTx = Parameters<Parameters<typeof withOrgTx>[1]>[0];
+
+async function thumbnailMatchingEnabled(tx: OrgTx, orgId: string) {
+  if (!config.typesafe.apiKey) return false;
+  const [row] = await tx.select({ settings: workspaceSettings.settingsJson })
+    .from(workspaceSettings).where(eq(workspaceSettings.orgId, orgId));
+  return row?.settings.aiEnabled === true && row.settings.jevThumbnailMatchingEnabled === true;
+}
 
 export const duplicateRoutes = new Hono<{ Variables: AppVariables }>();
 duplicateRoutes.use("*", requireAuth);
@@ -662,6 +674,7 @@ duplicateRoutes.get("/", async (c) => {
   const offset = Number.isFinite(rawOffset) ? Math.max(0, rawOffset) : 0;
 
   const result = await withOrgTx(orgId, async (tx) => {
+    const thumbnailMatching = statusFilter === "review" && await thumbnailMatchingEnabled(tx, orgId);
     const conds = [eq(duplicateGroups.orgId, orgId)];
     if (statusFilter === "review") {
       conds.push(inArray(duplicateGroups.resolutionStatus, ["open", "auto_grouped"]));
@@ -691,7 +704,7 @@ duplicateRoutes.get("/", async (c) => {
       .offset(offset);
 
     if (groupRows.length === 0) {
-      return { items: [], total: countRow?.total ?? 0 };
+      return { items: [], total: countRow?.total ?? 0, thumbnailMatching };
     }
 
     const itemRows = await tx
@@ -737,10 +750,88 @@ duplicateRoutes.get("/", async (c) => {
         items: byGroup.get(g.id) ?? [],
       })),
       total: countRow?.total ?? groupRows.length,
+      thumbnailMatching,
     };
   });
 
-  return c.json({ items: result.items, total: result.total, limit, offset });
+  return c.json({ items: result.items, total: result.total, limit, offset, thumbnailMatching: result.thumbnailMatching });
+});
+
+async function loadThumbnailPair(tx: OrgTx, orgId: string, groupId: string, [left, right]: DuplicateThumbnailPair) {
+  const { rows } = await tx.execute<{
+    matchStage: number;
+    cosineSimilarity: number | null;
+    leftKey: string | null;
+    rightKey: string | null;
+    leftSha: string | null;
+    rightSha: string | null;
+  }>(sql`
+    SELECT g.match_stage AS "matchStage", nullif(1 - (fa.shape_vector <=> fb.shape_vector), 'NaN'::float8) AS "cosineSimilarity",
+      a.thumbnail_key AS "leftKey", b.thumbnail_key AS "rightKey", a.sha256 AS "leftSha", b.sha256 AS "rightSha"
+    FROM duplicate_groups g
+    JOIN duplicate_group_items ia ON ia.group_id = g.id AND ia.file_entry_id = ${left}::uuid
+    JOIN duplicate_group_items ib ON ib.group_id = g.id AND ib.file_entry_id = ${right}::uuid
+    JOIN file_entries a ON a.org_id = g.org_id AND a.id = ia.file_entry_id
+    JOIN file_entries b ON b.org_id = g.org_id AND b.id = ib.file_entry_id
+    JOIN geometry_fingerprints fa ON fa.org_id = g.org_id AND fa.file_entry_id = a.id
+    JOIN geometry_fingerprints fb ON fb.org_id = g.org_id AND fb.file_entry_id = b.id
+    WHERE g.id = ${groupId}::uuid AND g.org_id = ${orgId}::uuid
+      AND g.resolution_status IN ('open', 'auto_grouped')
+      AND (g.match_stage = 4 AND fa.canonical_mesh_hash = fb.canonical_mesh_hash
+        OR g.match_stage = 5 AND (fa.shape_vector <=> fb.shape_vector) <= 0.04)
+      AND a.sha256 IS NOT NULL AND b.sha256 IS NOT NULL AND a.trash_state IS NULL AND b.trash_state IS NULL
+      AND (SELECT count(*) FROM visible_file_entries v WHERE v.org_id = g.org_id AND v.id IN (a.id, b.id)) = 2
+    FOR SHARE OF a, b
+  `);
+  return rows[0];
+}
+
+duplicateRoutes.post("/:groupId/thumbnail-match", async (c) => {
+  const principal = c.get("principal");
+  const { orgId } = principal;
+  const group = UuidSchema.safeParse(c.req.param("groupId"));
+  const selected = DuplicateThumbnailPairSchema.safeParse(await c.req.json().catch(() => null));
+  if (!group.success || !selected.success) return c.json({ error: "Select two files in a duplicate group." }, 400);
+  if (!hasRequiredScopes(principal, ["write", "catalog:write"], "any")) {
+    return c.json({ error: "Workspace write access required." }, 403);
+  }
+  const groupId = group.data;
+  const pair: DuplicateThumbnailPair = [selected.data[0].toLowerCase(), selected.data[1].toLowerCase()];
+  const snapshot = await withOrgTx(orgId, async tx => {
+    if (!await thumbnailMatchingEnabled(tx, orgId)) return "disabled";
+    const current = await loadThumbnailPair(tx, orgId, groupId, pair);
+    if (!current) return null;
+    const { leftKey, rightKey } = current;
+    const images = isRenderedThumbnail(orgId, pair[0], leftKey) && isRenderedThumbnail(orgId, pair[1], rightKey)
+      ? await Promise.all([leftKey, rightKey].map(key => readMatchingThumbnail(config.derivativesDir, key)))
+      : [];
+    return { current, images };
+  });
+  if (snapshot === "disabled") return c.json({ error: "Jev thumbnail matching is off for this workspace." }, 403);
+  if (!snapshot) return c.json({ error: "This pair no longer qualifies for thumbnail matching." }, 409);
+
+  const { matchStage, cosineSimilarity } = snapshot.current;
+  const evidence = { matchStage, cosineSimilarity };
+  const [left, right] = snapshot.images;
+  if (!left || !right) {
+    return c.json<DuplicateThumbnailMatch>({ pair, evidence, status: "unavailable", reason: "preview_unavailable" });
+  }
+  let match;
+  try {
+    match = await matchDuplicateThumbnails(config.typesafe, [left, right], evidence);
+  } catch (error) {
+    if (!(error instanceof TypeSafeApiError)) throw error;
+    return c.json<DuplicateThumbnailMatch>({ pair, evidence, status: "unavailable", reason: "provider_unavailable" });
+  }
+  const unchanged = await withOrgTx(orgId, async tx => {
+    if (!await thumbnailMatchingEnabled(tx, orgId)) return false;
+    const current = await loadThumbnailPair(tx, orgId, groupId, pair);
+    return current?.leftSha === snapshot.current.leftSha && current.rightSha === snapshot.current.rightSha &&
+      current.leftKey === snapshot.current.leftKey && current.rightKey === snapshot.current.rightKey &&
+      current.matchStage === matchStage && current.cosineSimilarity === cosineSimilarity;
+  });
+  if (!unchanged) return c.json({ error: "The pair or workspace configuration changed. Compare the current pair again." }, 409);
+  return c.json<DuplicateThumbnailMatch>({ pair, evidence, status: "matched", ...match });
 });
 
 duplicateRoutes.post("/:groupId/triage", async (c) => {

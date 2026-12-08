@@ -1587,6 +1587,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
   const [aiProvider, setAiProvider] = useState<AiProvider>("ollama");
   const [aiBaseUrl, setAiBaseUrl] = useState("http://localhost:11434/v1");
   const [aiVisionEnabled, setAiVisionEnabled] = useState(false);
+  const [jevThumbnailMatchingEnabled, setJevThumbnailMatchingEnabled] = useState(false);
   const [aiVisionProvider, setAiVisionProvider] = useState<"ollama" | "openai_compatible">("ollama");
   const [aiVisionModel, setAiVisionModel] = useState("llava:13b");
   const [aiEmbeddingModel, setAiEmbeddingModel] = useState("nomic-embed-text");
@@ -1602,6 +1603,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
       setAiProvider(s.aiProvider === "none" ? "ollama" : s.aiProvider);
       setAiBaseUrl(s.aiBaseUrl);
       setAiVisionEnabled(s.aiVisionEnabled);
+      setJevThumbnailMatchingEnabled(s.jevThumbnailMatchingEnabled);
       setAiVisionProvider(s.aiVisionProvider);
       setAiVisionModel(s.aiVisionModel);
       setAiEmbeddingModel(s.aiEmbeddingModel);
@@ -1615,6 +1617,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
         aiProvider: aiEnabled ? aiProvider : "none",
         aiBaseUrl,
         aiVisionEnabled,
+        jevThumbnailMatchingEnabled,
         aiVisionProvider,
         aiVisionModel,
         aiEmbeddingModel,
@@ -1624,6 +1627,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
     onSuccess: () => {
       setAiApiKey("");
       void queryClient.invalidateQueries({ queryKey: ["workspace-settings"] });
+      void queryClient.invalidateQueries({ queryKey: ["duplicate-review"] });
       onNotify("AI configuration saved");
     },
     onError: (error) => onNotify(error.message),
@@ -1803,6 +1807,22 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
               </p>
             </div>
           )}
+        </CardContent>
+        <CardContent>
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <CardTitle>Jev thumbnail matching</CardTitle>
+              <CardDescription>
+                Allow duplicate review to send two selected previews to TypeSafe on request. The server requires a TypeSafe API key.
+              </CardDescription>
+            </div>
+            <Switch
+              aria-label="Enable Jev thumbnail matching"
+              checked={jevThumbnailMatchingEnabled}
+              onCheckedChange={setJevThumbnailMatchingEnabled}
+              disabled={!aiEnabled || !canManageAi}
+            />
+          </div>
         </CardContent>
         <CardFooter>
           <div className="flex items-center gap-2">
