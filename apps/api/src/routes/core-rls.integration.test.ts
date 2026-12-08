@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { RERANK_SHORTLIST_LIMIT, type FetchLike, type SystemOneRequestBody } from "../ai/typesafe.js";
@@ -695,6 +695,87 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       vi.unstubAllGlobals();
       Object.assign(config.typesafe, settings);
       await withOrgTx(orgAId, tx => tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgAId)));
+    }
+  });
+
+  it("queues and searches captions only for enabled workspaces and current visible files", async () => {
+    const base = {
+      orgId: orgAId, storageSourceId: orgARoSourceId, category: "mesh", format: "stl",
+      sha256: "caption-test-digest",
+    };
+    const id = crypto.randomUUID();
+    const hiddenId = crypto.randomUUID();
+    await withOrgTx(orgAId, tx => tx.insert(fileEntries).values([
+      { ...base, id, filename: "cad-867.stl", relativePath: "cad-867.stl", thumbnailKey: `thumbnails/${orgAId}/${id}.png` },
+      { ...base, id: hiddenId, filename: "cad-868.stl", relativePath: "cad-868.stl",
+        thumbnailKey: `thumbnails/${orgAId}/${hiddenId}.png`, isHidden: true },
+      { ...base, filename: "cad-869.stl", relativePath: "cad-869.stl", thumbnailKey: "../external.png" },
+    ]));
+    const queue = (key = orgAFullKey) => app.request("/api/v1/settings/workspace/thumbnail-captions", {
+      method: "POST", headers: { "X-API-Key": key },
+    });
+    const configure = (patch: Record<string, unknown>, key = orgAFullKey) =>
+      app.request("/api/v1/settings/workspace", {
+        method: "PATCH", headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+    const search = async (q: string, sort = "relevance") => {
+      const res = await app.request(`/api/v1/files?${new URLSearchParams({ q, sort })}`,
+        { headers: { "X-API-Key": orgAReadKey } });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    const saved = { aiEnabled: true, aiVisionEnabled: true, aiVisionProvider: "openai_compatible", aiVisionModel: "fixture-vision" };
+    try {
+      expect((await queue()).status).toBe(409);
+      expect((await queue(orgAReadKey)).status).toBe(403);
+      expect((await configure(saved, orgAReadKey)).status).toBe(403);
+      expect((await configure({ aiEnabled: true })).status).toBe(200);
+      expect((await queue()).status).toBe(409);
+      expect((await configure(saved)).status).toBe(200);
+      const queued = await Promise.all([queue(), queue()]);
+      expect(queued.every(res => res.status === 202)).toBe(true);
+      const counts = await Promise.all(queued.map(async res => (await res.json() as { queued: number }).queued));
+      expect(counts.sort()).toEqual([0, 1]);
+      const pending = await withOrgTx(orgAId, tx => tx.select().from(jobs)
+        .where(sql`${jobs.orgId} = ${orgAId} AND ${jobs.jobType} = 'analyze_thumbnail'`));
+      expect(pending).toMatchObject([{ lane: "analysis", payloadJson: { fileEntryId: id, provider: "openai_compatible", model: "fixture-vision" } }]);
+      expect((await queue(orgBFullKey)).status).toBe(409);
+      await withOrgTx(orgAId, tx => tx.insert(aiEnrichments).values({
+        orgId: orgAId, fileEntryId: id, provider: "openai_compatible", model: "fixture-vision",
+        visionSourceSha256: base.sha256, description: "A mechanical seahorse", suggestedTags: ["tail clamp"],
+      }));
+      expect(await search("seahorses")).toMatchObject({ items: [{ id }], total: 1, semantic: false });
+      expect(await search('"tail clamp"', "name_asc")).toMatchObject({ items: [{ id }], total: 1 });
+      expect(await search("seahorse -clamp")).toMatchObject({ total: 0 });
+      const searchCollection = async (filterQuery: string) => {
+        const created = await app.request("/api/v1/collections", {
+          method: "POST", headers: { "X-API-Key": orgAFullKey, "Content-Type": "application/json" },
+          body: JSON.stringify({ name: filterQuery, isSmart: true, filterQuery }),
+        });
+        expect(created.status).toBe(201);
+        const { id: collectionId } = await created.json() as { id: string };
+        const res = await app.request(`/api/v1/files?collectionId=${collectionId}`,
+          { headers: { "X-API-Key": orgAReadKey } });
+        expect(res.status).toBe(200);
+        return res.json();
+      };
+      expect(await searchCollection("seahorse")).toMatchObject({ items: [{ id }], total: 1 });
+      expect(await searchCollection("cad-867 -seahorse")).toMatchObject({ total: 0 });
+      expect((await configure({ aiVisionProvider: "ollama" })).status).toBe(200);
+      expect(await search("seahorse")).toMatchObject({ total: 0 });
+      expect((await configure({ ...saved, aiEnabled: false })).status).toBe(200);
+      expect(await search("seahorse")).toMatchObject({ total: 0 });
+      expect(await search("cad-867")).toMatchObject({ items: [{ id }], total: 1 });
+      expect((await configure(saved)).status).toBe(200);
+      await withOrgTx(orgAId, tx => tx.update(fileEntries).set({ sha256: "replacement-digest" }).where(eq(fileEntries.id, id)));
+      expect(await search("seahorse")).toMatchObject({ total: 0 });
+    } finally {
+      await withOrgTx(orgAId, async tx => {
+        await tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgAId));
+        await tx.delete(jobs).where(sql`${jobs.orgId} = ${orgAId} AND ${jobs.jobType} = 'analyze_thumbnail'`);
+        await tx.delete(fileEntries).where(and(eq(fileEntries.orgId, orgAId), inArray(fileEntries.relativePath, ["cad-867.stl", "cad-868.stl", "cad-869.stl"])));
+      });
     }
   });
 

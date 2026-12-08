@@ -53,6 +53,7 @@ pub async fn dispatch_job(pool: &PgPool, cfg: &WorkerConfig, job: &ClaimedJob) -
         "scan_storage_source" => handle_scan_storage_source(pool, job).await,
         "process_geometry" => handle_process_geometry(pool, cfg, job).await,
         "run_dedup_scan" => handle_run_dedup_scan(pool, job).await,
+        "analyze_thumbnail" => crate::vision::analyze_thumbnail(pool, cfg, job).await,
         other => Err(anyhow!("unsupported job_type '{other}'")),
     }
 }
@@ -653,7 +654,7 @@ async fn handle_process_geometry(
             SET sha256 = $1,
                 dimensions_mm = COALESCE($2, dimensions_mm),
                 plate_count = $3,
-                thumbnail_key = COALESCE($4, thumbnail_key),
+                thumbnail_key = CASE WHEN sha256 IS DISTINCT FROM $1 THEN $4 ELSE COALESCE($4, thumbnail_key) END,
                 extracted_meta_json = COALESCE(extracted_meta_json, '{}'::jsonb) || jsonb_strip_nulls($5::jsonb),
                 updated_at = NOW()
             WHERE id = $6 AND org_id = $7
@@ -713,6 +714,9 @@ async fn handle_process_geometry(
     }
 
     if thumbnail_key.is_some() {
+        if let Err(err) = crate::vision::queue_thumbnail(pool, entry.org_id, entry.id).await {
+            warn!(file_entry_id = %entry.id, error = %err, "failed to queue thumbnail caption");
+        }
         notify_event(
             pool,
             json!({

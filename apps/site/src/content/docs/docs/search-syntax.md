@@ -30,6 +30,18 @@ Save the settings and choose **Update search index**. Run this again after you a
 The index sends filenames and paths to Ollama. It stores the resulting vectors in PostgreSQL.
 If Ollama is disabled or unavailable, **Relevance** uses text search. If the server also enables Jev, it can reorder the first 30 matches in an AI-enabled workspace.
 
+## Search by thumbnail caption
+
+Thumbnail captions add searchable descriptions and suggested tags to rendered previews. Enmesh stores the results separately from tags you add.
+
+- Set `ENMESH_OLLAMA_BASE_URL` on the geometry worker to use Ollama.
+- To use another server, set `ENMESH_OPENAI_COMPATIBLE_BASE_URL` on the geometry worker. Include the API path, for example `https://vision.example/v1`.
+- If that server requires an API key, set `ENMESH_OPENAI_COMPATIBLE_API_KEY` on the geometry worker.
+
+In **Settings → AI & Semantic Search**, enable workspace AI and thumbnail captions. Select the caption provider, enter a model that accepts images, and save. Enmesh sends new previews to the selected endpoint. Select **Queue captions for existing thumbnails** to queue up to 100 previews at a time. Use **Jobs** to see the results.
+
+If the endpoint is unavailable, file processing and catalog search continue. If the same caption provider and model are enabled, search still uses saved captions. If you turn captions off, search uses regular catalog data.
+
 ## Example Queries
 
 ```text

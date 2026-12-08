@@ -351,10 +351,11 @@ dependencies = [
 
 [[package]]
 name = "enmesh-geometry-worker"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "anyhow",
  "async-trait",
+ "base64 0.22.1",
  "chrono",
  "dotenvy",
  "fbxcel-dom",

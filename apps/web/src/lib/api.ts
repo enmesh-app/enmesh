@@ -363,6 +363,10 @@ export const api = {
     apiFetch<{ indexed: number; hasMore: boolean }>("/api/v1/settings/workspace/search-index", {
       method: "POST", headers: { "X-Enmesh-Org-Id": orgId }, signal,
     }),
+  queueThumbnailCaptions: (orgId: string) =>
+    apiFetch<{ queued: number }>("/api/v1/settings/workspace/thumbnail-captions", {
+      method: "POST", headers: { "X-Enmesh-Org-Id": orgId },
+    }),
 
   // Organizations
   createOrg: (name: string, slug: string) =>

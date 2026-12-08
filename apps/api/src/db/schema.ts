@@ -508,6 +508,7 @@ export const aiEnrichments = pgTable(
     suggestedTags: jsonb("suggested_tags").$type<string[]>().notNull().default([]),
     embedding: pgVector("embedding"),
     searchSourceHash: text("search_source_hash"),
+    visionSourceSha256: text("vision_source_sha256"),
     provider: text("provider").notNull(),
     model: text("model").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -516,6 +517,8 @@ export const aiEnrichments = pgTable(
     index("ai_enrichments_org_idx").on(t.orgId),
     uniqueIndex("ai_enrichments_search_file_idx").on(t.orgId, t.provider, t.model, t.fileEntryId)
       .where(sql`${t.searchSourceHash} IS NOT NULL`),
+    uniqueIndex("ai_enrichments_vision_file_idx").on(t.orgId, t.fileEntryId, t.provider, t.model)
+      .where(sql`${t.visionSourceSha256} IS NOT NULL`),
   ],
 );
 

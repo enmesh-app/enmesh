@@ -53,7 +53,7 @@ import { resolvePublicOrigin } from "./ingest-helpers.js";
 
 import { screenshotRoutes } from "./viewer-screenshots.js";
 import { bulkFileRoutes } from "./bulk-files.js";
-import { catalogLexicalSearch, catalogSearchConditions, catalogSearchRank } from "./catalog-search.js";
+import { catalogCaptionText, catalogLexicalSearch, catalogSearchConditions, catalogSearchRank } from "./catalog-search.js";
 import { embedSearchQuery, findHybridPage } from "./hybrid-search.js";
 
 const UuidSchema = z.string().uuid();
@@ -317,6 +317,10 @@ fileRoutes.get("/", async (c) => {
   if (collectionId && !collectionAst?.success) return c.json({ error: "Smart Collection not found." }, 404);
   const ast = parseSearchQuery(q);
   const rankByRelevance = sort === "relevance" && ast.terms.length > 0;
+  const saved = collectionAst?.data;
+  const hasSearchTerms = [ast, saved].some(query => query?.terms.length || query?.excludedTerms.length);
+  const settings = hasSearchTerms ? await loadSearchSettings(orgId) : undefined;
+  const caption = catalogCaptionText(settings);
   const conditions = [eq(fileEntries.orgId, orgId), visibleFile()];
 
   if (parentArchiveId) {
@@ -332,10 +336,9 @@ fileRoutes.get("/", async (c) => {
   }
 
   conditions.push(...catalogSearchConditions(rankByRelevance ? { ...ast, terms: [] } : ast, orgId, rightsParam,
-    licenseParam ?? (commercialOnly ? "commercial" : null)));
-  if (collectionAst?.success) {
-    const saved = collectionAst.data;
-    conditions.push(...catalogSearchConditions(saved, orgId));
+    licenseParam ?? (commercialOnly ? "commercial" : null), caption));
+  if (saved) {
+    conditions.push(...catalogSearchConditions(saved, orgId, undefined, undefined, caption));
     if (saved.inArchive !== null) {
       conditions.push(saved.inArchive ? isNotNull(fileEntries.parentArchiveId) : isNull(fileEntries.parentArchiveId));
     }
@@ -350,17 +353,16 @@ fileRoutes.get("/", async (c) => {
           ? asc(fileEntries.format)
           : desc(fileEntries.createdAt);
 
-  const lexical = rankByRelevance ? catalogLexicalSearch(ast.terms) : undefined;
+  const lexical = rankByRelevance ? catalogLexicalSearch(ast.terms, caption) : undefined;
   const filters = and(...conditions);
   const lexicalWhere = and(filters, lexical?.match);
   const orderBy = rankByRelevance
     ? [desc(catalogSearchRank(ast.terms)), ...(lexical?.rank ? [desc(lexical.rank)] : []), orderByClause, asc(fileEntries.id)]
     : [orderByClause, asc(fileEntries.id)];
-  const settings = rankByRelevance ? await loadSearchSettings(orgId) : undefined;
   const provider = lexical?.rank && ast.terms.every(term => !/\s/.test(term)) ? searchEmbeddingProvider(settings) : undefined;
   const embedding = provider ? await embedSearchQuery(orgId, provider, ast.terms.join(" ")) : undefined;
   // Pages that overlap the shortlist need its full order and any requested tail rows.
-  const useRerank = settings?.aiEnabled && config.typesafe.rerankEnabled &&
+  const useRerank = rankByRelevance && settings?.aiEnabled && config.typesafe.rerankEnabled &&
     offset < RERANK_SHORTLIST_LIMIT && limit > 0;
   const queryLimit = useRerank ? Math.max(RERANK_SHORTLIST_LIMIT, offset + limit) : limit;
   const queryOffset = useRerank ? 0 : offset;

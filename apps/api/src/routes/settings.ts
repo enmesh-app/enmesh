@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import {
   CreateIntegrationSchema,
   UpdateIntegrationSchema,
@@ -149,6 +149,22 @@ settingsRoutes.post("/settings/workspace/search-index", async (c) => {
   }
 });
 
+settingsRoutes.post("/settings/workspace/thumbnail-captions", async (c) => {
+  const principal = c.get("principal");
+  const { orgId, orgRole } = principal;
+  if ((orgRole !== "owner" && orgRole !== "admin") || !hasRequiredScopes(principal, ["write"])) {
+    return c.json({ error: "Workspace admin or owner permission required" }, 403);
+  }
+  const settings = await loadSearchSettings(orgId);
+  if (!settings?.aiEnabled || !settings.aiVisionEnabled || !settings.aiVisionModel.trim()) {
+    return c.json({ error: "Enable thumbnail captions and set a vision model first." }, 409);
+  }
+  const { rows } = await withOrgTx(orgId, tx => tx.execute<{ queued: number }>(
+    sql`SELECT enqueue_vision_captions(${orgId}::uuid, NULL, 100) AS queued`,
+  ));
+  return c.json({ queued: rows[0]!.queued }, 202);
+});
+
 settingsRoutes.get("/settings/workspace", async (c) => {
   const { orgId, orgRole } = c.get("principal");
 
@@ -188,8 +204,9 @@ settingsRoutes.get("/settings/workspace", async (c) => {
 });
 
 settingsRoutes.patch("/settings/workspace", async (c) => {
-  const { orgId, orgRole } = c.get("principal");
-  if (orgRole !== "owner" && orgRole !== "admin") {
+  const principal = c.get("principal");
+  const { orgId, orgRole } = principal;
+  if ((orgRole !== "owner" && orgRole !== "admin") || !hasRequiredScopes(principal, ["write"])) {
     return c.json({ error: "Workspace admin or owner permission required" }, 403);
   }
 
