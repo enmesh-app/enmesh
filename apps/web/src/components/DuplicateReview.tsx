@@ -117,11 +117,13 @@ function GroupReview({
   group,
   orgId,
   disabled,
+  thumbnailMatching,
   resolve,
 }: {
   group: DuplicateGroup;
   orgId: string;
   disabled: boolean;
+  thumbnailMatching: boolean;
   resolve: (action: ResolveDuplicate) => void;
 }) {
   const [leftId, setLeft] = useState(group.items[0]!.fileEntryId);
@@ -192,6 +194,15 @@ function GroupReview({
           )}
         </ComparisonPane>
       </div>
+      {thumbnailMatching && (group.matchStage === 4 || group.matchStage === 5) && left.thumbnailKey && right.thumbnailKey && (
+        <ThumbnailMatchPanel
+          key={`${group.id}:${left.fileEntryId}:${right.fileEntryId}`}
+          groupId={group.id}
+          left={left}
+          right={right}
+          disabled={disabled}
+        />
+      )}
       <div className="border-t border-border pt-4 space-y-2">
         <p className="text-sm">Resolve all {memberIds.length} files in this group</p>
         <div className="flex gap-2 flex-wrap">
@@ -228,6 +239,55 @@ function GroupReview({
         )}
       </div>
     </div>
+  );
+}
+
+function ThumbnailMatchPanel({ groupId, left, right, disabled }: {
+  groupId: string;
+  left: DuplicateMember;
+  right: DuplicateMember;
+  disabled: boolean;
+}) {
+  const assess = useMutation({
+    mutationFn: () => api.matchDuplicateThumbnails(groupId, [left.fileEntryId, right.fileEntryId]),
+  });
+  const report = assess.data?.pair[0] === left.fileEntryId && assess.data.pair[1] === right.fileEntryId
+    ? assess.data
+    : undefined;
+  const labels = {
+    separate: "Likely separate models",
+    manual_review: "Review this pair by hand",
+    possible_match: "Possible match",
+  };
+  const percent = (value: number) => `${Math.round(value * 100)}%`;
+  return (
+    <section aria-label="Jev thumbnail matching" className="border-t border-border pt-4 space-y-2">
+      <Button variant="secondary" size="sm" disabled={disabled || assess.isPending} onClick={() => assess.mutate()}>
+        {assess.isPending ? "Comparing thumbnails…" : "Compare thumbnails with Jev"}
+      </Button>
+      <p className="text-xs text-muted-foreground">
+        Compare these two previews only. File actions remain manual.
+      </p>
+      {assess.error && <p role="status" className="text-sm text-muted-foreground">{assess.error.message}</p>}
+      {report?.status === "unavailable" && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {report.reason === "preview_unavailable"
+            ? "A rendered preview is unavailable. You can still review this pair by hand."
+            : "Jev is unavailable. You can still review this pair by hand."}
+        </p>
+      )}
+      {report?.status === "matched" && (
+        <div role="status" className="space-y-1 text-sm">
+          <p>{labels[report.recommendation]} · {percent(report.confidence)} model confidence</p>
+          <p className="break-words text-xs text-muted-foreground">{left.filename} and {right.filename}</p>
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <li>Same base model {percent(report.sameBaseModel)}</li>
+            <li>Support variant {percent(report.supportVariant)}</li>
+            <li>Visible design difference {percent(report.designDifference)}</li>
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -357,6 +417,7 @@ export function DuplicateReview({
               group={group}
               orgId={orgId}
               disabled={disabled}
+              thumbnailMatching={canWrite && query.data?.thumbnailMatching === true}
               resolve={(action) => work.mutate(() => api.resolveDuplicate(group.id, action))}
             />
           )}

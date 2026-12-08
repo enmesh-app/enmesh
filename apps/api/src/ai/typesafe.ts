@@ -30,16 +30,21 @@ export interface TypeSafeConfig {
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
-interface SystemOneQuestion {
+type SystemOneQuestion = {
   type: "noul" | "choice";
   instructions: unknown;
   criteria?: Record<string, string>;
-}
+} | {
+  type: "score";
+  instructions: string;
+  criteria: string[];
+};
 
 export interface SystemOneRequestBody {
   model: string;
   state: Record<string, unknown>;
   questions: Record<string, SystemOneQuestion>;
+  assets?: Record<string, { type: "image"; format: "jpg"; data_base64: string }>;
 }
 
 interface RawNoulAnswer {
@@ -54,7 +59,13 @@ interface RawChoiceAnswer {
   probabilities: Record<string, number>;
 }
 
-export type RawAnswer = RawNoulAnswer | RawChoiceAnswer;
+interface RawScoreAnswer {
+  type: "score";
+  score: number;
+  confidence: number;
+}
+
+export type RawAnswer = RawNoulAnswer | RawChoiceAnswer | RawScoreAnswer;
 
 export interface SystemOneResponseBody {
   model?: string;
@@ -161,8 +172,10 @@ export async function callSystemOne(
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
+        ...(body.assets ? { "TypeSafe-Danger-Zone-Images": "true" } : {}),
       },
       body: JSON.stringify(body),
+      redirect: "error",
       signal: AbortSignal.timeout(15_000),
     });
   } catch (err) {

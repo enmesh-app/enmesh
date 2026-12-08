@@ -2,10 +2,12 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import sharp from "sharp";
 import { eq, inArray, sql } from "drizzle-orm";
-import { triageDuplicatePair } from "../ai/typesafe.js";
+import { triageDuplicatePair, type FetchLike, type SystemOneRequestBody } from "../ai/typesafe.js";
 import { createApp } from "../app.js";
+import { config } from "../config.js";
 import {
   apiKeys,
   duplicateGroupItems,
@@ -20,6 +22,7 @@ import {
   storageSources,
   users,
   withOrgTx,
+  workspaceSettings,
 } from "../db/index.js";
 import { runMigrations } from "../db/migrate.js";
 
@@ -596,6 +599,120 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
     expect(rows[0]!.modelSetId).toBe(rows[1]!.modelSetId);
     const second = await seedReview("/unused", "local_ro");
     expect((await resolveGroup(second.groupId, { action: "keep_both", memberIds: second.fileIds })).status).toBe(200);
+  });
+
+  it("uses two opted-in previews for a shortlisted pair and leaves the group unchanged", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "enmesh-jev-previews-"));
+    const previous = { derivativesDir: config.derivativesDir, typesafe: { ...config.typesafe } };
+    config.derivativesDir = root;
+    Object.assign(config.typesafe, { apiKey: "fixture-key", baseUrl: "https://api.typesafe.ai" });
+    const a = crypto.randomUUID();
+    const b = crypto.randomUUID();
+    const c = crypto.randomUUID();
+    const groupId = crypto.randomUUID();
+    const key = (id: string, ext: string) => `thumbnails/${orgAId}/${id}.${ext}`;
+    const toggle = (jevThumbnailMatchingEnabled: boolean, aiEnabled = true) => withOrgTx(orgAId, tx => {
+      const settingsJson = { aiEnabled, jevThumbnailMatchingEnabled };
+      return tx.insert(workspaceSettings).values({ orgId: orgAId, settingsJson })
+        .onConflictDoUpdate({ target: workspaceSettings.orgId, set: { settingsJson } });
+    });
+    const assess = (pair: string[], token = tokenA) => app.request(`/api/v1/duplicates/${groupId}/thumbnail-match`, {
+      method: "POST", headers: { "X-API-Key": token, "Content-Type": "application/json" },
+      body: JSON.stringify(pair),
+    });
+    const answer = (score: number, support = 0.02) => ({
+      answers: {
+        relationship: { type: "score", score, confidence: 0.85 },
+        same_base_model: { type: "noul", noul: 0.97 },
+        support_variant: { type: "noul", noul: support },
+        visible_design_difference: { type: "noul", noul: 0.04 },
+      },
+    });
+    const mock = vi.fn<FetchLike>(async (url, init) => {
+      expect(url).toBe("https://api.typesafe.ai/v1/systemone");
+      expect(init?.redirect).toBe("error");
+      expect(new Headers(init?.headers).get("TypeSafe-Danger-Zone-Images")).toBe("true");
+      const body = JSON.parse(String(init?.body)) as SystemOneRequestBody;
+      expect(body.questions.relationship).toMatchObject({ type: "score", criteria: [expect.any(String), expect.any(String), expect.any(String)] });
+      expect(Object.keys(body.questions)).toHaveLength(4);
+      const refs = [String(body.state.preview_a), String(body.state.preview_b)];
+      expect(Object.keys(body.assets!)).toEqual(refs);
+      expect(JSON.stringify(body.state)).not.toContain("private");
+      const images = Object.values(body.assets!);
+      for (const source of images) {
+        const bytes = Buffer.from(source.data_base64, "base64");
+        expect(await sharp(bytes).metadata()).toMatchObject({ format: "jpeg", width: 512, height: 512 });
+      }
+      expect(images[0]!.data_base64).not.toBe(images[1]!.data_base64);
+      return Response.json(answer(1.85));
+    });
+    vi.stubGlobal("fetch", mock);
+    try {
+      const dir = path.join(root, "thumbnails", orgAId);
+      await fs.mkdir(dir, { recursive: true });
+      await sharp({ create: { width: 300, height: 300, channels: 3, background: "#ff0000" } }).png().toFile(path.join(root, key(a, "png")));
+      await sharp({ create: { width: 300, height: 300, channels: 3, background: "#00ff00" } }).webp().toFile(path.join(root, key(b, "webp")));
+      await withOrgTx(orgAId, async tx => {
+        const [source] = await tx.insert(storageSources).values({ orgId: orgAId, name: "Jev fixture", kind: "local_ro", configJson: { rootPath: "/unused" } }).returning();
+        await tx.insert(fileEntries).values([a, b, c].map((id, index) => ({
+          id, orgId: orgAId, storageSourceId: source!.id, filename: `private-${index}.stl`, relativePath: `private/${index}.stl`,
+          category: "mesh", format: "stl", sha256: `fixture-${index}`, thumbnailKey: key(id, index === 1 ? "webp" : "png"),
+        })));
+        await tx.insert(geometryFingerprints).values([a, b, c].map((fileEntryId, i) => ({
+          orgId: orgAId, fileEntryId, shapeVector: makeUnitVector(i === 2 ? 80 : 40),
+        })));
+        await tx.insert(duplicateGroups).values({ id: groupId, orgId: orgAId, matchStage: 5, confidence: 1 });
+        await tx.insert(duplicateGroupItems).values([a, b, c].map(fileEntryId => ({ groupId, fileEntryId })));
+      });
+      await toggle(false);
+      expect((await assess([a, b])).status).toBe(403);
+      await toggle(true, false);
+      expect((await assess([a, b])).status).toBe(403);
+      await toggle(true);
+      await withOrgTx(orgBId, tx => tx.insert(workspaceSettings).values({
+        orgId: orgBId, settingsJson: { aiEnabled: true, jevThumbnailMatchingEnabled: true },
+      }));
+      expect((await assess([a, b], tokenB)).status).toBe(409);
+      expect((await assess([a, a])).status).toBe(400);
+      expect((await assess([a, c])).status).toBe(409);
+      expect(mock).not.toHaveBeenCalled();
+      const valid = await assess([b, a]);
+      expect(valid.status).toBe(200);
+      expect(await valid.json()).toMatchObject({
+        status: "matched", recommendation: "possible_match", pair: [b, a],
+        evidence: { matchStage: 5, cosineSimilarity: expect.closeTo(1) },
+      });
+      expect(mock).toHaveBeenCalledTimes(1);
+      mock.mockResolvedValueOnce(Response.json(answer(1.6, 0.9)));
+      expect(await (await assess([a, b])).json()).toMatchObject({ pair: [a, b], recommendation: "manual_review" });
+      mock.mockResolvedValueOnce(Response.json(answer(0.2)));
+      expect(await (await assess([a, b])).json()).toMatchObject({ recommendation: "separate" });
+      mock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      expect(await (await assess([a, b])).json()).toMatchObject({ status: "unavailable", reason: "provider_unavailable" });
+      mock.mockResolvedValueOnce(Response.json(answer(4)));
+      expect(await (await assess([a, b])).json()).toMatchObject({ status: "unavailable", reason: "provider_unavailable" });
+      mock.mockImplementationOnce(async () => {
+        await toggle(false);
+        return Response.json(answer(1.9));
+      });
+      expect((await assess([a, b])).status).toBe(409);
+      await toggle(true);
+      await fs.unlink(path.join(root, key(b, "webp")));
+      await fs.symlink(path.join(root, key(a, "png")), path.join(root, key(b, "webp")));
+      expect(await (await assess([a, b])).json()).toMatchObject({ status: "unavailable", reason: "preview_unavailable" });
+      expect(mock).toHaveBeenCalledTimes(6);
+      expect((await resolveGroup(groupId, { action: "merge", name: "Pair only", memberIds: [a, b] })).status).toBe(409);
+      expect((await resolveGroup(groupId, { action: "trash", fileId: b })).status).toBe(403);
+      const remaining = await withOrgTx(orgAId, tx => tx.select().from(duplicateGroups).where(eq(duplicateGroups.id, groupId)));
+      expect(remaining).toMatchObject([{ resolutionStatus: "open" }]);
+    } finally {
+      vi.unstubAllGlobals();
+      config.derivativesDir = previous.derivativesDir;
+      Object.assign(config.typesafe, previous.typesafe);
+      await withOrgTx(orgAId, tx => tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgAId)));
+      await withOrgTx(orgBId, tx => tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgBId)));
+      await fs.rm(root, { recursive: true, force: true });
+    }
   });
 
   function resolveGroup(groupId: string, input: object, token = tokenA) {

@@ -8,6 +8,8 @@ import type {
   UpdatePrintQueueItem,
   UpdatePrintRun,
   ResolveDuplicate,
+  DuplicateThumbnailMatch,
+  DuplicateThumbnailPair,
   BulkFileEdit,
   CreateCollectionInput,
   SearchQueryAST,
@@ -315,7 +317,11 @@ export interface DuplicateGroup {
 
 export const api = {
   duplicateReview: (offset: number) =>
-    apiFetch<{ items: DuplicateGroup[]; total: number }>(`/api/v1/duplicates?status=review&limit=1&offset=${offset}`),
+    apiFetch<{ items: DuplicateGroup[]; total: number; thumbnailMatching: boolean }>(`/api/v1/duplicates?status=review&limit=1&offset=${offset}`),
+  matchDuplicateThumbnails: (groupId: string, pair: DuplicateThumbnailPair) =>
+    apiFetch<DuplicateThumbnailMatch>(`/api/v1/duplicates/${groupId}/thumbnail-match`, {
+      method: "POST", body: JSON.stringify(pair),
+    }),
   resolveDuplicate: (id: string, input: ResolveDuplicate) =>
     apiFetch(`/api/v1/duplicates/${id}/resolve`, { method: "POST", body: JSON.stringify(input) }),
   scanDuplicates: () => apiFetch("/api/v1/duplicates/scan?sync=true", { method: "POST" }),

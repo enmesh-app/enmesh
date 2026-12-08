@@ -48,6 +48,7 @@ services:
       ENMESH_DERIVATIVES_DIR: /data/derivatives
       ENMESH_LIBRARY_ROOTS: /library
       ENMESH_OLLAMA_BASE_URL: ${ENMESH_OLLAMA_BASE_URL:-http://localhost:11434}
+      TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
       S3_ENDPOINT: ${S3_ENDPOINT:-}
       S3_REGION: ${S3_REGION:-auto}
       S3_BUCKET: ${S3_BUCKET:-}
