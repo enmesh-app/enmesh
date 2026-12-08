@@ -9,7 +9,8 @@ import {
   UserPreferencesSchema,
   WorkspaceSettingsSchema,
 } from "@enmesh/shared";
-import { requireAuth, type AppVariables } from "../auth/middleware.js";
+import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
+import { indexSearchFiles, loadSearchSettings, searchEmbeddingProvider, SearchEmbeddingError } from "../ai/search-embeddings.js";
 import {
   db,
   integrationConnections,
@@ -131,6 +132,22 @@ settingsRoutes.patch("/profile/preferences", async (c) => {
 // =============================================================================
 // Workspace Configuration (General, Scanner, Thumbnails, AI BYOK/Ollama, Members)
 // =============================================================================
+
+settingsRoutes.post("/settings/workspace/search-index", async (c) => {
+  const principal = c.get("principal");
+  const { orgId, orgRole } = principal;
+  if ((orgRole !== "owner" && orgRole !== "admin") || !hasRequiredScopes(principal, ["write"])) {
+    return c.json({ error: "Workspace admin or owner permission required" }, 403);
+  }
+  const provider = searchEmbeddingProvider(await loadSearchSettings(orgId));
+  if (!provider) return c.json({ error: "Enable workspace AI and set its Ollama URL to the server's Ollama URL." }, 409);
+  try {
+    return c.json(await indexSearchFiles(orgId, provider));
+  } catch (error) {
+    if (!(error instanceof SearchEmbeddingError)) throw error;
+    return c.json({ error: error.message }, 502);
+  }
+});
 
 settingsRoutes.get("/settings/workspace", async (c) => {
   const { orgId, orgRole } = c.get("principal");

@@ -47,6 +47,7 @@ services:
       ENMESH_DATA_DIR: /data/inbox
       ENMESH_DERIVATIVES_DIR: /data/derivatives
       ENMESH_LIBRARY_ROOTS: /library
+      ENMESH_OLLAMA_BASE_URL: ${ENMESH_OLLAMA_BASE_URL:-http://localhost:11434}
       S3_ENDPOINT: ${S3_ENDPOINT:-}
       S3_REGION: ${S3_REGION:-auto}
       S3_BUCKET: ${S3_BUCKET:-}

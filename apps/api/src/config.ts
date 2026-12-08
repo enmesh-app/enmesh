@@ -28,6 +28,7 @@ export interface AppConfig {
     studio?: string;
     printbuddy?: string;
   };
+  ollamaBaseUrl: string;
   typesafe: {
     apiKey?: string;
     baseUrl: string;
@@ -76,6 +77,7 @@ export function loadConfig(): AppConfig {
       studio: process.env.ENMESH_STUDIO_URL || undefined,
       printbuddy: process.env.PRINTBUDDY_URL || undefined,
     },
+    ollamaBaseUrl: process.env.ENMESH_OLLAMA_BASE_URL?.trim() || "http://localhost:11434",
     typesafe: {
       apiKey: process.env.TYPESAFE_API_KEY?.trim() || undefined,
       baseUrl: (process.env.TYPESAFE_BASE_URL ?? "https://api.typesafe.ai").trim().replace(/\/+$/, ""),

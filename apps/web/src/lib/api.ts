@@ -57,7 +57,7 @@ export class ApiError extends Error {
 
 async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  if (activeOrgId) {
+  if (activeOrgId && !headers.has("X-Enmesh-Org-Id")) {
     headers.set("X-Enmesh-Org-Id", activeOrgId);
   }
   if (!(init.body instanceof FormData || init.body instanceof Blob) && init.body && !headers.has("Content-Type")) {
@@ -358,6 +358,10 @@ export const api = {
     apiFetch<Omit<WorkspaceSettingsResponse, "role" | "members">>("/api/v1/settings/workspace", {
       method: "PATCH",
       body: JSON.stringify(patch),
+    }),
+  indexWorkspaceSearch: (orgId: string, signal: AbortSignal) =>
+    apiFetch<{ indexed: number; hasMore: boolean }>("/api/v1/settings/workspace/search-index", {
+      method: "POST", headers: { "X-Enmesh-Org-Id": orgId }, signal,
     }),
 
   // Organizations

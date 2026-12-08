@@ -207,7 +207,7 @@ export type LiveEvent = z.infer<typeof LiveEventSchema>;
 export const UserPreferencesSchema = z.object({
   theme: z.enum(["system", "dark", "light"]).default("dark"),
   gridDensity: z.enum(["compact", "comfortable", "spacious"]).default("comfortable"),
-  defaultSort: z.enum(["newest", "name_asc", "size_desc", "format"]).default("newest"),
+  defaultSort: z.enum(["newest", "name_asc", "size_desc", "format", "relevance"]).default("newest"),
   defaultSlicer: z.enum(["orcaslicer", "bambustudio", "prusaslicer", "cura"]).default("orcaslicer"),
   viewerDefaultShading: z.enum(["solid", "wireframe", "xray"]).default("solid"),
   viewerShowGrid: z.boolean().default(true),

@@ -1,9 +1,32 @@
-import { eq, inArray, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { SearchQueryAST } from "@enmesh/shared";
 import { fileEntries } from "../db/index.js";
 
 function escapeLike(term: string): string {
   return term.replace(/[\\%_]/g, "\\$&");
+}
+
+function catalogTermMatches(term: string): SQL {
+  const pattern = `%${escapeLike(term)}%`;
+  return sql`(
+    ${fileEntries.filename} ILIKE ${pattern}
+    OR ${fileEntries.relativePath} ILIKE ${pattern}
+    OR coalesce(${fileEntries.innerPath}, '') ILIKE ${pattern}
+  )`;
+}
+
+export function catalogLexicalSearch(terms: readonly string[]) {
+  const literalMatch = and(...terms.map(catalogTermMatches));
+  // Punctuation can be meaningful in catalog names. Keep those searches literal.
+  if (!terms.length || terms.some(term => !/^[\p{L}\p{N}]+(?:\s+[\p{L}\p{N}]+)*$/u.test(term))) {
+    return { match: literalMatch };
+  }
+  const searchText = sql`to_tsvector('english', ${fileEntries.filename} || ' ' || ${fileEntries.relativePath} || ' ' || COALESCE(${fileEntries.innerPath}, ''))`;
+  const query = sql`(${sql.join(terms.map(term => sql`phraseto_tsquery('english', ${term})`), sql` && `)})`;
+  return {
+    match: or(literalMatch, sql`${searchText} @@ ${query}`),
+    rank: sql<number>`ts_rank(${searchText}, ${query})`,
+  };
 }
 
 /** Score matches without changing which files the catalog filters admit. */
@@ -61,12 +84,7 @@ export function catalogSearchConditions(
     [ast.excludedTerms, false],
   ] as const) {
     for (const term of terms) {
-      const pattern = `%${escapeLike(term)}%`;
-      clauses.push(sql`(
-        ${fileEntries.filename} ILIKE ${pattern}
-        OR ${fileEntries.relativePath} ILIKE ${pattern}
-        OR coalesce(${fileEntries.innerPath}, '') ILIKE ${pattern}
-      ) = ${include}`);
+      clauses.push(sql`${catalogTermMatches(term)} = ${include}`);
     }
   }
   for (const [names, include] of [
