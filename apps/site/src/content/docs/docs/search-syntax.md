@@ -41,6 +41,8 @@ Thumbnail captions add searchable descriptions and suggested tags to rendered pr
 
 In **Settings → AI & Semantic Search**, enable workspace AI and thumbnail captions. Select the caption provider, enter a model that accepts images, and save. Enmesh sends new previews to the selected endpoint. Select **Queue captions for existing thumbnails** to queue up to 100 previews at a time. Use **Jobs** to see the results.
 
+To use Anthropic, Gemini, or OpenRouter, save a key in **Workspace provider keys**. Select the same provider for captions. The Hub sends rendered previews to that provider with your workspace key.
+
 If the endpoint is unavailable, file processing and catalog search continue. If the same caption provider and model are enabled, search still uses saved captions. If you turn captions off, search uses regular catalog data.
 
 ## Search by linked creator names
@@ -55,7 +57,7 @@ Set a private `BETTER_AUTH_SECRET` on the Hub server. In **Settings → AI & Sem
 
 Select **Test saved key** to check access with the provider. The test sends the key to its provider. The Hub stores the keys encrypted. If you change `BETTER_AUTH_SECRET`, enter the keys again.
 
-Semantic search can use saved Gemini and OpenRouter keys. Use the separate caption and Jev controls to choose how those features run.
+Semantic search can use saved Gemini and OpenRouter keys. Thumbnail captions can use all three saved key types. The caption and Jev controls keep their own opt-in settings.
 
 ## Example Queries
 
