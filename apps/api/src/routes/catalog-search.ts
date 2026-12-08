@@ -120,11 +120,22 @@ export function catalogSearchConditions(
       sql`, `,
     );
     clauses.push(sql`EXISTS (
-      SELECT 1 FROM creators c WHERE c.org_id = ${orgId} AND lower(c.name) IN (${names}) AND (
-        c.id = ${fileEntries.creatorId} OR (${fileEntries.creatorId} IS NULL AND EXISTS (
+      WITH matching_creators AS (
+        SELECT id FROM creators WHERE org_id = ${orgId} AND lower(name) IN (${names})
+      ), search_creators AS (
+        SELECT id FROM matching_creators
+        UNION
+        SELECT l.second_creator_id FROM creator_links l JOIN matching_creators c ON c.id = l.first_creator_id
+        WHERE l.org_id = ${orgId}
+        UNION
+        SELECT l.first_creator_id FROM creator_links l JOIN matching_creators c ON c.id = l.second_creator_id
+        WHERE l.org_id = ${orgId}
+      )
+      SELECT 1 FROM search_creators c WHERE c.id = ${fileEntries.creatorId} OR (
+        ${fileEntries.creatorId} IS NULL AND EXISTS (
           SELECT 1 FROM model_set_items mi JOIN model_sets m ON m.id = mi.model_set_id
           WHERE mi.file_entry_id = ${fileEntries.id} AND m.org_id = ${orgId} AND m.creator_id = c.id
-        ))
+        )
       )
     )`);
   }

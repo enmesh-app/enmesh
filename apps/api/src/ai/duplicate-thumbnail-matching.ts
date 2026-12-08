@@ -3,16 +3,10 @@ import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
-import { z } from "zod";
-import { callSystemOne, readNoul, TypeSafeApiError, type TypeSafeConfig } from "./typesafe.js";
+import { callSystemOne, readNoul, readThreeLevelScore, type TypeSafeConfig } from "./typesafe.js";
 
 const MAX_THUMBNAIL_BYTES = 8 * 1024 * 1024;
 const IMG_SIZE = 512;
-const scoreSchema = z.object({
-  type: z.literal("score"),
-  score: z.number().min(0).max(2),
-  confidence: z.number().min(0).max(1),
-});
 
 export function isRenderedThumbnail(orgId: string, fileId: string, key: string | null): key is string {
   const prefix = `thumbnails/${orgId}/${fileId}`;
@@ -85,9 +79,7 @@ export async function matchDuplicateThumbnails(
       },
     },
   });
-  const result = scoreSchema.safeParse(answers.relationship);
-  if (!result.success) throw new TypeSafeApiError("TypeSafe returned an invalid thumbnail match score.");
-  const { score, confidence } = result.data;
+  const { score, confidence } = readThreeLevelScore(answers, "relationship");
   const sameBaseModel = readNoul(answers, "same_base_model");
   const supportVariant = readNoul(answers, "support_variant");
   const designDifference = readNoul(answers, "visible_design_difference");

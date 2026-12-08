@@ -11,11 +11,14 @@ import { generateApiKey } from "../auth/better-auth.js";
 import { config } from "../config.js";
 import {
   apiKeys,
+  creatorLinks,
+  creators,
   db,
   fileEntries,
   jobs,
   memberships,
   modelSets,
+  modelSetItems,
   organizations,
   pool,
   storageSources,
@@ -607,6 +610,102 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect(await matches()).toBe(0);
     expect((await request("/files/bulk", orgAFullKey, "PATCH", { fileIds: [item!.id], removeTags: ["broken"] })).status).toBe(200);
     expect(await matches()).toBe(1);
+  });
+
+  it("links creators only for authorized workspaces and verified profiles, and keeps manual search links available", async () => {
+    const [primary, alias, other] = await withOrgTx(orgAId, tx => tx.insert(creators).values([
+      { orgId: orgAId, name: "Match Fixture Forge", websiteUrl: "https://www.printables.com/@FixtureForge/?token=private-fixture", notes: "Private fixture notes" },
+      { orgId: orgAId, name: "MatchFixtureForge", websiteUrl: "https://printables.com/@FixtureForge#about" },
+      { orgId: orgAId, name: "Match Fixture Forge Studio", websiteUrl: "https://printables.com/@DifferentStudio", commercialTierName: "Unshared fixture tier" },
+    ]).returning());
+    const pair = [primary!.id, alias!.id];
+    const otherPair = [alias!.id, other!.id];
+    const [file, assigned, fallback] = await withOrgTx(orgAId, async tx => {
+      const [sourceSet] = await tx.insert(modelSets).values({ orgId: orgAId, name: "Creator match fixture", creatorId: alias!.id }).returning();
+      const files = await tx.insert(fileEntries).values([
+        { filename: "linked-fixture-a.stl", creatorId: primary!.id, rightsHolder: "Original attribution" },
+        { filename: "linked-fixture-b.stl", creatorId: alias!.id, rightsHolder: "Alias attribution" },
+        { filename: "linked-fixture-c.stl", creatorId: null, rightsHolder: "Model Set attribution" },
+      ].map(row => ({ ...row, orgId: orgAId, storageSourceId: orgARoSourceId, relativePath: row.filename,
+        format: "stl", category: "mesh", usageRights: "personal_only" }))).returning();
+      await tx.insert(modelSetItems).values({ modelSetId: sourceSet!.id, fileEntryId: files[2]!.id });
+      return files;
+    });
+    const request = (path: string, method: string, body?: unknown, key = orgAFullKey) => app.request(`/api/v1${path}`, {
+      method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const configure = (enabled: boolean, key = orgAFullKey) => request("/settings/workspace", "PATCH", {
+      aiEnabled: enabled, jevCreatorMatchingEnabled: enabled,
+    }, key);
+    const compare = (selected = pair, key = orgAFullKey) => request("/creators/match", "POST", selected, key);
+    const link = (selected: string[], linked: boolean, key = orgAFullKey) =>
+      request("/creators/links", "PUT", { pair: selected, linked }, key);
+    const search = async () => {
+      const q = new URLSearchParams({ q: 'creator:"Match Fixture Forge" format:stl' });
+      const res = await request(`/files?${q}`, "GET");
+      expect(res.status).toBe(200);
+      return res.json() as Promise<{ items: { id: string; rightsHolder: string; usageRights: string }[]; total: number }>;
+    };
+    const answer = { answers: {
+      relationship: { type: "score", score: 1.9, confidence: 0.95 },
+      same_name: { type: "noul", noul: 0.9 },
+      same_account: { type: "noul", noul: 0.98 },
+      same_brand: { type: "noul", noul: 0.97 },
+    } };
+    const mock = vi.fn<FetchLike>(async (url, init) => {
+      const body = JSON.parse(String(init?.body)) as SystemOneRequestBody;
+      expect(url).toBe("https://api.typesafe.ai/v1/systemone");
+      expect(new Headers(init?.headers).has("TypeSafe-Danger-Zone-Images")).toBe(false);
+      expect(body.assets).toBeUndefined();
+      expect(body.state.creator_a).toMatchObject({ profile: { host: "printables.com", handle: "FixtureForge" } });
+      expect(JSON.stringify(body.state)).not.toMatch(/private-fixture|fixture notes|fixture tier/);
+      expect(Object.keys(body.questions)).toEqual(["relationship", "same_name", "same_account", "same_brand"]);
+      return Response.json(answer);
+    });
+    const previous = { ...config.typesafe };
+    Object.assign(config.typesafe, { apiKey: "synthetic-key", baseUrl: "https://api.typesafe.ai" });
+    vi.stubGlobal("fetch", mock);
+    try {
+      expect((await compare()).status).toBe(403);
+      expect((await link(pair, true, orgAReadKey)).status).toBe(403);
+      expect(await search()).toMatchObject({ items: [{ id: file!.id }], total: 1 });
+      expect((await configure(true)).status).toBe(200);
+      expect((await configure(true, orgBFullKey)).status).toBe(200);
+      expect((await compare(pair, orgBFullKey)).status).toBe(404);
+      expect((await link(pair, true, orgBFullKey)).status).toBe(404);
+      expect((await compare([pair[0]!, pair[0]!])).status).toBe(400);
+      expect(mock).not.toHaveBeenCalled();
+      expect(await (await compare(otherPair)).json()).toMatchObject({ pair: otherPair, sameProfile: false, recommendation: "manual_review" });
+      expect(await withOrgTx(orgAId, tx => tx.select().from(creatorLinks))).toHaveLength(0);
+      mock.mockImplementationOnce(async () => {
+        await request(`/creators/${alias!.id}`, "PATCH", { websiteUrl: "https://printables.com/@ChangedAccount" });
+        return Response.json(answer);
+      });
+      expect((await compare()).status).toBe(409);
+      expect(await withOrgTx(orgAId, tx => tx.select().from(creatorLinks))).toHaveLength(0);
+      await request(`/creators/${alias!.id}`, "PATCH", { websiteUrl: alias!.websiteUrl });
+      expect(await (await compare([...pair].reverse())).json()).toMatchObject({ sameProfile: true, recommendation: "linked" });
+      expect(await withOrgTx(orgAId, tx => tx.select().from(creatorLinks))).toMatchObject([{ source: "jev" }]);
+      const found = await search();
+      expect(found.items.map(row => row.id).sort()).toEqual([file!.id, assigned!.id, fallback!.id].sort());
+      expect(found.items.map(row => row.rightsHolder).sort()).toEqual(["Alias attribution", "Model Set attribution", "Original attribution"]);
+      expect(found.items.every(row => row.usageRights === "personal_only")).toBe(true);
+      mock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      expect(await (await compare(otherPair)).json()).toMatchObject({ status: "unavailable" });
+      expect((await configure(false)).status).toBe(200);
+      expect((await link(pair, false)).status).toBe(200);
+      expect((await search()).total).toBe(1);
+      expect((await link(pair, true)).status).toBe(200);
+      expect((await search()).total).toBe(3);
+      expect(await withOrgTx(orgAId, tx => tx.select().from(creatorLinks))).toMatchObject([{ source: "manual" }]);
+      expect((await compare()).status).toBe(403);
+    } finally {
+      vi.unstubAllGlobals();
+      Object.assign(config.typesafe, previous);
+      await withOrgTx(orgAId, tx => tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgAId)));
+      await withOrgTx(orgBId, tx => tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgBId)));
+    }
   });
 
   it("paginates the full relevance result set with Jev on, off, and unavailable", async () => {
