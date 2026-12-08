@@ -15,12 +15,13 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import type { DimensionsMm, ExtractedMeta } from "@enmesh/shared";
 
 const pgVector = customType<{ data: number[]; driverData: string; config: { dimensions: number } }>(
   {
     dataType(config) {
-      return `vector(${config?.dimensions ?? 128})`;
+      return config?.dimensions ? `vector(${config.dimensions})` : "vector";
     },
     toDriver(value: number[]): string {
       return `[${value.join(",")}]`;
@@ -505,12 +506,17 @@ export const aiEnrichments = pgTable(
     modelSetId: uuid("model_set_id").references(() => modelSets.id, { onDelete: "cascade" }),
     description: text("description"),
     suggestedTags: jsonb("suggested_tags").$type<string[]>().notNull().default([]),
-    embedding: pgVector("embedding", { dimensions: 1536 }),
+    embedding: pgVector("embedding"),
+    searchSourceHash: text("search_source_hash"),
     provider: text("provider").notNull(),
     model: text("model").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("ai_enrichments_org_idx").on(t.orgId)],
+  (t) => [
+    index("ai_enrichments_org_idx").on(t.orgId),
+    uniqueIndex("ai_enrichments_search_file_idx").on(t.orgId, t.provider, t.model, t.fileEntryId)
+      .where(sql`${t.searchSourceHash} IS NOT NULL`),
+  ],
 );
 
 // =============================================================================

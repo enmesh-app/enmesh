@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CAPTURE_SCOPE,
@@ -499,6 +499,7 @@ function PreferencesSection({ onNotify }: { onNotify: (m: string) => void }) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
+                    <SelectItem value="relevance">Relevance</SelectItem>
                     <SelectItem value="newest">Recently Added</SelectItem>
                     <SelectItem value="name_asc">Name (A → Z)</SelectItem>
                     <SelectItem value="size_desc">Largest First</SelectItem>
@@ -1588,6 +1589,9 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
   const [aiVisionModel, setAiVisionModel] = useState("llava:13b");
   const [aiEmbeddingModel, setAiEmbeddingModel] = useState("nomic-embed-text");
   const [aiApiKey, setAiApiKey] = useState("");
+  const indexController = useRef<AbortController | null>(null);
+  const workspaceId = wsQuery.data?.workspace.id;
+  useEffect(() => () => indexController.current?.abort(), [workspaceId]);
 
   useEffect(() => {
     if (wsQuery.data?.settings) {
@@ -1617,6 +1621,29 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
       onNotify("AI configuration saved");
     },
   });
+  const indexSearch = useMutation({
+    mutationFn: async (orgId: string) => {
+      const controller = new AbortController();
+      indexController.current = controller;
+      let indexed = 0;
+      try {
+        let hasMore = true;
+        while (hasMore) {
+          const result = await api.indexWorkspaceSearch(orgId, controller.signal);
+          indexed += result.indexed;
+          hasMore = result.hasMore;
+        }
+        return indexed;
+      } finally {
+        indexController.current = null;
+      }
+    },
+    onSuccess: (indexed) => onNotify(indexed ? `Indexed ${indexed} files for search` : "Search index is up to date"),
+    onError: (error) => onNotify(error.name === "AbortError" ? "Search indexing stopped" : error.message),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["files"] }),
+  });
+  const canIndex = wsQuery.data?.settings.aiEnabled && wsQuery.data.settings.aiProvider === "ollama" &&
+    (wsQuery.data.role === "owner" || wsQuery.data.role === "admin");
 
   return (
     <>
@@ -1625,8 +1652,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
           AI Tagging &amp; Semantic Search
         </h2>
         <p className="text-xs text-muted-foreground mt-1">
-          Strictly opt-in per workspace. Bring your own cloud API key or run 100% locally with
-          Ollama and pgvector embeddings.
+          Full-text search works without AI. If you enable Ollama and index your files, Relevance also finds related names and paths.
         </p>
       </div>
 
@@ -1634,13 +1660,12 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
         <CardHeader>
           <div className="flex items-center justify-between gap-4">
             <div>
-              <CardTitle>Enable Vision Tagging &amp; Embeddings</CardTitle>
+              <CardTitle>Enable workspace AI</CardTitle>
               <CardDescription>
-                Sends rendered thumbnails to your chosen vision model to suggest tags and generate
-                searchable descriptions.
+                With Ollama selected, updating the search index sends file names and paths to your configured Ollama service.
               </CardDescription>
             </div>
-            <Switch checked={aiEnabled} onCheckedChange={setAiEnabled} />
+            <Switch aria-label="Enable workspace AI" checked={aiEnabled} onCheckedChange={setAiEnabled} />
           </div>
         </CardHeader>
 
@@ -1753,6 +1778,18 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
           </Button>
         </CardFooter>
       </Card>
+      {canIndex && workspaceId && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => indexSearch.mutate(workspaceId)} disabled={indexSearch.isPending}>
+            {indexSearch.isPending ? "Indexing files…" : "Update search index"}
+          </Button>
+          {indexSearch.isPending && (
+            <Button variant="ghost" size="sm" onClick={() => indexController.current?.abort()}>
+              Stop indexing
+            </Button>
+          )}
+        </div>
+      )}
     </>
   );
 }

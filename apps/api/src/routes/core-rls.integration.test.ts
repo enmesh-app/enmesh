@@ -21,6 +21,8 @@ import {
   storageSources,
   users,
   withOrgTx,
+  workspaceSettings,
+  aiEnrichments,
 } from "../db/index.js";
 import { runMigrations } from "../db/migrate.js";
 
@@ -608,6 +610,9 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
   });
 
   it("paginates the full relevance result set with Jev on, off, and unavailable", async () => {
+    await withOrgTx(orgAId, tx => tx.insert(workspaceSettings).values({
+      orgId: orgAId, settingsJson: { aiEnabled: true },
+    }).onConflictDoUpdate({ target: workspaceSettings.orgId, set: { settingsJson: { aiEnabled: true } } }));
     const term = "pagination_bracket.stl";
     const original = { orgId: orgAId, storageSourceId: orgARoSourceId, format: "stl", category: "mesh", usageRights: "owned" };
     const older = new Date("2024-01-01T00:00:00Z");
@@ -689,6 +694,125 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     } finally {
       vi.unstubAllGlobals();
       Object.assign(config.typesafe, settings);
+      await withOrgTx(orgAId, tx => tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgAId)));
+    }
+  });
+
+  it("fuses workspace text and Ollama matches with filters and falls back to text search", async () => {
+    const fixture = { orgId: orgAId, storageSourceId: orgARoSourceId, format: "stl", category: "mesh", usageRights: "owned" };
+    const [overlap, related, , incompatible] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values([
+      { ...fixture, filename: "cabinet hinge fixture.stl", relativePath: "cabinet hinge fixture.stl" },
+      { ...fixture, filename: "display pivot fixture.stl", relativePath: "display pivot fixture.stl" },
+      { ...fixture, filename: "broken lid pivot fixture.stl", relativePath: "broken lid pivot fixture.stl" },
+      { ...fixture, filename: "different vector fixture.stl", relativePath: "different vector fixture.stl" },
+      { ...fixture, filename: "hidden pivot fixture.stl", relativePath: "hidden pivot fixture.stl", isHidden: true },
+    ]).returning({ id: fileEntries.id }));
+    const [foreign] = await withOrgTx(orgBId, async tx => {
+      const [source] = await tx.select({ id: storageSources.id }).from(storageSources).where(eq(storageSources.orgId, orgBId));
+      return tx.insert(fileEntries).values({
+        ...fixture, orgId: orgBId, storageSourceId: source!.id, filename: "foreign pivot.stl", relativePath: "foreign pivot.stl",
+      }).returning({ id: fileEntries.id });
+    });
+    const model = "nomic-embed-text:fixture";
+    await withOrgTx(orgBId, tx => tx.insert(aiEnrichments).values({
+      orgId: orgBId, fileEntryId: foreign!.id, provider: "ollama", model, embedding: [1, 0, 0],
+    }));
+    await withOrgTx(orgAId, tx => tx.insert(aiEnrichments).values({
+      orgId: orgAId, fileEntryId: incompatible!.id, provider: "ollama", model, embedding: [1, 0, 0, 0],
+    }));
+
+    const configure = (settings: Record<string, unknown>) => withOrgTx(orgAId, tx => tx.insert(workspaceSettings)
+      .values({ orgId: orgAId, settingsJson: settings }).onConflictDoUpdate({
+        target: workspaceSettings.orgId, set: { settingsJson: settings },
+      }));
+    const request = (offset = 0, filter = "format:stl rights:owned -broken", limit = 1) => {
+      const params = new URLSearchParams({ q: `hinges ${filter}`, sort: "relevance", offset: String(offset), limit: String(limit) });
+      return app.request(`/api/v1/files?${params}`, { headers: { "X-API-Key": orgAReadKey } });
+    };
+    const index = (key = orgAFullKey) => app.request("/api/v1/settings/workspace/search-index", {
+      method: "POST", headers: { "X-API-Key": key },
+    });
+    const originalOllama = config.ollamaBaseUrl;
+    const originalTypeSafe = { ...config.typesafe };
+    const savedAi = { aiEnabled: true, aiProvider: "ollama", aiBaseUrl: "http://127.0.0.1:11434/v1", aiEmbeddingModel: model };
+    const mock = vi.fn<FetchLike>(async (url, init) => {
+      expect(url).toBe("http://127.0.0.1:11434/api/embed");
+      expect(init?.redirect).toBe("error");
+      const { input } = JSON.parse(String(init?.body)) as { input: string[] };
+      expect(input.every(text => text === "search_query: hinges" || text.startsWith("search_document: "))).toBe(true);
+      expect(input.join()).not.toMatch(/hidden pivot|foreign pivot/);
+      return Response.json({ embeddings: input.map(text => /hinge|pivot/.test(text) ? [1, 0, 0] : [0, 1, 0]) });
+    });
+    vi.stubGlobal("fetch", mock);
+    config.ollamaBaseUrl = "http://127.0.0.1:11434";
+    try {
+      expect(await (await request()).json()).toMatchObject({ items: [{ id: overlap!.id }], total: 1, semantic: false });
+      expect((await index(orgAReadKey)).status).toBe(403);
+      expect((await index()).status).toBe(409);
+      await configure({ ...savedAi, aiBaseUrl: "http://unconfigured.example/v1" });
+      expect((await index()).status).toBe(409);
+      expect(mock).not.toHaveBeenCalled();
+
+      await configure(savedAi);
+      let hasMore = true;
+      let batches = 0;
+      while (hasMore && batches < 6) {
+        const res = await index();
+        expect(res.status).toBe(200);
+        ({ hasMore } = await res.json() as { hasMore: boolean });
+        batches += 1;
+      }
+      expect(hasMore).toBe(false);
+      expect(await (await index()).json()).toEqual({ indexed: 0, hasMore: false });
+      expect(await (await request()).json()).toMatchObject({ items: [{ id: overlap!.id }], total: 2, semantic: true });
+      expect(await (await request(1)).json()).toMatchObject({ items: [{ id: related!.id }], total: 2, semantic: true });
+      expect(await (await request(2)).json()).toMatchObject({ items: [], total: 2, semantic: true });
+      expect((await (await request(1, "format:stl rights:owned")).json() as { total: number }).total).toBe(3);
+      mock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      expect(await (await request()).json()).toMatchObject({ items: [{ id: overlap!.id }], total: 1, semantic: false });
+      await withOrgTx(orgAId, tx => tx.update(fileEntries).set({ filename: "not related.stl" }).where(eq(fileEntries.id, related!.id)));
+      expect(await (await request()).json()).toMatchObject({ items: [{ id: overlap!.id }], total: 1 });
+
+      await configure({ ...savedAi, aiEnabled: false });
+      mock.mockClear();
+      expect(await (await request()).json()).toMatchObject({ items: [{ id: overlap!.id }], total: 1, semantic: false });
+      expect(mock).not.toHaveBeenCalled();
+
+      await configure(savedAi);
+      await withOrgTx(orgAId, tx => tx.insert(fileEntries).values(Array.from({ length: 34 }, (_, i) => ({
+        ...fixture, filename: `hinge extension ${i}.stl`, relativePath: `hinge extension ${i}.stl`,
+      }))));
+      await withOrgTx(orgAId, tx => tx.update(fileEntries).set({ filename: "display pivot fixture.stl" })
+        .where(eq(fileEntries.id, related!.id)));
+      const full = await (await request(0, undefined, 100)).json() as { items: { id: string }[]; total: number; semantic: boolean };
+      expect(full).toMatchObject({ total: 36, semantic: true });
+      const before = await (await request(0, undefined, 29)).json() as typeof full;
+      const across = await (await request(29, undefined, 3)).json() as typeof full;
+      const tail = await (await request(32, undefined, 20)).json() as typeof full;
+      const ids = [...before.items, ...across.items, ...tail.items].map(item => item.id);
+      expect(ids).toEqual(full.items.map(item => item.id));
+      expect(new Set(ids).size).toBe(full.total);
+
+      const embed = mock.getMockImplementation()!;
+      Object.assign(config.typesafe, { apiKey: "test-key", baseUrl: "https://api.typesafe.ai", rerankEnabled: true });
+      mock.mockImplementation(async (url, init) => {
+        if (url !== "https://api.typesafe.ai/v1/systemone") return embed(url, init);
+        const { questions } = JSON.parse(String(init?.body)) as SystemOneRequestBody;
+        expect(Object.keys(questions)).toHaveLength(RERANK_SHORTLIST_LIMIT);
+        return Response.json({ answers: Object.fromEntries(Object.keys(questions).map((key, i) =>
+          [key, { type: "noul", noul: (i + 1) / RERANK_SHORTLIST_LIMIT }],
+        )) });
+      });
+      const reranked = await (await request(0, undefined, 100)).json() as typeof full & { reranked: boolean };
+      expect(reranked).toMatchObject({ total: full.total, semantic: true, reranked: true });
+      expect(reranked.items.map(item => item.id)).toEqual([
+        ...ids.slice(0, RERANK_SHORTLIST_LIMIT).reverse(), ...ids.slice(RERANK_SHORTLIST_LIMIT),
+      ]);
+    } finally {
+      await withOrgTx(orgAId, tx => tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgAId)));
+      config.ollamaBaseUrl = originalOllama;
+      Object.assign(config.typesafe, originalTypeSafe);
+      vi.unstubAllGlobals();
     }
   });
 

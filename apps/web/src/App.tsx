@@ -217,12 +217,22 @@ export function App() {
   }, [workspaceReady, currentOrgId, queryClient]);
 
   const activeArchive = archiveTrail.at(-1) ?? null;
+  const [relevanceQuery, setRelevanceQuery] = useState(searchQuery);
+  useEffect(() => {
+    if (sortBy !== "relevance") {
+      setRelevanceQuery(searchQuery);
+      return;
+    }
+    const timer = window.setTimeout(() => setRelevanceQuery(searchQuery), 300);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, sortBy]);
+  const fileSearchQuery = sortBy === "relevance" ? relevanceQuery : searchQuery;
 
   const filesQuery = useQuery({
     queryKey: [
       "files",
       currentOrgId,
-      searchQuery,
+      fileSearchQuery,
       sortBy,
       rightsFilter,
       activeStorageId,
@@ -231,7 +241,7 @@ export function App() {
     ],
     queryFn: () =>
       api.listFiles({
-        q: searchQuery,
+        q: fileSearchQuery,
         sort: sortBy,
         rights: rightsFilter,
         collectionId,
@@ -907,6 +917,7 @@ export function App() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
+                      <SelectItem value="relevance">Relevance</SelectItem>
                       <SelectItem value="newest">Recently Added</SelectItem>
                       <SelectItem value="name_asc">Name (A → Z)</SelectItem>
                       <SelectItem value="size_desc">Largest First</SelectItem>

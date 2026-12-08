@@ -21,6 +21,7 @@ import {
   TypeSafeApiError,
   rerankFileCandidates,
 } from "../ai/typesafe.js";
+import { loadSearchSettings, searchEmbeddingProvider } from "../ai/search-embeddings.js";
 import {
   hasRequiredScopes,
   requireAuth,
@@ -52,7 +53,8 @@ import { resolvePublicOrigin } from "./ingest-helpers.js";
 
 import { screenshotRoutes } from "./viewer-screenshots.js";
 import { bulkFileRoutes } from "./bulk-files.js";
-import { catalogSearchConditions, catalogSearchRank } from "./catalog-search.js";
+import { catalogLexicalSearch, catalogSearchConditions, catalogSearchRank } from "./catalog-search.js";
+import { embedSearchQuery, findHybridPage } from "./hybrid-search.js";
 
 const UuidSchema = z.string().uuid();
 const FilePageSchema = z.object({
@@ -314,6 +316,7 @@ fileRoutes.get("/", async (c) => {
   }) : undefined;
   if (collectionId && !collectionAst?.success) return c.json({ error: "Smart Collection not found." }, 404);
   const ast = parseSearchQuery(q);
+  const rankByRelevance = sort === "relevance" && ast.terms.length > 0;
   const conditions = [eq(fileEntries.orgId, orgId), visibleFile()];
 
   if (parentArchiveId) {
@@ -328,7 +331,7 @@ fileRoutes.get("/", async (c) => {
     conditions.push(eq(fileEntries.storageSourceId, storageSourceId));
   }
 
-  conditions.push(...catalogSearchConditions(ast, orgId, rightsParam,
+  conditions.push(...catalogSearchConditions(rankByRelevance ? { ...ast, terms: [] } : ast, orgId, rightsParam,
     licenseParam ?? (commercialOnly ? "commercial" : null)));
   if (collectionAst?.success) {
     const saved = collectionAst.data;
@@ -347,29 +350,40 @@ fileRoutes.get("/", async (c) => {
           ? asc(fileEntries.format)
           : desc(fileEntries.createdAt);
 
-  const rankByRelevance = sort === "relevance" && ast.terms.length > 0;
+  const lexical = rankByRelevance ? catalogLexicalSearch(ast.terms) : undefined;
+  const filters = and(...conditions);
+  const lexicalWhere = and(filters, lexical?.match);
   const orderBy = rankByRelevance
-    ? [desc(catalogSearchRank(ast.terms)), orderByClause, asc(fileEntries.id)]
+    ? [desc(catalogSearchRank(ast.terms)), ...(lexical?.rank ? [desc(lexical.rank)] : []), orderByClause, asc(fileEntries.id)]
     : [orderByClause, asc(fileEntries.id)];
+  const settings = rankByRelevance ? await loadSearchSettings(orgId) : undefined;
+  const provider = lexical?.rank && ast.terms.every(term => !/\s/.test(term)) ? searchEmbeddingProvider(settings) : undefined;
+  const embedding = provider ? await embedSearchQuery(orgId, provider, ast.terms.join(" ")) : undefined;
   // Pages that overlap the shortlist need its full order and any requested tail rows.
-  const useRerank = rankByRelevance && config.typesafe.rerankEnabled &&
+  const useRerank = settings?.aiEnabled && config.typesafe.rerankEnabled &&
     offset < RERANK_SHORTLIST_LIMIT && limit > 0;
   const queryLimit = useRerank ? Math.max(RERANK_SHORTLIST_LIMIT, offset + limit) : limit;
   const queryOffset = useRerank ? 0 : offset;
 
   const result = await withOrgTx(orgId, async (tx) => {
-    const items = await tx
-      .select()
-      .from(fileEntries)
-      .where(and(...conditions))
-      .orderBy(...orderBy)
-      .limit(queryLimit)
-      .offset(queryOffset);
-
-    const [countRow] = await tx
-      .select({ total: sql<number>`count(*)::int` })
-      .from(fileEntries)
-      .where(and(...conditions));
+    const hybrid = embedding && await findHybridPage(tx, {
+      filters, lexicalWhere, lexicalOrder: orderBy, embedding, limit: queryLimit, offset: queryOffset,
+    });
+    let items: (typeof fileEntries.$inferSelect)[];
+    let total: number;
+    if (hybrid) {
+      const rows = hybrid.ids.length ? await tx.select().from(fileEntries)
+        .where(and(eq(fileEntries.orgId, orgId), inArray(fileEntries.id, hybrid.ids))) : [];
+      const byId = new Map(rows.map(row => [row.id, row]));
+      items = hybrid.ids.map(id => byId.get(id)!);
+      total = hybrid.total;
+    } else {
+      items = await tx.select().from(fileEntries).where(lexicalWhere)
+        .orderBy(...orderBy).limit(queryLimit).offset(queryOffset);
+      const [countRow] = await tx.select({ total: sql<number>`count(*)::int` })
+        .from(fileEntries).where(lexicalWhere);
+      total = countRow?.total ?? 0;
+    }
 
     // Attach up to 4 rendered child thumbnail IDs for archive cards (2x2 contact sheet preview)
     const archiveIds = items.filter((it) => it.category === "archive").map((it) => it.id);
@@ -406,7 +420,7 @@ fileRoutes.get("/", async (c) => {
       archivePreviewIds: item.category === "archive" ? (previewMap.get(item.id) ?? []) : undefined,
     }));
 
-    return { items: enriched, total: countRow?.total ?? 0 };
+    return { items: enriched, total, semantic: Boolean(hybrid && hybrid.semantic) };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 
   const start = offset - queryOffset;
@@ -429,7 +443,7 @@ fileRoutes.get("/", async (c) => {
     limit,
     offset,
     queryAst: ast,
-    ...(sort === "relevance" ? { reranked } : {}),
+    ...(sort === "relevance" ? { reranked, semantic: result.semantic } : {}),
   });
 });
 
