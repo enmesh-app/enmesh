@@ -53,11 +53,11 @@ If the Hub server has a TypeSafe API key, enable workspace AI and **Jev creator 
 
 ## Save and test provider keys
 
-Set a private `BETTER_AUTH_SECRET` on the Hub server. In **Settings → AI & Semantic Search**, open **Workspace provider keys**. Workspace owners and administrators can save separate Anthropic, Gemini, and OpenRouter keys.
+Set a private `BETTER_AUTH_SECRET` on the Hub server. In **Settings → AI & Semantic Search**, open **Workspace provider keys**. Workspace owners and administrators can save separate Anthropic, Gemini, OpenAI, and OpenRouter keys.
 
 Select **Test saved key** to check access with the provider. The test sends the key to its provider. The Hub stores the keys encrypted. If you change `BETTER_AUTH_SECRET`, enter the keys again.
 
-Semantic search can use saved Gemini and OpenRouter keys. Thumbnail captions can use all three saved key types. The caption and Jev controls keep their own opt-in settings.
+Semantic search can use saved Gemini and OpenRouter keys. Thumbnail captions can use saved Anthropic, Gemini, and OpenRouter keys. OpenAI key tests ask OpenAI for the list of available models. The caption and Jev controls keep their own opt-in settings.
 
 ## Example Queries
 

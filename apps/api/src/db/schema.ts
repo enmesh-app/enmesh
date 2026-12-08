@@ -88,7 +88,7 @@ export const workspaceProviderKeys = pgTable("workspace_provider_keys", {
   encryptedKey: text("encrypted_key").notNull(),
 }, (t) => [
   primaryKey({ columns: [t.orgId, t.provider] }),
-  check("workspace_provider_keys_provider_check", sql`${t.provider} IN ('anthropic', 'gemini', 'openrouter')`),
+  check("workspace_provider_keys_provider_check", sql`${t.provider} IN ('anthropic', 'gemini', 'openai', 'openrouter')`),
 ]);
 
 export const sessions = pgTable("sessions", {

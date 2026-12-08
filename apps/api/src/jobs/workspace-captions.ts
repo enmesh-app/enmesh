@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { WorkspaceKeyProviderSchema, type LiveEvent } from "@enmesh/shared";
+import { WorkspaceCaptionProviderSchema, type LiveEvent } from "@enmesh/shared";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isRenderedThumbnail, readMatchingThumbnail } from "../ai/duplicate-thumbnail-matching.js";
@@ -12,7 +12,7 @@ import { publishLiveEvent } from "./queue.js";
 const jobPayloadSchema = z.object({
   fileEntryId: z.string().uuid(),
   sha256: z.string().min(1).max(128),
-  provider: WorkspaceKeyProviderSchema,
+  provider: WorkspaceCaptionProviderSchema,
   model: z.string().min(1).max(120),
 });
 type CaptionPayload = z.infer<typeof jobPayloadSchema>;

@@ -6,7 +6,7 @@ import {
   SEARCH_EMBEDDING_DEFAULT_MODELS,
   SLICER_PROTOCOLS,
   WORKSPACE_KEY_PROVIDER_NAMES,
-  WorkspaceKeyProviderSchema,
+  WorkspaceCaptionProviderSchema,
   type AiProvider,
   type AiVisionProvider,
   type CommercialMembershipStatus,
@@ -1695,8 +1695,8 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
   const savedCloudProvider = savedProvider === "gemini" || savedProvider === "openrouter";
   const hasSearchKey = savedCloudProvider && providerKeys.data?.configured.includes(savedProvider) && providerKeys.data.storageReady;
   const canIndex = canManageAi && wsQuery.data?.settings.aiEnabled && (savedProvider === "ollama" || hasSearchKey);
-  const savedCaptionKeyProvider = WorkspaceKeyProviderSchema.safeParse(wsQuery.data?.settings.aiVisionProvider);
-  const captionKeyProvider = WorkspaceKeyProviderSchema.safeParse(aiVisionProvider);
+  const savedCaptionKeyProvider = WorkspaceCaptionProviderSchema.safeParse(wsQuery.data?.settings.aiVisionProvider);
+  const captionKeyProvider = WorkspaceCaptionProviderSchema.safeParse(aiVisionProvider);
   const hasCaptionKey = savedCaptionKeyProvider.success && providerKeys.data?.storageReady &&
     providerKeys.data.configured.includes(savedCaptionKeyProvider.data);
   const captionsEnabled = canManageAi && wsQuery.data?.settings.aiEnabled && wsQuery.data.settings.aiVisionEnabled;
@@ -1840,13 +1840,13 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
                 <Select value={aiVisionProvider} onValueChange={(value) => {
                   const next = value as AiVisionProvider;
                   setAiVisionProvider(next);
-                  if (WorkspaceKeyProviderSchema.safeParse(next).success || captionKeyProvider.success) setAiVisionModel("");
+                  if (WorkspaceCaptionProviderSchema.safeParse(next).success || captionKeyProvider.success) setAiVisionModel("");
                 }}>
                   <SelectTrigger aria-label="Caption provider"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ollama">Ollama</SelectItem>
                     <SelectItem value="openai_compatible">OpenAI-compatible endpoint</SelectItem>
-                    {WorkspaceKeyProviderSchema.options.map(provider => (
+                    {WorkspaceCaptionProviderSchema.options.map(provider => (
                       <SelectItem key={provider} value={provider}>{WORKSPACE_KEY_PROVIDER_NAMES[provider]}</SelectItem>
                     ))}
                   </SelectContent>

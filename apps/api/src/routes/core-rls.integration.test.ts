@@ -824,6 +824,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     const synthetic = {
       anthropic: "fixture-anthropic-key",
       gemini: "fixture-gemini-key",
+      openai: "fixture-openai-key",
       openrouter: "fixture-openrouter-key",
     };
     const rotated = "fixture-openrouter-rotated";
@@ -843,6 +844,9 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         case "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1":
           expect(headers.get("x-goog-api-key")).toBe(synthetic.gemini);
           return Response.json({ error: "Fixture provider response" }, { status: 400 });
+        case "https://api.openai.com/v1/models":
+          expect(Array.from(headers)).toEqual([["authorization", `Bearer ${synthetic.openai}`]]);
+          return Response.json({ object: "list", data: [{ id: "fixture" }] });
         case "https://openrouter.ai/api/v1/key":
           expect(headers.get("authorization")).toBe(`Bearer ${rotated}`);
           return Response.json({ data: { label: "fixture" } });
@@ -869,9 +873,11 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect(await list.json()).toEqual({ storageReady: true, configured: Object.keys(synthetic) });
       expect(await (await request("", "GET", undefined, orgBFullKey)).json()).toEqual({ storageReady: true, configured: [] });
       expect(await (await request("/anthropic/test", "POST", undefined, orgBFullKey)).json()).toEqual({ status: "missing" });
+      expect(await (await request("/openai/test", "POST", undefined, orgBFullKey)).json()).toEqual({ status: "missing" });
+      expect((await request("/openai/test", "POST", undefined, orgAReadKey)).status).toBe(403);
       expect(mock).not.toHaveBeenCalled();
       const before = await withOrgTx(orgAId, tx => tx.select().from(workspaceProviderKeys).where(eq(workspaceProviderKeys.orgId, orgAId)));
-      expect(before).toHaveLength(3);
+      expect(before).toHaveLength(4);
       for (const row of before) {
         expect(row.encryptedKey).toMatch(/^v1:/);
         expect(row.encryptedKey).not.toContain(synthetic[row.provider]);
@@ -884,13 +890,20 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect((await request("/openrouter", "PUT", { apiKey: rotated })).status).toBe(200);
       expect(await (await request("/anthropic/test", "POST")).json()).toEqual({ status: "valid" });
       expect(await (await request("/gemini/test", "POST")).json()).toEqual({ status: "rejected" });
+      expect(await (await request("/openai/test", "POST")).json()).toEqual({ status: "valid" });
+      mock.mockResolvedValueOnce(Response.json({ error: `Private provider details ${synthetic.openai}` }, { status: 401 }));
+      expect(await (await request("/openai/test", "POST")).json()).toEqual({ status: "rejected" });
+      mock.mockResolvedValueOnce(new Response(null, { status: 429 }));
+      expect(await (await request("/openai/test", "POST")).json()).toEqual({ status: "unavailable" });
       expect(await (await request("/openrouter/test", "POST")).json()).toEqual({ status: "valid" });
       mock.mockRejectedValueOnce(new Error("Fixture network details"));
       expect(await (await request("/openrouter/test", "POST")).json()).toEqual({ status: "unavailable" });
       expect((await request("/gemini", "DELETE")).status).toBe(200);
       expect(await (await request("/gemini/test", "POST")).json()).toEqual({ status: "missing" });
+      expect((await request("/openai", "DELETE")).status).toBe(200);
+      expect(await (await request("/openai/test", "POST")).json()).toEqual({ status: "missing" });
       expect(await (await request()).json()).toEqual({ storageReady: true, configured: ["anthropic", "openrouter"] });
-      expect(mock).toHaveBeenCalledTimes(4);
+      expect(mock).toHaveBeenCalledTimes(7);
     } finally {
       config.betterAuthSecret = savedSecret;
       vi.unstubAllGlobals();
