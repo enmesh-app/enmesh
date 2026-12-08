@@ -64,6 +64,10 @@ const providerTests: Record<WorkspaceKeyProvider, { url: string; headers: (key: 
     url: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
     headers: key => ({ "x-goog-api-key": key }),
   },
+  openai: {
+    url: "https://api.openai.com/v1/models",
+    headers: key => ({ Authorization: `Bearer ${key}` }),
+  },
   openrouter: {
     url: "https://openrouter.ai/api/v1/key",
     headers: key => ({ Authorization: `Bearer ${key}` }),

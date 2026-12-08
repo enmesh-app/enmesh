@@ -8,7 +8,7 @@ import {
   UpdateWorkspaceSettingsSchema,
   UserPreferencesSchema,
   WorkspaceSettingsSchema,
-  WorkspaceKeyProviderSchema,
+  WorkspaceCaptionProviderSchema,
 } from "@enmesh/shared";
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
 import { indexSearchFiles, loadSearchSettings, searchEmbeddingProvider, SearchEmbeddingError } from "../ai/search-embeddings.js";
@@ -164,7 +164,7 @@ settingsRoutes.post("/settings/workspace/thumbnail-captions", async (c) => {
   if (!settings?.aiEnabled || !settings.aiVisionEnabled || !settings.aiVisionModel.trim()) {
     return c.json({ error: "Enable thumbnail captions and set a vision model first." }, 409);
   }
-  const provider = WorkspaceKeyProviderSchema.safeParse(settings.aiVisionProvider);
+  const provider = WorkspaceCaptionProviderSchema.safeParse(settings.aiVisionProvider);
   const queued = await withOrgTx(orgId, async tx => {
     if (provider.success && (!validWorkspaceCaptionModel(provider.data, settings.aiVisionModel.trim()) ||
       (await readWorkspaceProviderKey(tx, orgId, provider.data)).status !== "available")) return null;

@@ -1,4 +1,4 @@
-import type { WorkspaceKeyProvider } from "@enmesh/shared";
+import type { WorkspaceCaptionProvider } from "@enmesh/shared";
 import { z } from "zod";
 
 const MAX_RESPONSE_BYTES = 64 * 1024;
@@ -13,13 +13,13 @@ const geminiSchema = z.object({ candidates: z.array(z.object({
 })).min(1) });
 const openRouterSchema = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string() }) })).min(1) });
 
-export function validWorkspaceCaptionModel(provider: WorkspaceKeyProvider, model: string) {
+export function validWorkspaceCaptionModel(provider: WorkspaceCaptionProvider, model: string) {
   if (!model.length || model.length > 120) return false;
   const allowed = provider === "openrouter" ? /^[\w.-]+\/[\w./:-]+$/ : /^[a-z0-9][a-z0-9.-]*$/i;
   return allowed.test(model);
 }
 
-function captionRequest(provider: WorkspaceKeyProvider, model: string, key: string, data: string): {
+function captionRequest(provider: WorkspaceCaptionProvider, model: string, key: string, data: string): {
   url: string; headers: Record<string, string>; body: unknown;
 } {
   if (provider === "anthropic") return {
@@ -48,7 +48,7 @@ function captionRequest(provider: WorkspaceKeyProvider, model: string, key: stri
   };
 }
 
-function responseText(provider: WorkspaceKeyProvider, payload: unknown) {
+function responseText(provider: WorkspaceCaptionProvider, payload: unknown) {
   if (provider === "anthropic") {
     return anthropicSchema.parse(payload).content.filter(block => block.type === "text").map(block => block.text).join("");
   }
@@ -77,7 +77,7 @@ async function readCaptionResponse(response: Response): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
 }
 
-export async function requestWorkspaceCaption(provider: WorkspaceKeyProvider, model: string, key: string, image: Buffer): Promise<WorkspaceCaption> {
+export async function requestWorkspaceCaption(provider: WorkspaceCaptionProvider, model: string, key: string, image: Buffer): Promise<WorkspaceCaption> {
   if (!validWorkspaceCaptionModel(provider, model)) throw new Error("Invalid caption model");
   const plan = captionRequest(provider, model, key, image.toString("base64"));
   const response = await fetch(plan.url, {

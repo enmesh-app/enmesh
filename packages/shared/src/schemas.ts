@@ -312,13 +312,16 @@ export const SEARCH_EMBEDDING_DEFAULT_MODELS = {
   openrouter: "google/gemini-embedding-001",
 } as const;
 
-export const WorkspaceKeyProviderSchema = z.enum(["anthropic", "gemini", "openrouter"]);
+export const WorkspaceCaptionProviderSchema = z.enum(["anthropic", "gemini", "openrouter"]);
+export type WorkspaceCaptionProvider = z.infer<typeof WorkspaceCaptionProviderSchema>;
+export const WorkspaceKeyProviderSchema = z.enum(["anthropic", "gemini", "openai", "openrouter"]);
 export type WorkspaceKeyProvider = z.infer<typeof WorkspaceKeyProviderSchema>;
-export const AiVisionProviderSchema = z.enum(["ollama", "openai_compatible", ...WorkspaceKeyProviderSchema.options]);
+export const AiVisionProviderSchema = z.enum(["ollama", "openai_compatible", ...WorkspaceCaptionProviderSchema.options]);
 export type AiVisionProvider = z.infer<typeof AiVisionProviderSchema>;
 export const WORKSPACE_KEY_PROVIDER_NAMES: Record<WorkspaceKeyProvider, string> = {
   anthropic: "Anthropic",
   gemini: "Gemini",
+  openai: "OpenAI",
   openrouter: "OpenRouter",
 };
 
