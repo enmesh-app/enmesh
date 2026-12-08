@@ -53,6 +53,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api, type JobDto, type StorageSourceDto } from "../lib/api.js";
+import { CreatorLinks } from "./CreatorLinks.js";
 
 export type SettingsSection =
   | "profile"
@@ -137,11 +138,11 @@ export function SettingsView({
       </header>
 
       {/* Two-Column Body */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
+      <div className="flex-1 flex min-h-0 flex-col overflow-hidden sm:flex-row">
         {/* Settings Left Navigation */}
         <nav
           aria-label="Settings sections"
-          className="w-60 shrink-0 border-r border-border bg-card/40 overflow-y-auto p-4 flex flex-col gap-5"
+          className="grid max-h-40 shrink-0 grid-cols-2 gap-3 overflow-y-auto border-b border-border bg-card/40 p-3 sm:flex sm:max-h-none sm:w-60 sm:flex-col sm:gap-5 sm:border-b-0 sm:border-r sm:p-4"
         >
           {navGroups.map((group) => (
             <div key={group.heading} className="flex flex-col gap-1">
@@ -172,7 +173,7 @@ export function SettingsView({
         </nav>
 
         {/* Settings Main Panel */}
-        <div className="flex-1 overflow-y-auto px-6 py-6 sm:px-10">
+        <div className="min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-10">
           <div className="max-w-3xl flex flex-col gap-6 pb-12">
             {section === "profile" && <ProfileSection onNotify={onNotify} />}
             {section === "preferences" && <PreferencesSection onNotify={onNotify} />}
@@ -989,6 +990,10 @@ function CreatorsSection({ onNotify }: { onNotify: (m: string) => void }) {
         </p>
       </div>
 
+      {listQuery.data?.canLink && creators.length >= 2 && (
+        <CreatorLinks creators={creators} links={listQuery.data.links} matchingEnabled={listQuery.data.matchingEnabled} />
+      )}
+
       {creators.length > 0 && (
         <Card>
           <CardHeader>
@@ -1588,6 +1593,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
   const [aiBaseUrl, setAiBaseUrl] = useState("http://localhost:11434/v1");
   const [aiVisionEnabled, setAiVisionEnabled] = useState(false);
   const [jevThumbnailMatchingEnabled, setJevThumbnailMatchingEnabled] = useState(false);
+  const [jevCreatorMatchingEnabled, setJevCreatorMatchingEnabled] = useState(false);
   const [aiVisionProvider, setAiVisionProvider] = useState<"ollama" | "openai_compatible">("ollama");
   const [aiVisionModel, setAiVisionModel] = useState("llava:13b");
   const [aiEmbeddingModel, setAiEmbeddingModel] = useState("nomic-embed-text");
@@ -1604,6 +1610,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
       setAiBaseUrl(s.aiBaseUrl);
       setAiVisionEnabled(s.aiVisionEnabled);
       setJevThumbnailMatchingEnabled(s.jevThumbnailMatchingEnabled);
+      setJevCreatorMatchingEnabled(s.jevCreatorMatchingEnabled);
       setAiVisionProvider(s.aiVisionProvider);
       setAiVisionModel(s.aiVisionModel);
       setAiEmbeddingModel(s.aiEmbeddingModel);
@@ -1618,6 +1625,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
         aiBaseUrl,
         aiVisionEnabled,
         jevThumbnailMatchingEnabled,
+        jevCreatorMatchingEnabled,
         aiVisionProvider,
         aiVisionModel,
         aiEmbeddingModel,
@@ -1628,6 +1636,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
       setAiApiKey("");
       void queryClient.invalidateQueries({ queryKey: ["workspace-settings"] });
       void queryClient.invalidateQueries({ queryKey: ["duplicate-review"] });
+      void queryClient.invalidateQueries({ queryKey: ["creators"] });
       onNotify("AI configuration saved");
     },
     onError: (error) => onNotify(error.message),
@@ -1820,6 +1829,22 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
               aria-label="Enable Jev thumbnail matching"
               checked={jevThumbnailMatchingEnabled}
               onCheckedChange={setJevThumbnailMatchingEnabled}
+              disabled={!aiEnabled || !canManageAi}
+            />
+          </div>
+        </CardContent>
+        <CardContent>
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <CardTitle>Jev creator matching</CardTitle>
+              <CardDescription>
+                Allow TypeSafe to compare names and supported platform profiles for selected creators.
+              </CardDescription>
+            </div>
+            <Switch
+              aria-label="Enable Jev creator matching"
+              checked={jevCreatorMatchingEnabled}
+              onCheckedChange={setJevCreatorMatchingEnabled}
               disabled={!aiEnabled || !canManageAi}
             />
           </div>

@@ -42,6 +42,12 @@ In **Settings → AI & Semantic Search**, enable workspace AI and thumbnail capt
 
 If the endpoint is unavailable, file processing and catalog search continue. If the same caption provider and model are enabled, search still uses saved captions. If you turn captions off, search uses regular catalog data.
 
+## Search by linked creator names
+
+In **Creators & Licensors**, select two creator records and link them for search. The `creator:` filter includes files attributed to either directly linked record. Unlink the pair to search by each name separately. Creator links preserve file attribution and license terms.
+
+If the Hub server has a TypeSafe API key, enable workspace AI and **Jev creator matching** in **Settings → AI & Semantic Search**. Select the save button. In the creator panel, select **Compare creators with Jev**. Enmesh sends the selected names and supported platform profiles. If Jev recommends a match and both records use the same platform profile, Enmesh links the pair. If Jev is unavailable, you can still link the records manually.
+
 ## Example Queries
 
 ```text

@@ -11,18 +11,24 @@ import { z } from "zod";
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
 import { collections, creators, tags, withOrgTx } from "../db/index.js";
 import { listOrgJobs, liveEventBus } from "../jobs/queue.js";
+import { canLinkCreators, creatorMatchingEnabled, creatorMatchRoutes, listCreatorLinks } from "./creator-matching.js";
 
 export const catalogRoutes = new Hono<{ Variables: AppVariables }>();
 
 catalogRoutes.use("*", requireAuth);
+catalogRoutes.route("/creators", creatorMatchRoutes);
 
 // --- Creators ---
 catalogRoutes.get("/creators", async (c) => {
-  const { orgId } = c.get("principal");
-  const items = await withOrgTx(orgId, (tx) =>
-    tx.select().from(creators).where(eq(creators.orgId, orgId)).orderBy(asc(creators.name)),
-  );
-  return c.json({ items });
+  const principal = c.get("principal");
+  const { orgId } = principal;
+  const canLink = canLinkCreators(principal);
+  const result = await withOrgTx(orgId, async tx => ({
+    items: await tx.select().from(creators).where(eq(creators.orgId, orgId)).orderBy(asc(creators.name)),
+    links: await listCreatorLinks(tx, orgId),
+    matchingEnabled: canLink && await creatorMatchingEnabled(tx, orgId),
+  }));
+  return c.json({ ...result, canLink });
 });
 
 catalogRoutes.post("/creators", async (c) => {

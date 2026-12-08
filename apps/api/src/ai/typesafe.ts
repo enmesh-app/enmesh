@@ -1,4 +1,5 @@
 import { LICENSE_TAXONOMY, type UsageRightsStatus } from "@enmesh/shared";
+import { z } from "zod";
 
 export const RERANK_SHORTLIST_LIMIT = 30;
 export const LICENSE_SPDX_CONFIDENCE_MIN = 0.9;
@@ -66,6 +67,18 @@ interface RawScoreAnswer {
 }
 
 export type RawAnswer = RawNoulAnswer | RawChoiceAnswer | RawScoreAnswer;
+
+const threeLevelScoreSchema = z.object({
+  type: z.literal("score"),
+  score: z.number().min(0).max(2),
+  confidence: z.number().min(0).max(1),
+});
+
+export function readThreeLevelScore(answers: Record<string, unknown>, key: string) {
+  const result = threeLevelScoreSchema.safeParse(answers[key]);
+  if (!result.success) throw new TypeSafeApiError("TypeSafe returned an invalid score.");
+  return result.data;
+}
 
 export interface SystemOneResponseBody {
   model?: string;

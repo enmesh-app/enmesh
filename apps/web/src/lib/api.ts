@@ -15,6 +15,9 @@ import type {
   SearchQueryAST,
   CommercialMembershipStatus,
   CreateCreatorInput,
+  CreatorComparison,
+  CreatorLink,
+  CreatorPair,
   CreateIntegrationInput,
   CreateModelSetInput,
   CreateStorageSourceInput,
@@ -541,7 +544,14 @@ export const api = {
   modelSetCoverUrl: (id: string, orgId: string) =>
     `/api/v1/model-sets/${id}/cover?org_id=${encodeURIComponent(orgId)}`,
 
-  listCreators: () => apiFetch<{ items: CreatorDto[] }>("/api/v1/creators"),
+  listCreators: () => apiFetch<{ items: CreatorDto[]; links: CreatorLink[]; canLink: boolean; matchingEnabled: boolean }>("/api/v1/creators"),
+  compareCreators: (pair: CreatorPair) => apiFetch<CreatorComparison>("/api/v1/creators/match", {
+    method: "POST", body: JSON.stringify(pair),
+  }),
+  updateCreatorLink: (pair: CreatorPair, linked: boolean) =>
+    apiFetch<{ linked: boolean }>("/api/v1/creators/links", {
+      method: "PUT", body: JSON.stringify({ pair, linked }),
+    }),
   createCreator: (input: CreateCreatorInput) =>
     apiFetch<CreatorDto>("/api/v1/creators", { method: "POST", body: JSON.stringify(input) }),
   updateCreator: (id: string, patch: UpdateCreatorInput) =>

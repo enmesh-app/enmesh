@@ -2,8 +2,10 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
+  check,
   customType,
   doublePrecision,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -337,8 +339,25 @@ export const creators = pgTable(
     commercialTermsUrl: text("commercial_terms_url"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("creators_org_name_uidx").on(t.orgId, t.name)],
+  (t) => [
+    uniqueIndex("creators_org_name_uidx").on(t.orgId, t.name),
+    uniqueIndex("creators_org_id_uidx").on(t.orgId, t.id),
+  ],
 );
+
+export const creatorLinks = pgTable("creator_links", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  firstCreatorId: uuid("first_creator_id").notNull(),
+  secondCreatorId: uuid("second_creator_id").notNull(),
+  source: text("source").$type<"manual" | "jev">().notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.orgId, t.firstCreatorId, t.secondCreatorId] }),
+  index("creator_links_second_idx").on(t.orgId, t.secondCreatorId),
+  foreignKey({ columns: [t.orgId, t.firstCreatorId], foreignColumns: [creators.orgId, creators.id] }).onDelete("cascade"),
+  foreignKey({ columns: [t.orgId, t.secondCreatorId], foreignColumns: [creators.orgId, creators.id] }).onDelete("cascade"),
+  check("creator_links_ordered_pair", sql`${t.firstCreatorId} < ${t.secondCreatorId}`),
+  check("creator_links_source_check", sql`${t.source} IN ('manual', 'jev')`),
+]);
 
 export const modelSets = pgTable(
   "model_sets",

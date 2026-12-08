@@ -161,6 +161,31 @@ export type CreateCreatorInput = z.infer<typeof CreateCreatorSchema>;
 export const UpdateCreatorSchema = CreateCreatorSchema.partial();
 export type UpdateCreatorInput = z.infer<typeof UpdateCreatorSchema>;
 
+export const CreatorPairSchema = z.tuple([z.string().uuid(), z.string().uuid()])
+  .transform(([a, b]): [string, string] => [a.toLowerCase(), b.toLowerCase()])
+  .refine(([a, b]) => a !== b, "Select two different creators.");
+export type CreatorPair = z.infer<typeof CreatorPairSchema>;
+
+export type CreatorLink = {
+  firstCreatorId: string;
+  secondCreatorId: string;
+  source: "manual" | "jev";
+};
+
+export type CreatorComparison = {
+  pair: CreatorPair;
+  sameProfile: boolean;
+} & ({
+  status: "assessed";
+  recommendation: "separate" | "manual_review" | "linked";
+  confidence: number;
+  sameName: number;
+  sameAccount: number;
+  sameBrand: number;
+} | {
+  status: "unavailable";
+});
+
 export const CreateCollectionSchema = z.object({
   name: z.string().min(1).max(160),
   description: z.string().max(2000).optional(),
@@ -255,6 +280,7 @@ export const WorkspaceSettingsSchema = z.object({
   aiBaseUrl: z.string().max(500).default("http://localhost:11434/v1"),
   aiVisionEnabled: z.boolean().default(false),
   jevThumbnailMatchingEnabled: z.boolean().default(false),
+  jevCreatorMatchingEnabled: z.boolean().default(false),
   aiVisionProvider: z.enum(["ollama", "openai_compatible"]).default("ollama"),
   aiVisionModel: z.string().max(120).default("llava:13b"),
   aiEmbeddingModel: z.string().max(120).default("nomic-embed-text"),
