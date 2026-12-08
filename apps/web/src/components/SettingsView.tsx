@@ -1586,6 +1586,8 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
   const [aiEnabled, setAiEnabled] = useState(false);
   const [aiProvider, setAiProvider] = useState<AiProvider>("ollama");
   const [aiBaseUrl, setAiBaseUrl] = useState("http://localhost:11434/v1");
+  const [aiVisionEnabled, setAiVisionEnabled] = useState(false);
+  const [aiVisionProvider, setAiVisionProvider] = useState<"ollama" | "openai_compatible">("ollama");
   const [aiVisionModel, setAiVisionModel] = useState("llava:13b");
   const [aiEmbeddingModel, setAiEmbeddingModel] = useState("nomic-embed-text");
   const [aiApiKey, setAiApiKey] = useState("");
@@ -1599,6 +1601,8 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
       setAiEnabled(s.aiEnabled);
       setAiProvider(s.aiProvider === "none" ? "ollama" : s.aiProvider);
       setAiBaseUrl(s.aiBaseUrl);
+      setAiVisionEnabled(s.aiVisionEnabled);
+      setAiVisionProvider(s.aiVisionProvider);
       setAiVisionModel(s.aiVisionModel);
       setAiEmbeddingModel(s.aiEmbeddingModel);
     }
@@ -1610,6 +1614,8 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
         aiEnabled,
         aiProvider: aiEnabled ? aiProvider : "none",
         aiBaseUrl,
+        aiVisionEnabled,
+        aiVisionProvider,
         aiVisionModel,
         aiEmbeddingModel,
         ...(aiApiKey.trim() ? { aiApiKey: aiApiKey.trim() } : {}),
@@ -1620,6 +1626,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
       void queryClient.invalidateQueries({ queryKey: ["workspace-settings"] });
       onNotify("AI configuration saved");
     },
+    onError: (error) => onNotify(error.message),
   });
   const indexSearch = useMutation({
     mutationFn: async (orgId: string) => {
@@ -1642,8 +1649,14 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
     onError: (error) => onNotify(error.name === "AbortError" ? "Search indexing stopped" : error.message),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["files"] }),
   });
-  const canIndex = wsQuery.data?.settings.aiEnabled && wsQuery.data.settings.aiProvider === "ollama" &&
-    (wsQuery.data.role === "owner" || wsQuery.data.role === "admin");
+  const queueCaptions = useMutation({
+    mutationFn: api.queueThumbnailCaptions,
+    onSuccess: ({ queued }) => onNotify(queued ? `Queued ${queued} thumbnails for captions` : "No thumbnails need captions"),
+    onError: (error) => onNotify(error.message),
+  });
+  const canManageAi = wsQuery.data?.role === "owner" || wsQuery.data?.role === "admin";
+  const canIndex = canManageAi && wsQuery.data?.settings.aiEnabled && wsQuery.data.settings.aiProvider === "ollama";
+  const canQueueCaptions = canManageAi && wsQuery.data?.settings.aiEnabled && wsQuery.data.settings.aiVisionEnabled;
 
   return (
     <>
@@ -1679,14 +1692,11 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
                   setAiProvider(next);
                   if (next === "ollama") {
                     setAiBaseUrl("http://localhost:11434/v1");
-                    setAiVisionModel("llava:13b");
                     setAiEmbeddingModel("nomic-embed-text");
                   } else if (next === "openrouter") {
                     setAiBaseUrl("https://openrouter.ai/api/v1");
-                    setAiVisionModel("google/gemini-2.5-flash");
                   } else if (next === "openai") {
                     setAiBaseUrl("https://api.openai.com/v1");
-                    setAiVisionModel("gpt-4o-mini");
                     setAiEmbeddingModel("text-embedding-3-small");
                   }
                 }}
@@ -1713,15 +1723,6 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
                 value={aiBaseUrl}
                 onChange={(e) => setAiBaseUrl(e.target.value)}
                 placeholder="http://localhost:11434/v1…"
-              />
-            </Field>
-
-            <Field label="Vision / Tagging model">
-              <Input
-                spellCheck={false}
-                value={aiVisionModel}
-                onChange={(e) => setAiVisionModel(e.target.value)}
-                placeholder="llava:13b…"
               />
             </Field>
 
@@ -1767,17 +1768,58 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
           )}
         </CardContent>
 
+        <CardContent className="flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <CardTitle>Thumbnail captions</CardTitle>
+              <CardDescription>
+                Send rendered previews to the selected endpoint to add captions and suggested tags to search.
+              </CardDescription>
+            </div>
+            <Switch aria-label="Enable thumbnail captions" checked={aiVisionEnabled} onCheckedChange={setAiVisionEnabled} disabled={!aiEnabled} />
+          </div>
+          {aiEnabled && aiVisionEnabled && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field label="Caption provider">
+                <Select value={aiVisionProvider} onValueChange={(value) => setAiVisionProvider(value as typeof aiVisionProvider)}>
+                  <SelectTrigger aria-label="Caption provider"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ollama">Ollama</SelectItem>
+                    <SelectItem value="openai_compatible">OpenAI-compatible endpoint</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="Vision model">
+                <Input
+                  aria-label="Vision model"
+                  spellCheck={false}
+                  value={aiVisionModel}
+                  onChange={(e) => setAiVisionModel(e.target.value)}
+                  maxLength={120}
+                />
+              </Field>
+              <p className="text-xs text-muted-foreground sm:col-span-2">
+                The server operator sets the endpoint. Save this configuration to caption newly rendered previews.
+              </p>
+            </div>
+          )}
+        </CardContent>
         <CardFooter>
           <div className="flex items-center gap-2">
             <Badge tone={aiEnabled ? "success" : "neutral"}>
               {aiEnabled ? `Active: ${aiProvider}` : "Disabled"}
             </Badge>
           </div>
-          <Button size="sm" onClick={() => saveAi.mutate({})} disabled={saveAi.isPending}>
+          <Button size="sm" onClick={() => saveAi.mutate({})} disabled={!canManageAi || saveAi.isPending || (aiEnabled && aiVisionEnabled && !aiVisionModel.trim())}>
             {saveAi.isPending ? "Saving…" : "Save AI Config"}
           </Button>
         </CardFooter>
       </Card>
+      {canQueueCaptions && workspaceId && (
+        <Button variant="outline" size="sm" onClick={() => queueCaptions.mutate(workspaceId)} disabled={queueCaptions.isPending}>
+          {queueCaptions.isPending ? "Queueing captions…" : "Queue captions for existing thumbnails"}
+        </Button>
+      )}
       {canIndex && workspaceId && (
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => indexSearch.mutate(workspaceId)} disabled={indexSearch.isPending}>

@@ -33,8 +33,8 @@ Track live status, priorities, and issues across the suite on the [Enmesh Suite 
 
 - Enmesh Capture MV3 extension for Printables, MakerWorld, Thingiverse, Patreon, Cults3D, MyMiniFactory, Thangs, GitHub Releases, and generic links.
 - Manual Print Queue with batches and CSV/PDF checklists, Filament Library, and print failure tracking.
-- Per-workspace BYOK and local Ollama vision tagging paired with hybrid FTS and `pgvector` semantic search.
-- Optional TypeSafe Jev triage for README rights, Capture metadata, file roles, search ranking, and Studio visual gates, keeping geometry parsing deterministic.
+- Optional thumbnail captions from Ollama or an OpenAI-compatible endpoint. Captions extend text search, and Ollama embeddings add matches by meaning.
+- Optional Jev decisions for README rights, Capture metadata, file roles, search ranking, and Studio visual review. Geometry rules shortlist duplicate files before the separate thumbnail comparison.
 - Enmesh Hub MCP server and multi-provider LLM backends for Enmesh Studio.
 
 ## Milestone 4: Fleet and Workshop Convergence

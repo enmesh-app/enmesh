@@ -1,27 +1,42 @@
 import { and, eq, inArray, notInArray, or, sql, type SQL } from "drizzle-orm";
-import type { SearchQueryAST } from "@enmesh/shared";
+import type { SearchQueryAST, WorkspaceSettings } from "@enmesh/shared";
 import { fileEntries } from "../db/index.js";
 
 function escapeLike(term: string): string {
   return term.replace(/[\\%_]/g, "\\$&");
 }
 
-function catalogTermMatches(term: string): SQL {
+export function catalogCaptionText(settings?: WorkspaceSettings) {
+  const model = settings?.aiVisionModel.trim();
+  if (!settings?.aiEnabled || !settings.aiVisionEnabled || !model) return undefined;
+  return sql`coalesce((
+    SELECT concat_ws(' ', caption.description, (
+      SELECT string_agg(tag, ' ') FROM jsonb_array_elements_text(caption.suggested_tags) AS tag
+    ))
+    FROM ai_enrichments caption
+    WHERE caption.org_id = ${fileEntries.orgId} AND caption.file_entry_id = ${fileEntries.id}
+      AND caption.vision_source_sha256 IS NOT NULL AND caption.vision_source_sha256 = ${fileEntries.sha256}
+      AND caption.provider = ${settings.aiVisionProvider} AND caption.model = ${model}
+  ), '')`;
+}
+
+function catalogTermMatches(term: string, caption?: SQL): SQL {
   const pattern = `%${escapeLike(term)}%`;
   return sql`(
     ${fileEntries.filename} ILIKE ${pattern}
     OR ${fileEntries.relativePath} ILIKE ${pattern}
     OR coalesce(${fileEntries.innerPath}, '') ILIKE ${pattern}
+    ${caption ? sql`OR ${caption} ILIKE ${pattern}` : sql.empty()}
   )`;
 }
 
-export function catalogLexicalSearch(terms: readonly string[]) {
-  const literalMatch = and(...terms.map(catalogTermMatches));
+export function catalogLexicalSearch(terms: readonly string[], caption?: SQL) {
+  const literalMatch = and(...terms.map(term => catalogTermMatches(term, caption)));
   // Punctuation can be meaningful in catalog names. Keep those searches literal.
   if (!terms.length || terms.some(term => !/^[\p{L}\p{N}]+(?:\s+[\p{L}\p{N}]+)*$/u.test(term))) {
     return { match: literalMatch };
   }
-  const searchText = sql`to_tsvector('english', ${fileEntries.filename} || ' ' || ${fileEntries.relativePath} || ' ' || COALESCE(${fileEntries.innerPath}, ''))`;
+  const searchText = sql`to_tsvector('english', concat_ws(' ', ${fileEntries.filename}, ${fileEntries.relativePath}, ${fileEntries.innerPath}${caption ? sql`, ${caption}` : sql.empty()}))`;
   const query = sql`(${sql.join(terms.map(term => sql`phraseto_tsquery('english', ${term})`), sql` && `)})`;
   return {
     match: or(literalMatch, sql`${searchText} @@ ${query}`),
@@ -50,6 +65,7 @@ export function catalogSearchConditions(
   orgId: string,
   rightsOverride?: string,
   licenseOverride?: string | null,
+  caption?: SQL,
 ): SQL[] {
   const clauses: SQL[] = [];
   if (ast.formats.length) clauses.push(inArray(fileEntries.format, ast.formats));
@@ -84,7 +100,7 @@ export function catalogSearchConditions(
     [ast.excludedTerms, false],
   ] as const) {
     for (const term of terms) {
-      clauses.push(sql`${catalogTermMatches(term)} = ${include}`);
+      clauses.push(sql`${catalogTermMatches(term, caption)} = ${include}`);
     }
   }
   for (const [names, include] of [

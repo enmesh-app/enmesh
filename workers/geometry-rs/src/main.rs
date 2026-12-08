@@ -6,6 +6,7 @@ mod geometry;
 mod handlers;
 mod queue;
 mod s3_range;
+mod vision;
 
 #[cfg(test)]
 mod tests;

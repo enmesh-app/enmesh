@@ -253,6 +253,8 @@ export const WorkspaceSettingsSchema = z.object({
   aiEnabled: z.boolean().default(false),
   aiProvider: AiProviderSchema.default("none"),
   aiBaseUrl: z.string().max(500).default("http://localhost:11434/v1"),
+  aiVisionEnabled: z.boolean().default(false),
+  aiVisionProvider: z.enum(["ollama", "openai_compatible"]).default("ollama"),
   aiVisionModel: z.string().max(120).default("llava:13b"),
   aiEmbeddingModel: z.string().max(120).default("nomic-embed-text"),
 });
