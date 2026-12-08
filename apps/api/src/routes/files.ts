@@ -317,7 +317,9 @@ fileRoutes.get("/", async (c) => {
   if (collectionId && !collectionAst?.success) return c.json({ error: "Smart Collection not found." }, 404);
   const ast = parseSearchQuery(q);
   const rankByRelevance = sort === "relevance" && ast.terms.length > 0;
-  const settings = ast.terms.length || ast.excludedTerms.length ? await loadSearchSettings(orgId) : undefined;
+  const saved = collectionAst?.data;
+  const hasSearchTerms = [ast, saved].some(query => query?.terms.length || query?.excludedTerms.length);
+  const settings = hasSearchTerms ? await loadSearchSettings(orgId) : undefined;
   const caption = catalogCaptionText(settings);
   const conditions = [eq(fileEntries.orgId, orgId), visibleFile()];
 
@@ -335,9 +337,8 @@ fileRoutes.get("/", async (c) => {
 
   conditions.push(...catalogSearchConditions(rankByRelevance ? { ...ast, terms: [] } : ast, orgId, rightsParam,
     licenseParam ?? (commercialOnly ? "commercial" : null), caption));
-  if (collectionAst?.success) {
-    const saved = collectionAst.data;
-    conditions.push(...catalogSearchConditions(saved, orgId));
+  if (saved) {
+    conditions.push(...catalogSearchConditions(saved, orgId, undefined, undefined, caption));
     if (saved.inArchive !== null) {
       conditions.push(saved.inArchive ? isNotNull(fileEntries.parentArchiveId) : isNull(fileEntries.parentArchiveId));
     }

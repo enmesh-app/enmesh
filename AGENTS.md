@@ -43,10 +43,6 @@ enmesh/
    - Do not lead marketing pages with MIT badges, read-only claims, or container counts. Keep architecture details in `apps/site/src/content/docs/docs/architecture.md`.
 7. Optional AI:
    - Follow the [optional AI policy](docs/style-guide.md#6-optional-ai) for model providers, workspace consent, and fallback behavior.
-7. Optional AI:
-   - Keep AI, including Jev and other decision models, off by default and enable it only by choice.
-   - If AI is disabled, unconfigured, or unavailable, keep core workflows usable. Provide manual controls or a fallback that runs in application code.
-   - Explain what features that depend on AI require. Keep permissions, validation, and writes in application code.
 
 ## 3. Code Style, Docs, and Brand Assets
 

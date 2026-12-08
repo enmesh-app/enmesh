@@ -748,6 +748,20 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect(await search("seahorses")).toMatchObject({ items: [{ id }], total: 1, semantic: false });
       expect(await search('"tail clamp"', "name_asc")).toMatchObject({ items: [{ id }], total: 1 });
       expect(await search("seahorse -clamp")).toMatchObject({ total: 0 });
+      const searchCollection = async (filterQuery: string) => {
+        const created = await app.request("/api/v1/collections", {
+          method: "POST", headers: { "X-API-Key": orgAFullKey, "Content-Type": "application/json" },
+          body: JSON.stringify({ name: filterQuery, isSmart: true, filterQuery }),
+        });
+        expect(created.status).toBe(201);
+        const { id: collectionId } = await created.json() as { id: string };
+        const res = await app.request(`/api/v1/files?collectionId=${collectionId}`,
+          { headers: { "X-API-Key": orgAReadKey } });
+        expect(res.status).toBe(200);
+        return res.json();
+      };
+      expect(await searchCollection("seahorse")).toMatchObject({ items: [{ id }], total: 1 });
+      expect(await searchCollection("cad-867 -seahorse")).toMatchObject({ total: 0 });
       expect((await configure({ aiVisionProvider: "ollama" })).status).toBe(200);
       expect(await search("seahorse")).toMatchObject({ total: 0 });
       expect((await configure({ ...saved, aiEnabled: false })).status).toBe(200);
