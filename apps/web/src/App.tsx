@@ -66,6 +66,7 @@ import { FilamentLibrary } from "./components/printing/FilamentLibrary.js";
 import { PrintHistory } from "./components/printing/PrintHistory.js";
 import { PrintQueueView } from "./components/printing/PrintQueueView.js";
 import { QueueItemDialog, type QueueSource } from "./components/printing/QueueItemDialog.js";
+import { PackRolesDialog } from "./components/PackRolesDialog.js";
 import { StorageModal } from "./components/StorageModal.js";
 import {
   ApiError,
@@ -118,6 +119,7 @@ export function App() {
   const [showStorageModal, setShowStorageModal] = useState(false);
   const [showModelSetModal, setShowModelSetModal] = useState(false);
   const [queueSource, setQueueSource] = useState<QueueSource | null>(null);
+  const [packTarget, setPackTarget] = useState<{ id: string; name: string } | null>(null);
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null);
   const [focusedModelSetId, setFocusedModelSetId] = useState(getInitialModelSetId);
@@ -342,6 +344,7 @@ export function App() {
     setArchiveTrail([]);
     setFocusedModelSetId(null);
     setQueueSource(null);
+    setPackTarget(null);
     setSelectedFile(null);
     setActiveStorageId(null);
     setCheckedFileIds([]);
@@ -1295,9 +1298,12 @@ export function App() {
                             ))}
                           </div>
                         )}
-                        {activeOrg?.role !== "viewer" &&
-                          <Button variant="outline" size="sm" className="self-start"
-                            onClick={() => setQueueSource({ modelSetId: ms.id, name: ms.name })}>Add to queue</Button>}
+                        <div className="flex flex-wrap gap-2">
+                          <Button variant="outline" size="sm" onClick={() => setPackTarget({ id: ms.id, name: ms.name })}>Pack roles</Button>
+                          {activeOrg?.role !== "viewer" &&
+                            <Button variant="outline" size="sm"
+                              onClick={() => setQueueSource({ modelSetId: ms.id, name: ms.name })}>Add to queue</Button>}
+                        </div>
                         <PrintHistory orgId={activeOrg?.id ?? me.activeOrgId}
                           target={{ modelSetId: ms.id }} stats={ms.printStats} canWrite={activeOrg?.role !== "viewer"} />
                       </div>
@@ -1325,6 +1331,8 @@ export function App() {
       )}
       {queueSource && <QueueItemDialog orgId={activeOrg?.id ?? me.activeOrgId}
         source={queueSource} onClose={() => setQueueSource(null)} />}
+      {packTarget && <PackRolesDialog orgId={activeOrg?.id ?? me.activeOrgId}
+        id={packTarget.id} name={packTarget.name} onClose={() => setPackTarget(null)} />}
 
       <StorageModal
         open={showStorageModal}

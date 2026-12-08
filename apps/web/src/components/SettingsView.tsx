@@ -1594,6 +1594,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
   const [aiVisionEnabled, setAiVisionEnabled] = useState(false);
   const [jevThumbnailMatchingEnabled, setJevThumbnailMatchingEnabled] = useState(false);
   const [jevCreatorMatchingEnabled, setJevCreatorMatchingEnabled] = useState(false);
+  const [jevPackClassificationEnabled, setJevPackClassificationEnabled] = useState(false);
   const [aiVisionProvider, setAiVisionProvider] = useState<"ollama" | "openai_compatible">("ollama");
   const [aiVisionModel, setAiVisionModel] = useState("llava:13b");
   const [aiEmbeddingModel, setAiEmbeddingModel] = useState("nomic-embed-text");
@@ -1611,6 +1612,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
       setAiVisionEnabled(s.aiVisionEnabled);
       setJevThumbnailMatchingEnabled(s.jevThumbnailMatchingEnabled);
       setJevCreatorMatchingEnabled(s.jevCreatorMatchingEnabled);
+      setJevPackClassificationEnabled(s.jevPackClassificationEnabled);
       setAiVisionProvider(s.aiVisionProvider);
       setAiVisionModel(s.aiVisionModel);
       setAiEmbeddingModel(s.aiEmbeddingModel);
@@ -1626,6 +1628,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
         aiVisionEnabled,
         jevThumbnailMatchingEnabled,
         jevCreatorMatchingEnabled,
+        jevPackClassificationEnabled,
         aiVisionProvider,
         aiVisionModel,
         aiEmbeddingModel,
@@ -1637,6 +1640,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
       void queryClient.invalidateQueries({ queryKey: ["workspace-settings"] });
       void queryClient.invalidateQueries({ queryKey: ["duplicate-review"] });
       void queryClient.invalidateQueries({ queryKey: ["creators"] });
+      void queryClient.invalidateQueries({ queryKey: ["pack-roles"] });
       onNotify("AI configuration saved");
     },
     onError: (error) => onNotify(error.message),
@@ -1845,6 +1849,22 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
               aria-label="Enable Jev creator matching"
               checked={jevCreatorMatchingEnabled}
               onCheckedChange={setJevCreatorMatchingEnabled}
+              disabled={!aiEnabled || !canManageAi}
+            />
+          </div>
+        </CardContent>
+        <CardContent>
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <CardTitle>Jev pack classification</CardTitle>
+              <CardDescription>
+                Send names, relative paths, and up to six rendered previews from a Model Set page to TypeSafe on request.
+              </CardDescription>
+            </div>
+            <Switch
+              aria-label="Enable Jev pack classification"
+              checked={jevPackClassificationEnabled}
+              onCheckedChange={setJevPackClassificationEnabled}
               disabled={!aiEnabled || !canManageAi}
             />
           </div>

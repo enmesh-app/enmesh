@@ -33,3 +33,9 @@ Jev can compare previews for files with matching geometry or similar shapes. Eac
 Set `TYPESAFE_API_KEY` on the Hub server. In **Settings → AI & Semantic Search**, turn on workspace AI and **Jev thumbnail matching**. Select the save button.
 
 In **Duplicate Review**, select two files and choose **Compare thumbnails with Jev**. The result applies to those files only. Use the manual controls to resolve duplicates. If Jev is unavailable, you can still inspect and resolve the files.
+
+## Classify files in a Model Set
+
+Open **Pack roles** on a Model Set. Select a role for each file or use the suggestions from file names and formats. Select **Save roles** to apply your changes. The roles describe files within the set. File contents and licensing stay the same.
+
+If the Hub server has a TypeSafe key, enable workspace AI and **Jev pack classification** in **Settings → AI & Semantic Search**. Select **Suggest roles with Jev** in the pack to send names, relative paths, and up to six rendered previews from the current page. Review the suggested roles before you save. If Jev is unavailable, you can still use local suggestions or set roles by hand.

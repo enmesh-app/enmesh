@@ -22,10 +22,12 @@ import {
 import { z } from "zod";
 import { createDerivativesDriver } from "../storage/index.js";
 import { printStatsByModelSet, recordPrintRun } from "./print-history.js";
+import { packRoleRoutes } from "./pack-roles.js";
 
 export const modelSetRoutes = new Hono<{ Variables: AppVariables }>();
 
 modelSetRoutes.use("*", requireAuth);
+modelSetRoutes.route("/", packRoleRoutes);
 
 modelSetRoutes.get("/", async (c) => {
   const { orgId } = c.get("principal");
