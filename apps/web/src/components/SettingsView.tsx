@@ -5,7 +5,10 @@ import {
   LICENSE_TAXONOMY,
   SEARCH_EMBEDDING_DEFAULT_MODELS,
   SLICER_PROTOCOLS,
+  WORKSPACE_KEY_PROVIDER_NAMES,
+  WorkspaceKeyProviderSchema,
   type AiProvider,
+  type AiVisionProvider,
   type CommercialMembershipStatus,
   type IntegrationKind,
   type StorageSourceKind,
@@ -1597,7 +1600,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
   const [jevThumbnailMatchingEnabled, setJevThumbnailMatchingEnabled] = useState(false);
   const [jevCreatorMatchingEnabled, setJevCreatorMatchingEnabled] = useState(false);
   const [jevPackClassificationEnabled, setJevPackClassificationEnabled] = useState(false);
-  const [aiVisionProvider, setAiVisionProvider] = useState<"ollama" | "openai_compatible">("ollama");
+  const [aiVisionProvider, setAiVisionProvider] = useState<AiVisionProvider>("ollama");
   const [aiVisionModel, setAiVisionModel] = useState("llava:13b");
   const [aiEmbeddingModel, setAiEmbeddingModel] = useState<string>(SEARCH_EMBEDDING_DEFAULT_MODELS.ollama);
   const [aiApiKey, setAiApiKey] = useState("");
@@ -1692,7 +1695,12 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
   const savedCloudProvider = savedProvider === "gemini" || savedProvider === "openrouter";
   const hasSearchKey = savedCloudProvider && providerKeys.data?.configured.includes(savedProvider) && providerKeys.data.storageReady;
   const canIndex = canManageAi && wsQuery.data?.settings.aiEnabled && (savedProvider === "ollama" || hasSearchKey);
-  const canQueueCaptions = canManageAi && wsQuery.data?.settings.aiEnabled && wsQuery.data.settings.aiVisionEnabled;
+  const savedCaptionKeyProvider = WorkspaceKeyProviderSchema.safeParse(wsQuery.data?.settings.aiVisionProvider);
+  const captionKeyProvider = WorkspaceKeyProviderSchema.safeParse(aiVisionProvider);
+  const hasCaptionKey = savedCaptionKeyProvider.success && providerKeys.data?.storageReady &&
+    providerKeys.data.configured.includes(savedCaptionKeyProvider.data);
+  const captionsEnabled = canManageAi && wsQuery.data?.settings.aiEnabled && wsQuery.data.settings.aiVisionEnabled;
+  const canQueueCaptions = captionsEnabled && (!savedCaptionKeyProvider.success || hasCaptionKey);
 
   return (
     <>
@@ -1829,11 +1837,18 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
           {aiEnabled && aiVisionEnabled && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Field label="Caption provider">
-                <Select value={aiVisionProvider} onValueChange={(value) => setAiVisionProvider(value as typeof aiVisionProvider)}>
+                <Select value={aiVisionProvider} onValueChange={(value) => {
+                  const next = value as AiVisionProvider;
+                  setAiVisionProvider(next);
+                  if (WorkspaceKeyProviderSchema.safeParse(next).success || captionKeyProvider.success) setAiVisionModel("");
+                }}>
                   <SelectTrigger aria-label="Caption provider"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ollama">Ollama</SelectItem>
                     <SelectItem value="openai_compatible">OpenAI-compatible endpoint</SelectItem>
+                    {WorkspaceKeyProviderSchema.options.map(provider => (
+                      <SelectItem key={provider} value={provider}>{WORKSPACE_KEY_PROVIDER_NAMES[provider]}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </Field>
@@ -1847,7 +1862,9 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
                 />
               </Field>
               <p className="text-xs text-muted-foreground sm:col-span-2">
-                The server operator sets the endpoint. Save this configuration to caption newly rendered previews.
+                {captionKeyProvider.success
+                  ? `Save a ${WORKSPACE_KEY_PROVIDER_NAMES[captionKeyProvider.data]} key below. Enter a model that accepts images.`
+                  : "The server operator sets the endpoint."} Save this configuration to caption newly rendered previews.
               </p>
             </div>
           )}
@@ -1914,6 +1931,9 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
       {canManageAi && workspaceId && <WorkspaceProviderKeys key={workspaceId} orgId={workspaceId} />}
       {canManageAi && wsQuery.data?.settings.aiEnabled && savedCloudProvider && !hasSearchKey && providerKeys.isSuccess && (
         <p className="text-xs text-muted-foreground">Save a key for the selected search provider before updating its index.</p>
+      )}
+      {captionsEnabled && savedCaptionKeyProvider.success && !hasCaptionKey && providerKeys.isSuccess && (
+        <p className="text-xs text-muted-foreground">Save a key for the selected caption provider before you queue captions.</p>
       )}
       {canQueueCaptions && workspaceId && (
         <Button variant="outline" size="sm" onClick={() => queueCaptions.mutate(workspaceId)} disabled={queueCaptions.isPending}>

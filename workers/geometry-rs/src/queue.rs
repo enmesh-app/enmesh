@@ -24,6 +24,7 @@ pub async fn claim_next_job(pool: &PgPool, worker_id: &str) -> Result<Option<Cla
             SELECT id
             FROM jobs
             WHERE status = 'queued'
+              AND job_type <> 'analyze_workspace_thumbnail'
               AND run_after <= NOW()
             ORDER BY
               CASE lane

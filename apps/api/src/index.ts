@@ -4,6 +4,7 @@ import { createApp } from "./app.js";
 import { config } from "./config.js";
 import { runMigrations } from "./db/migrate.js";
 import { liveEventBus } from "./jobs/queue.js";
+import { startWorkspaceCaptionQueue } from "./jobs/workspace-captions.js";
 
 async function main() {
   await fs.mkdir(config.dataDir, { recursive: true });
@@ -16,6 +17,7 @@ async function main() {
   }
 
   await liveEventBus.start();
+  startWorkspaceCaptionQueue();
 
   const app = createApp();
   serve(

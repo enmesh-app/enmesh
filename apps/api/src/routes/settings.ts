@@ -8,10 +8,13 @@ import {
   UpdateWorkspaceSettingsSchema,
   UserPreferencesSchema,
   WorkspaceSettingsSchema,
+  WorkspaceKeyProviderSchema,
 } from "@enmesh/shared";
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
 import { indexSearchFiles, loadSearchSettings, searchEmbeddingProvider, SearchEmbeddingError } from "../ai/search-embeddings.js";
 import { workspaceProviderKeyRoutes } from "./workspace-provider-keys.js";
+import { readWorkspaceProviderKey } from "../ai/workspace-provider-keys.js";
+import { validWorkspaceCaptionModel } from "../ai/workspace-captions.js";
 import {
   db,
   integrationConnections,
@@ -161,10 +164,17 @@ settingsRoutes.post("/settings/workspace/thumbnail-captions", async (c) => {
   if (!settings?.aiEnabled || !settings.aiVisionEnabled || !settings.aiVisionModel.trim()) {
     return c.json({ error: "Enable thumbnail captions and set a vision model first." }, 409);
   }
-  const { rows } = await withOrgTx(orgId, tx => tx.execute<{ queued: number }>(
-    sql`SELECT enqueue_vision_captions(${orgId}::uuid, NULL, 100) AS queued`,
-  ));
-  return c.json({ queued: rows[0]!.queued }, 202);
+  const provider = WorkspaceKeyProviderSchema.safeParse(settings.aiVisionProvider);
+  const queued = await withOrgTx(orgId, async tx => {
+    if (provider.success && (!validWorkspaceCaptionModel(provider.data, settings.aiVisionModel.trim()) ||
+      (await readWorkspaceProviderKey(tx, orgId, provider.data)).status !== "available")) return null;
+    const { rows } = await tx.execute<{ queued: number }>(
+      sql`SELECT enqueue_vision_captions(${orgId}::uuid, NULL, 100) AS queued`,
+    );
+    return rows[0]!.queued;
+  });
+  if (queued === null) return c.json({ error: "Save a workspace key and select a valid caption model for the provider." }, 409);
+  return c.json({ queued }, 202);
 });
 
 settingsRoutes.get("/settings/workspace", async (c) => {

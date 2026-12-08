@@ -31,6 +31,7 @@ import {
   aiEnrichments,
 } from "../db/index.js";
 import { runMigrations } from "../db/migrate.js";
+import { runNextWorkspaceCaptionJob } from "../jobs/workspace-captions.js";
 
 function makeBinaryStl(): Buffer {
   const buf = Buffer.alloc(84 + 50);
@@ -1197,6 +1198,134 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         await tx.delete(jobs).where(sql`${jobs.orgId} = ${orgAId} AND ${jobs.jobType} = 'analyze_thumbnail'`);
         await tx.delete(fileEntries).where(and(eq(fileEntries.orgId, orgAId), inArray(fileEntries.relativePath, ["cad-867.stl", "cad-868.stl", "cad-869.stl"])));
       });
+    }
+  });
+
+  it("uses only opted-in workspace caption keys and saves current previews as searchable captions", async () => {
+    const previousSecret = config.betterAuthSecret;
+    const previousDerivatives = config.derivativesDir;
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "enmesh-workspace-captions-"));
+    const id = crypto.randomUUID();
+    const thumbnailKey = `thumbnails/${orgAId}/${id}.png`;
+    const pathname = path.join(root, thumbnailKey);
+    const sha256 = "workspace-caption-test-digest";
+    const headers = { "X-API-Key": orgAFullKey, "Content-Type": "application/json" };
+    const configure = (provider: string, model: string, aiVisionEnabled = true) => app.request("/api/v1/settings/workspace", {
+      method: "PATCH", headers, body: JSON.stringify({ aiEnabled: true, aiVisionEnabled, aiVisionProvider: provider, aiVisionModel: model }),
+    });
+    const saveKey = (provider: string, apiKey: string, token = orgAFullKey) => app.request(`/api/v1/settings/workspace/providers/${provider}`, {
+      method: "PUT", headers: { ...headers, "X-API-Key": token }, body: JSON.stringify({ apiKey }),
+    });
+    const queue = (token = orgAFullKey) => app.request("/api/v1/settings/workspace/thumbnail-captions", {
+      method: "POST", headers: { "X-API-Key": token },
+    });
+    const find = async (query: string) => {
+      const response = await app.request(`/api/v1/files?${new URLSearchParams({ q: query })}`, {
+        headers: { "X-API-Key": orgAReadKey },
+      });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const result = JSON.stringify({ caption: "Tripod with adjustable feet", tags: ["leveling screw"] });
+    const mock = vi.fn<typeof fetch>();
+    const cloudJobs = and(eq(jobs.orgId, orgAId), eq(jobs.jobType, "analyze_workspace_thumbnail"));
+    const retryNow = () => withOrgTx(orgAId, tx => tx.update(jobs).set({ runAfter: new Date(0) })
+      .where(and(cloudJobs, eq(jobs.status, "queued"))));
+    try {
+      config.betterAuthSecret = crypto.randomBytes(32).toString("hex");
+      config.derivativesDir = root;
+      vi.stubGlobal("fetch", mock);
+      await fs.mkdir(path.dirname(pathname), { recursive: true });
+      await sharp({ create: { width: 64, height: 64, channels: 3, background: "#6699cc" } }).png().toFile(pathname);
+      await withOrgTx(orgAId, tx => tx.insert(fileEntries).values({
+        id, orgId: orgAId, storageSourceId: orgARoSourceId, filename: "workspace-caption-fixture.stl",
+        relativePath: "workspace-caption-fixture.stl", category: "mesh", format: "stl", sha256, thumbnailKey,
+      }));
+      expect((await configure("anthropic", "claude-fixture", false)).status).toBe(200);
+      expect((await saveKey("anthropic", "fixture-other-workspace", orgBFullKey)).status).toBe(200);
+      expect((await queue()).status).toBe(409);
+      expect((await configure("anthropic", "claude-fixture")).status).toBe(200);
+      expect((await queue()).status).toBe(409);
+      expect((await queue(orgAReadKey)).status).toBe(403);
+      expect(await runNextWorkspaceCaptionJob()).toBe(false);
+      expect(mock).not.toHaveBeenCalled();
+
+      const cases = [
+        { provider: "anthropic", model: "claude-fixture", url: "https://api.anthropic.com/v1/messages", header: "x-api-key", value: "fixture-anthropic", response: { content: [{ type: "text", text: result }] } },
+        { provider: "gemini", model: "gemini-fixture", url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-fixture:generateContent", header: "x-goog-api-key", value: "fixture-gemini", response: { candidates: [{ content: { parts: [{ thought: true, text: "fixture" }, { text: result }] } }] } },
+        { provider: "openrouter", model: "vendor/vision-fixture", url: "https://openrouter.ai/api/v1/chat/completions", header: "authorization", value: "Bearer fixture-openrouter", response: { choices: [{ message: { content: `\`\`\`json\n${result}\n\`\`\`` } }] } },
+      ];
+      for (const fixture of cases) {
+        mock.mockReset().mockResolvedValueOnce(Response.json(fixture.response));
+        expect((await saveKey(fixture.provider, `fixture-${fixture.provider}`)).status).toBe(200);
+        expect((await configure(fixture.provider, fixture.model)).status).toBe(200);
+        const first = await queue();
+        expect(first.status).toBe(202);
+        expect(await first.json()).toEqual({ queued: 1 });
+        expect(await (await queue()).json()).toEqual({ queued: 0 });
+        expect(await runNextWorkspaceCaptionJob()).toBe(true);
+        expect(mock).toHaveBeenCalledTimes(1);
+        const [url, init] = mock.mock.calls[0]!;
+        expect(url).toBe(fixture.url);
+        expect(init?.redirect).toBe("error");
+        expect(new Headers(init?.headers).get(fixture.header)).toBe(fixture.value);
+        expect(init?.body).toContain("/9j/");
+        expect(init?.body).not.toContain(id);
+        expect(init?.body).not.toContain("workspace-caption-fixture.stl");
+        expect(await find('"leveling screw"')).toMatchObject({ total: 1, items: [{ id }] });
+      }
+
+      const gemini = cases[1]!;
+      const savedCaptions = () => withOrgTx(orgAId, tx => tx.select({ model: aiEnrichments.model })
+        .from(aiEnrichments).where(eq(aiEnrichments.fileEntryId, id)));
+      expect(await savedCaptions()).toHaveLength(3);
+      expect((await configure("gemini", "gemini-rotation")).status).toBe(200);
+      expect(await (await queue()).json()).toEqual({ queued: 1 });
+      mock.mockImplementationOnce(async () => {
+        expect((await saveKey("gemini", "fixture-rotated-gemini")).status).toBe(200);
+        return Response.json(gemini.response);
+      });
+      expect(await runNextWorkspaceCaptionJob()).toBe(true);
+      expect(await savedCaptions()).toHaveLength(3);
+      await retryNow();
+      mock.mockResolvedValueOnce(Response.json(gemini.response));
+      expect(await runNextWorkspaceCaptionJob()).toBe(true);
+      expect(new Headers(mock.mock.calls.at(-1)?.[1]?.headers).get("x-goog-api-key")).toBe("fixture-rotated-gemini");
+      expect(await savedCaptions()).toHaveLength(4);
+
+      expect((await configure("gemini", "gemini-no-consent")).status).toBe(200);
+      expect(await (await queue()).json()).toEqual({ queued: 1 });
+      mock.mockImplementationOnce(async () => {
+        expect((await configure("gemini", "gemini-no-consent", false)).status).toBe(200);
+        return Response.json(gemini.response);
+      });
+      expect(await runNextWorkspaceCaptionJob()).toBe(true);
+      expect(await savedCaptions()).toHaveLength(4);
+      expect(await find('"leveling screw"')).toMatchObject({ total: 0 });
+
+      expect((await configure("gemini", "gemini-down")).status).toBe(200);
+      expect(await (await queue()).json()).toEqual({ queued: 1 });
+      mock.mockResolvedValueOnce(new Response("fixture failure", { status: 503 }))
+        .mockResolvedValueOnce(new Response("fixture failure", { status: 503 }));
+      expect(await runNextWorkspaceCaptionJob()).toBe(true);
+      await retryNow();
+      expect(await runNextWorkspaceCaptionJob()).toBe(true);
+      expect(await withOrgTx(orgAId, tx => tx.select({ attempts: jobs.attempts }).from(jobs)
+        .where(and(cloudJobs, eq(jobs.status, "failed"))))).toEqual([{ attempts: 2 }]);
+      expect(await savedCaptions()).toHaveLength(4);
+      expect(await find("workspace-caption-fixture")).toMatchObject({ total: 1, items: [{ id }] });
+    } finally {
+      vi.unstubAllGlobals();
+      config.betterAuthSecret = previousSecret;
+      config.derivativesDir = previousDerivatives;
+      await fs.rm(root, { recursive: true, force: true });
+      await withOrgTx(orgAId, async tx => {
+        await tx.delete(jobs).where(cloudJobs);
+        await tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgAId));
+        await tx.delete(workspaceProviderKeys).where(eq(workspaceProviderKeys.orgId, orgAId));
+        await tx.delete(fileEntries).where(eq(fileEntries.id, id));
+      });
+      await withOrgTx(orgBId, tx => tx.delete(workspaceProviderKeys).where(eq(workspaceProviderKeys.orgId, orgBId)));
     }
   });
 

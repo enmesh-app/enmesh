@@ -314,6 +314,8 @@ export const SEARCH_EMBEDDING_DEFAULT_MODELS = {
 
 export const WorkspaceKeyProviderSchema = z.enum(["anthropic", "gemini", "openrouter"]);
 export type WorkspaceKeyProvider = z.infer<typeof WorkspaceKeyProviderSchema>;
+export const AiVisionProviderSchema = z.enum(["ollama", "openai_compatible", ...WorkspaceKeyProviderSchema.options]);
+export type AiVisionProvider = z.infer<typeof AiVisionProviderSchema>;
 export const WORKSPACE_KEY_PROVIDER_NAMES: Record<WorkspaceKeyProvider, string> = {
   anthropic: "Anthropic",
   gemini: "Gemini",
@@ -348,7 +350,7 @@ export const WorkspaceSettingsSchema = z.object({
   jevThumbnailMatchingEnabled: z.boolean().default(false),
   jevCreatorMatchingEnabled: z.boolean().default(false),
   jevPackClassificationEnabled: z.boolean().default(false),
-  aiVisionProvider: z.enum(["ollama", "openai_compatible"]).default("ollama"),
+  aiVisionProvider: AiVisionProviderSchema.default("ollama"),
   aiVisionModel: z.string().max(120).default("llava:13b"),
   aiEmbeddingModel: z.string().max(120).default(SEARCH_EMBEDDING_DEFAULT_MODELS.ollama),
 });
