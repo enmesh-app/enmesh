@@ -147,6 +147,47 @@ export type CreateModelSetInput = z.infer<typeof CreateModelSetSchema>;
 export const UpdateModelSetSchema = CreateModelSetSchema.partial();
 export type UpdateModelSetInput = z.infer<typeof UpdateModelSetSchema>;
 
+export const PACK_ROLE_PAGE_SIZE = 24;
+export const PackRoleSchema = z.enum([
+  "printable_primary", "presupported_variant", "unsupported_variant", "assembly_component",
+  "render_photo", "license_or_docs", "slicer_project",
+]);
+export type PackRole = z.infer<typeof PackRoleSchema>;
+export const PACK_ROLE_LABELS: Record<PackRole, string> = {
+  printable_primary: "Primary printable",
+  presupported_variant: "Pre-supported variant",
+  unsupported_variant: "Unsupported variant",
+  assembly_component: "Assembly component",
+  render_photo: "Render or photo",
+  license_or_docs: "License or documentation",
+  slicer_project: "Slicer project",
+};
+
+export const PackRoleChangesSchema = z.array(z.object({
+  id: z.string().uuid().toLowerCase(),
+  role: PackRoleSchema.nullable(),
+  revision: z.string().length(64),
+})).min(1).max(PACK_ROLE_PAGE_SIZE).refine(
+  rows => new Set(rows.map(row => row.id)).size === rows.length,
+  "Choose one role per file.",
+);
+export type PackRoleChanges = z.infer<typeof PackRoleChangesSchema>;
+export type PackRoleSuggestion = { role: PackRole; source: "rules" | "jev" };
+export type PackRoleMember = {
+  id: string;
+  filename: string;
+  path: string;
+  role: string;
+  revision: string;
+  suggestion: PackRoleSuggestion | null;
+};
+export type PackRolePage = {
+  members: PackRoleMember[];
+  total: number;
+  canEdit: boolean;
+  jevEnabled: boolean;
+};
+
 export const CreateCreatorSchema = z.object({
   name: z.string().min(1).max(160),
   websiteUrl: z.string().url().nullable().optional().or(z.literal("")),
@@ -281,6 +322,7 @@ export const WorkspaceSettingsSchema = z.object({
   aiVisionEnabled: z.boolean().default(false),
   jevThumbnailMatchingEnabled: z.boolean().default(false),
   jevCreatorMatchingEnabled: z.boolean().default(false),
+  jevPackClassificationEnabled: z.boolean().default(false),
   aiVisionProvider: z.enum(["ollama", "openai_compatible"]).default("ollama"),
   aiVisionModel: z.string().max(120).default("llava:13b"),
   aiEmbeddingModel: z.string().max(120).default("nomic-embed-text"),

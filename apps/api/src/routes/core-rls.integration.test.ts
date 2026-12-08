@@ -4,11 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { and, count, eq, inArray, sql } from "drizzle-orm";
 import pg from "pg";
+import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { RERANK_SHORTLIST_LIMIT, type FetchLike, type SystemOneRequestBody } from "../ai/typesafe.js";
 import { createApp } from "../app.js";
 import { generateApiKey } from "../auth/better-auth.js";
 import { config } from "../config.js";
+import { PACK_ROLE_PAGE_SIZE, type PackRolePage } from "@enmesh/shared";
 import {
   apiKeys,
   creatorLinks,
@@ -705,6 +707,112 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       Object.assign(config.typesafe, previous);
       await withOrgTx(orgAId, tx => tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgAId)));
       await withOrgTx(orgBId, tx => tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgBId)));
+    }
+  });
+
+  it("suggests pack roles locally, gates Jev, and applies only reviewed current members", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "enmesh-pack-roles-"));
+    const previous = { derivativesDir: config.derivativesDir, typesafe: { ...config.typesafe } };
+    config.derivativesDir = root;
+    Object.assign(config.typesafe, { apiKey: "fixture-key", baseUrl: "https://api.typesafe.ai" });
+    const id = crypto.randomUUID();
+    const preview = crypto.randomUUID();
+    const key = `thumbnails/${orgAId}/${preview}.webp`;
+    const common = { orgId: orgAId, storageSourceId: orgARoSourceId, category: "mesh", format: "stl", sha256: "fixture-sha" };
+    const inputs = [
+      { filename: "main.stl", relativePath: "main.stl" },
+      { filename: "body.stl", relativePath: "pack.zip", innerPath: "no supports/body.stl" },
+      { filename: "body_pre-supported.stl", relativePath: "body_pre-supported.stl" },
+      { filename: "gear.stl", relativePath: "components/gear.stl" },
+      { filename: "license.pdf", relativePath: "license.pdf", category: "document", format: "pdf" },
+      { filename: "render.png", relativePath: "render.png", category: "media", format: "png" },
+      { filename: "build.3mf", relativePath: "build.3mf", format: "3mf", extractedMetaJson: { slicerName: "OrcaSlicer" } },
+      { filename: "X012.stl", relativePath: "private-root/a/b/c/d/X012.stl", id: preview, thumbnailKey: key },
+      { filename: "legacy.stl", relativePath: "legacy.stl" },
+      { filename: "hidden.stl", relativePath: "hidden.stl", isHidden: true },
+      ...Array.from({ length: 20 }, (_, i) => ({ filename: `raw-${i}.stl`, relativePath: `raw-${i}.stl` })),
+    ];
+    const request = (suffix = "", method = "GET", body?: unknown, token = orgAFullKey) =>
+      app.request(`/api/v1/model-sets/${id}/pack-roles${suffix}`, {
+        method, headers: { "X-API-Key": token, "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    const enable = () => withOrgTx(orgAId, tx => tx.insert(workspaceSettings).values({
+      orgId: orgAId, settingsJson: { aiEnabled: true, jevPackClassificationEnabled: true },
+    }));
+    const mock = vi.fn<FetchLike>(async (url, init) => {
+      expect(url).toBe("https://api.typesafe.ai/v1/systemone");
+      expect(new Headers(init?.headers).get("TypeSafe-Danger-Zone-Images")).toBe("true");
+      const body = JSON.parse(String(init?.body)) as SystemOneRequestBody;
+      expect(Object.keys(body.assets!)).toHaveLength(1);
+      expect(body.questions.file_7).toMatchObject({ type: "choice" });
+      expect(body.questions.file_8).toBeUndefined();
+      expect(body.questions.file_9).toBeDefined();
+      expect(JSON.stringify(body.state)).not.toMatch(/private-root|hidden.stl|raw-19.stl/);
+      const bytes = Buffer.from(Object.values(body.assets!)[0]!.data_base64, "base64");
+      expect(await sharp(bytes).metadata()).toMatchObject({ format: "jpeg", width: 512, height: 512 });
+      return Response.json({ answers: {
+        file_7: { type: "choice", choice: "assembly_component", confidence: .9, probabilities: { assembly_component: .92 } },
+        file_9: { type: "choice", choice: "printable_primary", confidence: .3, probabilities: { printable_primary: .51 } },
+        unexpected: { type: "choice", choice: "presupported_variant", confidence: 1, probabilities: { presupported_variant: 1 } },
+      } });
+    });
+    vi.stubGlobal("fetch", mock);
+    try {
+      await fs.mkdir(path.dirname(path.join(root, key)), { recursive: true });
+      await sharp({ create: { width: 300, height: 300, channels: 3, background: "#334499" } })
+        .webp().toFile(path.join(root, key));
+      await withOrgTx(orgAId, async tx => {
+        const files = await tx.insert(fileEntries).values(inputs.map(row => ({ ...common, ...row }))).returning({ id: fileEntries.id });
+        await tx.insert(modelSets).values({ id, orgId: orgAId, name: "Pack classification fixture" });
+        await tx.insert(modelSetItems).values(files.map((file, i) => ({
+          modelSetId: id, fileEntryId: file.id, role: i === 8 ? "reference" : "part", sortOrder: i,
+        })));
+      });
+      const response = await request();
+      expect(response.status).toBe(200);
+      const page = await response.json() as PackRolePage;
+      expect(page).toMatchObject({ total: inputs.length - 1, canEdit: true, jevEnabled: false });
+      expect(page.members).toHaveLength(PACK_ROLE_PAGE_SIZE);
+      expect(page.members.slice(0, 7).map(row => row.suggestion?.role)).toEqual([
+        "printable_primary", "unsupported_variant", "presupported_variant", "assembly_component",
+        "license_or_docs", "render_photo", "slicer_project",
+      ]);
+      expect(page.members[8]).toMatchObject({ role: "reference", suggestion: null });
+      expect((await request("/suggest", "POST")).status).toBe(403);
+      expect((await request("", "GET", undefined, orgBFullKey)).status).toBe(404);
+      const second = await (await request(`?offset=${PACK_ROLE_PAGE_SIZE}`)).json() as PackRolePage;
+      expect(second.members).toHaveLength(inputs.length - 1 - PACK_ROLE_PAGE_SIZE);
+      expect(mock).not.toHaveBeenCalled();
+      await enable();
+      const result = await (await request("/suggest", "POST")).json() as { members: PackRolePage["members"]; status: string };
+      expect(result).toMatchObject({ status: "complete" });
+      expect(result.members[7]).toMatchObject({ id: preview, role: "part", suggestion: { role: "assembly_component", source: "jev" } });
+      expect(result.members[9]?.suggestion).toBeNull();
+      expect(mock).toHaveBeenCalledTimes(1);
+      mock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      expect(await (await request("/suggest", "POST")).json()).toMatchObject({ status: "unavailable", members: page.members });
+      const firstChange = { id: page.members[0]!.id, revision: page.members[0]!.revision, role: "printable_primary" };
+      const secondChange = { id: preview, revision: page.members[7]!.revision, role: "assembly_component" };
+      expect((await request("", "PUT", [firstChange], orgAReadKey)).status).toBe(403);
+      await withOrgTx(orgAId, tx => tx.update(fileEntries).set({ sha256: "new-file-version" }).where(eq(fileEntries.id, preview)));
+      expect((await request("", "PUT", [firstChange, secondChange])).status).toBe(409);
+      expect((await (await request()).json() as PackRolePage).members[0]!.role).toBe("part");
+      expect(await (await request("", "PUT", [firstChange])).json()).toEqual({ saved: 1 });
+      const stored = await (await request()).json() as PackRolePage;
+      expect(stored.members[0]).toMatchObject({ role: "printable_primary", suggestion: null });
+      expect(stored.members[8]).toMatchObject({ role: "reference" });
+    } finally {
+      vi.unstubAllGlobals();
+      config.derivativesDir = previous.derivativesDir;
+      Object.assign(config.typesafe, previous.typesafe);
+      await withOrgTx(orgAId, async tx => {
+        await tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgAId));
+        await tx.delete(modelSets).where(eq(modelSets.id, id));
+        await tx.delete(fileEntries).where(and(eq(fileEntries.orgId, orgAId), eq(fileEntries.storageSourceId, orgARoSourceId),
+          inArray(fileEntries.relativePath, inputs.map(input => input.relativePath))));
+      });
+      await fs.rm(root, { recursive: true, force: true });
     }
   });
 
