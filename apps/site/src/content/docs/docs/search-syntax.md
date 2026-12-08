@@ -22,13 +22,14 @@ In the catalog search bar, you can combine text, quoted phrases, and filters.
 
 Choose **Relevance** to use PostgreSQL full-text ranking alongside filename and path matches. Your filters still apply.
 
-If you want to find files by meaning, configure an Ollama embedding model on a host that Enmesh Hub can reach.
-Set `ENMESH_OLLAMA_BASE_URL` on the Hub server to that Ollama origin. The default is `http://localhost:11434`.
-In **Settings → AI & Semantic Search**, enable workspace AI, choose Ollama, and enter the same origin and model name.
-Save the settings and choose **Update search index**. Run this again after you add or rename files.
+To find files by meaning, choose Ollama, Gemini, or OpenRouter in **Settings → AI & Semantic Search**.
+For Ollama, set `ENMESH_OLLAMA_BASE_URL` on the Hub server. Enter the same origin and a model name in the Hub.
+For Gemini or OpenRouter, save your key in **Workspace provider keys** and choose an embedding model.
+Enable workspace AI and save. Select **Update search index**.
+If you add or rename files, update the index again. If you change the provider or model, update the index for that choice.
 
-The index sends filenames and paths to Ollama. It stores the resulting vectors in PostgreSQL.
-If Ollama is disabled or unavailable, **Relevance** uses text search. If the server also enables Jev, it can reorder the first 30 matches in an AI-enabled workspace.
+The Hub sends file names and paths to the selected service during indexing. It sends search terms during Relevance search and stores the index in PostgreSQL.
+If AI is off or the provider is unavailable, **Relevance** uses text search. If the server enables Jev, it can reorder the first 30 matches in an AI-enabled workspace.
 
 ## Search by thumbnail caption
 
@@ -54,7 +55,7 @@ Set a private `BETTER_AUTH_SECRET` on the Hub server. In **Settings → AI & Sem
 
 Select **Test saved key** to check access with the provider. The test sends the key to its provider. The Hub stores the keys encrypted. If you change `BETTER_AUTH_SECRET`, enter the keys again.
 
-The key controls prepare credentials for provider integrations. Use the separate search, caption, and Jev controls to choose how those features run.
+Semantic search can use saved Gemini and OpenRouter keys. Use the separate caption and Jev controls to choose how those features run.
 
 ## Example Queries
 

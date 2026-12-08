@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CAPTURE_SCOPE,
   LICENSE_TAXONOMY,
+  SEARCH_EMBEDDING_DEFAULT_MODELS,
   SLICER_PROTOCOLS,
   type AiProvider,
   type CommercialMembershipStatus,
@@ -1598,7 +1599,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
   const [jevPackClassificationEnabled, setJevPackClassificationEnabled] = useState(false);
   const [aiVisionProvider, setAiVisionProvider] = useState<"ollama" | "openai_compatible">("ollama");
   const [aiVisionModel, setAiVisionModel] = useState("llava:13b");
-  const [aiEmbeddingModel, setAiEmbeddingModel] = useState("nomic-embed-text");
+  const [aiEmbeddingModel, setAiEmbeddingModel] = useState<string>(SEARCH_EMBEDDING_DEFAULT_MODELS.ollama);
   const [aiApiKey, setAiApiKey] = useState("");
   const indexController = useRef<AbortController | null>(null);
   const workspaceId = wsQuery.data?.workspace.id;
@@ -1682,7 +1683,15 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
     onError: (error) => onNotify(error.message),
   });
   const canManageAi = wsQuery.data?.role === "owner" || wsQuery.data?.role === "admin";
-  const canIndex = canManageAi && wsQuery.data?.settings.aiEnabled && wsQuery.data.settings.aiProvider === "ollama";
+  const savedProvider = wsQuery.data?.settings.aiProvider;
+  const providerKeys = useQuery({
+    queryKey: ["workspace-provider-keys", workspaceId],
+    queryFn: api.workspaceProviderKeys,
+    enabled: canManageAi && !!workspaceId,
+  });
+  const savedCloudProvider = savedProvider === "gemini" || savedProvider === "openrouter";
+  const hasSearchKey = savedCloudProvider && providerKeys.data?.configured.includes(savedProvider) && providerKeys.data.storageReady;
+  const canIndex = canManageAi && wsQuery.data?.settings.aiEnabled && (savedProvider === "ollama" || hasSearchKey);
   const canQueueCaptions = canManageAi && wsQuery.data?.settings.aiEnabled && wsQuery.data.settings.aiVisionEnabled;
 
   return (
@@ -1692,7 +1701,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
           AI Tagging &amp; Semantic Search
         </h2>
         <p className="text-xs text-muted-foreground mt-1">
-          Full-text search works without AI. If you enable Ollama and index your files, Relevance also finds related names and paths.
+          Full-text search works without AI. An optional search index helps Relevance find related names and paths.
         </p>
       </div>
 
@@ -1702,7 +1711,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
             <div>
               <CardTitle>Enable workspace AI</CardTitle>
               <CardDescription>
-                With Ollama selected, updating the search index sends file names and paths to your configured Ollama service.
+                Ollama, Gemini, and OpenRouter can index files for search. Indexing sends file names and paths to the selected service.
               </CardDescription>
             </div>
             <Switch aria-label="Enable workspace AI" checked={aiEnabled} onCheckedChange={setAiEnabled} />
@@ -1720,16 +1729,18 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
                   setAiApiKey("");
                   if (next === "ollama") {
                     setAiBaseUrl("http://localhost:11434/v1");
-                    setAiEmbeddingModel("nomic-embed-text");
+                    setAiEmbeddingModel(SEARCH_EMBEDDING_DEFAULT_MODELS.ollama);
                   } else if (next === "openrouter") {
-                    setAiBaseUrl("https://openrouter.ai/api/v1");
+                    setAiEmbeddingModel(SEARCH_EMBEDDING_DEFAULT_MODELS.openrouter);
+                  } else if (next === "gemini") {
+                    setAiEmbeddingModel(SEARCH_EMBEDDING_DEFAULT_MODELS.gemini);
                   } else if (next === "openai") {
                     setAiBaseUrl("https://api.openai.com/v1");
                     setAiEmbeddingModel("text-embedding-3-small");
                   }
                 }}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label="Embedding provider">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1745,17 +1756,18 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
               </Select>
             </Field>
 
-            <Field label="Base URL">
+            {aiProvider !== "gemini" && aiProvider !== "openrouter" && <Field label="Base URL">
               <Input
                 spellCheck={false}
                 value={aiBaseUrl}
                 onChange={(e) => setAiBaseUrl(e.target.value)}
                 placeholder="http://localhost:11434/v1…"
               />
-            </Field>
+            </Field>}
 
             <Field label="Text embedding model (pgvector)">
               <Input
+                aria-label="Text embedding model"
                 spellCheck={false}
                 value={aiEmbeddingModel}
                 onChange={(e) => setAiEmbeddingModel(e.target.value)}
@@ -1900,6 +1912,9 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
         </CardFooter>
       </Card>
       {canManageAi && workspaceId && <WorkspaceProviderKeys key={workspaceId} orgId={workspaceId} />}
+      {canManageAi && wsQuery.data?.settings.aiEnabled && savedCloudProvider && !hasSearchKey && providerKeys.isSuccess && (
+        <p className="text-xs text-muted-foreground">Save a key for the selected search provider before updating its index.</p>
+      )}
       {canQueueCaptions && workspaceId && (
         <Button variant="outline" size="sm" onClick={() => queueCaptions.mutate(workspaceId)} disabled={queueCaptions.isPending}>
           {queueCaptions.isPending ? "Queueing captions…" : "Queue captions for existing thumbnails"}

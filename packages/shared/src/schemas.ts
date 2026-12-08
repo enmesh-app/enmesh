@@ -306,6 +306,12 @@ export const AiProviderSchema = z.enum([
 ]);
 export type AiProvider = z.infer<typeof AiProviderSchema>;
 
+export const SEARCH_EMBEDDING_DEFAULT_MODELS = {
+  ollama: "nomic-embed-text",
+  gemini: "gemini-embedding-001",
+  openrouter: "google/gemini-embedding-001",
+} as const;
+
 export const WorkspaceKeyProviderSchema = z.enum(["anthropic", "gemini", "openrouter"]);
 export type WorkspaceKeyProvider = z.infer<typeof WorkspaceKeyProviderSchema>;
 export const WORKSPACE_KEY_PROVIDER_NAMES: Record<WorkspaceKeyProvider, string> = {
@@ -344,7 +350,7 @@ export const WorkspaceSettingsSchema = z.object({
   jevPackClassificationEnabled: z.boolean().default(false),
   aiVisionProvider: z.enum(["ollama", "openai_compatible"]).default("ollama"),
   aiVisionModel: z.string().max(120).default("llava:13b"),
-  aiEmbeddingModel: z.string().max(120).default("nomic-embed-text"),
+  aiEmbeddingModel: z.string().max(120).default(SEARCH_EMBEDDING_DEFAULT_MODELS.ollama),
 });
 export type WorkspaceSettings = z.infer<typeof WorkspaceSettingsSchema>;
 
