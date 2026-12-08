@@ -141,8 +141,8 @@ settingsRoutes.post("/settings/workspace/search-index", async (c) => {
   if ((orgRole !== "owner" && orgRole !== "admin") || !hasRequiredScopes(principal, ["write"])) {
     return c.json({ error: "Workspace admin or owner permission required" }, 403);
   }
-  const provider = searchEmbeddingProvider(await loadSearchSettings(orgId));
-  if (!provider) return c.json({ error: "Enable workspace AI and set its Ollama URL to the server's Ollama URL." }, 409);
+  const provider = await searchEmbeddingProvider(orgId, await loadSearchSettings(orgId));
+  if (!provider) return c.json({ error: "Enable workspace AI and configure Ollama, Gemini, or OpenRouter for search." }, 409);
   try {
     return c.json(await indexSearchFiles(orgId, provider));
   } catch (error) {

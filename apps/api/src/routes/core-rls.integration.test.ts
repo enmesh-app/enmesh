@@ -899,6 +899,137 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     }
   });
 
+  it("uses saved Gemini and OpenRouter keys for separate search indexes with keyword fallback", async () => {
+    const secret = config.betterAuthSecret;
+    config.betterAuthSecret = crypto.randomBytes(32).toString("hex");
+    const fixture = { orgId: orgAId, storageSourceId: orgARoSourceId, category: "mesh", format: "stl" };
+    const [literal, related] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values([
+      { ...fixture, filename: "byokhinge-filename.stl", relativePath: "byokhinge-filename.stl" },
+      { ...fixture, filename: "byokpivot-filename.stl", relativePath: "byokpivot-filename.stl" },
+      { ...fixture, filename: "byokhinge-hidden.stl", relativePath: "byokhinge-hidden.stl", isHidden: true },
+    ]).returning({ id: fileEntries.id }));
+    const configure = (aiProvider: string, aiEmbeddingModel: string, aiEnabled = true) =>
+      app.request("/api/v1/settings/workspace", {
+        method: "PATCH", headers: { "X-API-Key": orgAFullKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ aiEnabled, aiProvider, aiEmbeddingModel, aiBaseUrl: "https://fixture-gateway.example/v1" }),
+      });
+    const credential = (provider: string, method: string, apiKey?: string, token = orgAFullKey) =>
+      app.request(`/api/v1/settings/workspace/providers/${provider}`, {
+        method, headers: { "X-API-Key": token, "Content-Type": "application/json" },
+        body: apiKey ? JSON.stringify({ apiKey }) : undefined,
+      });
+    const index = (key = orgAFullKey) => app.request("/api/v1/settings/workspace/search-index", {
+      method: "POST", headers: { "X-API-Key": key },
+    });
+    async function indexAll() {
+      for (let batch = 0; batch < 6; batch += 1) {
+        const res = await index();
+        expect(res.status).toBe(200);
+        if (!(await res.json() as { hasMore: boolean }).hasMore) return;
+      }
+      throw new Error("The fixture search index did not finish.");
+    }
+    async function search() {
+      const params = new URLSearchParams({ q: "byokhinge format:stl", sort: "relevance" });
+      const res = await app.request(`/api/v1/files?${params}`, { headers: { "X-API-Key": orgAReadKey } });
+      expect(res.status).toBe(200);
+      return res.json() as Promise<{ items: { id: string }[]; semantic: boolean; total: number }>;
+    }
+    const vector = (text: string) => /byokhinge|byokpivot/.test(text) ? [1, 0, 0] : [0, 1, 0];
+    const geminiKey = "fixture-gemini-search";
+    const routerKey = "fixture-openrouter-search";
+    const rotated = "fixture-openrouter-rotated-search";
+    const geminiEndpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents";
+    const routerEndpoint = "https://openrouter.ai/api/v1/embeddings";
+    const routerModel = "google/gemini-embedding-001";
+    const mock = vi.fn<FetchLike>(async (url, init) => {
+      expect(init?.redirect).toBe("error");
+      expect(init?.method).toBe("POST");
+      const headers = new Headers(init?.headers);
+      if (url === geminiEndpoint) {
+        expect(headers.get("x-goog-api-key")).toBe(geminiKey);
+        expect(headers.has("authorization")).toBe(false);
+        const { requests } = JSON.parse(String(init?.body)) as {
+          requests: { model: string; taskType: string; content: { parts: { text: string }[] } }[];
+        };
+        for (const row of requests) {
+          expect(row.model).toBe("models/gemini-embedding-001");
+          const text = row.content.parts[0]!.text;
+          expect(row.taskType).toBe(text === "byokhinge" ? "RETRIEVAL_QUERY" : "RETRIEVAL_DOCUMENT");
+          expect(text).not.toContain("byokhinge-hidden");
+        }
+        return Response.json({ embeddings: requests.map(row => ({ values: vector(row.content.parts[0]!.text) })) });
+      }
+      expect(url).toBe(routerEndpoint);
+      expect(headers.get("authorization")).toBe(`Bearer ${rotated}`);
+      const { model, input, encoding_format } = JSON.parse(String(init?.body)) as {
+        model: string; input: string[]; encoding_format: string;
+      };
+      expect(model).toBe(routerModel);
+      expect(encoding_format).toBe("float");
+      expect(input.join()).not.toContain("byokhinge-hidden");
+      return Response.json({ data: input.map((text, i) => ({ index: i, embedding: vector(text) })).reverse() });
+    });
+    vi.stubGlobal("fetch", mock);
+    const keyword = { items: [{ id: literal!.id }], total: 1, semantic: false };
+    try {
+      expect((await configure("gemini", "models/gemini-embedding-001")).status).toBe(200);
+      expect((await credential("gemini", "PUT", "fixture-other-workspace-key", orgBFullKey)).status).toBe(200);
+      expect((await index()).status).toBe(409);
+      expect(await search()).toMatchObject(keyword);
+      expect((await credential("gemini", "PUT", geminiKey)).status).toBe(200);
+      expect((await index(orgAReadKey)).status).toBe(403);
+      expect(await search()).toMatchObject(keyword);
+      expect(mock).not.toHaveBeenCalled();
+
+      await indexAll();
+      const semantic = { items: [{ id: literal!.id }, { id: related!.id }], total: 2, semantic: true };
+      expect(await search()).toMatchObject(semantic);
+      mock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      expect(await search()).toMatchObject(keyword);
+      expect(await (await index()).json()).toMatchObject({ indexed: 0, hasMore: false });
+
+      expect((await configure("openrouter", routerModel)).status).toBe(200);
+      expect((await credential("openrouter", "PUT", routerKey)).status).toBe(200);
+      mock.mockClear();
+      expect(await search()).toMatchObject(keyword);
+      expect(mock).not.toHaveBeenCalled();
+      mock.mockImplementationOnce(async (url, init) => {
+        expect(url).toBe(routerEndpoint);
+        expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${routerKey}`);
+        const { input } = JSON.parse(String(init?.body)) as { input: string[] };
+        expect((await credential("openrouter", "PUT", rotated)).status).toBe(200);
+        return Response.json({ data: input.map((text, i) => ({ index: i, embedding: vector(text) })) });
+      });
+      const stale = await index();
+      expect(stale.status).toBe(502);
+      expect(await stale.json()).toMatchObject({ error: expect.stringContaining("changed during indexing") });
+      expect(await withOrgTx(orgAId, tx => tx.select({ id: aiEnrichments.id }).from(aiEnrichments)
+        .where(and(eq(aiEnrichments.orgId, orgAId), eq(aiEnrichments.provider, "openrouter"))))).toEqual([]);
+
+      await indexAll();
+      expect(await search()).toMatchObject(semantic);
+      mock.mockResolvedValueOnce(Response.json({ data: [{ index: 1, embedding: [1, 0, 0] }] }));
+      expect(await search()).toMatchObject(keyword);
+      expect((await credential("openrouter", "DELETE")).status).toBe(200);
+      mock.mockClear();
+      expect(await search()).toMatchObject(keyword);
+      expect((await index()).status).toBe(409);
+      expect((await configure("gemini", "gemini-embedding-001", false)).status).toBe(200);
+      expect(await search()).toMatchObject(keyword);
+      expect(mock).not.toHaveBeenCalled();
+    } finally {
+      config.betterAuthSecret = secret;
+      vi.unstubAllGlobals();
+      await withOrgTx(orgBId, tx => tx.delete(workspaceProviderKeys).where(eq(workspaceProviderKeys.orgId, orgBId)));
+      await withOrgTx(orgAId, async tx => {
+        await tx.delete(workspaceProviderKeys).where(eq(workspaceProviderKeys.orgId, orgAId));
+        await tx.delete(aiEnrichments).where(and(eq(aiEnrichments.orgId, orgAId), inArray(aiEnrichments.provider, ["gemini", "openrouter"])));
+        await tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgAId));
+      });
+    }
+  });
+
   it("paginates the full relevance result set with Jev on, off, and unavailable", async () => {
     await withOrgTx(orgAId, tx => tx.insert(workspaceSettings).values({
       orgId: orgAId, settingsJson: { aiEnabled: true },

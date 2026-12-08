@@ -9,13 +9,13 @@ const RRF_RANK_CONSTANT = 60;
 export async function embedSearchQuery(orgId: string, provider: SearchEmbeddingProvider, query: string) {
   if (query.length > 1000) return undefined;
   const [indexed] = await withOrgTx(orgId, tx => tx.select({ id: aiEnrichments.id }).from(aiEnrichments)
-    .where(and(eq(aiEnrichments.orgId, orgId), eq(aiEnrichments.provider, "ollama"),
+    .where(and(eq(aiEnrichments.orgId, orgId), eq(aiEnrichments.provider, provider.name),
       eq(aiEnrichments.model, provider.model), isNotNull(aiEnrichments.fileEntryId), isNotNull(aiEnrichments.embedding)))
     .limit(1));
   if (!indexed) return undefined;
   try {
     const [vector] = await embedSearchText(provider, [query], "search_query", 4_000);
-    return vector && { model: provider.model, vector };
+    return vector && { name: provider.name, model: provider.model, vector };
   } catch (error) {
     if (!(error instanceof SearchEmbeddingError)) throw error;
     return undefined;
@@ -29,7 +29,7 @@ export async function findHybridPage(tx: OrgTx, options: {
   filters?: SQL;
   lexicalWhere?: SQL;
   lexicalOrder: SQL[];
-  embedding: { model: string; vector: number[] };
+  embedding: Pick<SearchEmbeddingProvider, "name" | "model"> & { vector: number[] };
   limit: number;
   offset: number;
 }) {
@@ -47,7 +47,7 @@ export async function findHybridPage(tx: OrgTx, options: {
       JOIN ${aiEnrichments} ON ${aiEnrichments.orgId} = ${fileEntries.orgId}
         AND ${aiEnrichments.fileEntryId} = ${fileEntries.id}
       WHERE ${filters} AND ${aiEnrichments.embedding} IS NOT NULL
-        AND ${aiEnrichments.provider} = 'ollama' AND ${aiEnrichments.model} = ${embedding.model}
+        AND ${aiEnrichments.provider} = ${embedding.name} AND ${aiEnrichments.model} = ${embedding.model}
         AND (${aiEnrichments.searchSourceHash} IS NULL OR ${aiEnrichments.searchSourceHash} = ${searchSourceHash})
       GROUP BY ${fileEntries.id}
       HAVING min(${distance}) <= ${MAX_COSINE_DISTANCE}

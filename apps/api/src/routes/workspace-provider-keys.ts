@@ -1,7 +1,7 @@
 import { WorkspaceKeyProviderSchema, WorkspaceProviderKeySchema, type WorkspaceProviderKeyStatus, type WorkspaceProviderKeyTest } from "@enmesh/shared";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
-import { providerKeyEncryptionKey, sealProviderKey, testWorkspaceProviderKey, unsealProviderKey } from "../ai/workspace-provider-keys.js";
+import { providerKeyEncryptionKey, readWorkspaceProviderKey, sealProviderKey, testWorkspaceProviderKey } from "../ai/workspace-provider-keys.js";
 import { hasRequiredScopes, type AppVariables } from "../auth/middleware.js";
 import { config } from "../config.js";
 import { withOrgTx, workspaceProviderKeys } from "../db/index.js";
@@ -59,11 +59,7 @@ workspaceProviderKeyRoutes.post("/:provider/test", async c => {
   const parsed = WorkspaceKeyProviderSchema.safeParse(c.req.param("provider"));
   if (!parsed.success) return c.json({ error: "Provider not supported." }, 404);
   const provider = parsed.data;
-  const [row] = await withOrgTx(orgId, tx => tx.select({ encryptedKey: workspaceProviderKeys.encryptedKey })
-    .from(workspaceProviderKeys).where(and(eq(workspaceProviderKeys.orgId, orgId), eq(workspaceProviderKeys.provider, provider))));
-  if (!row) return c.json<WorkspaceProviderKeyTest>({ status: "missing" });
-  const key = providerKeyEncryptionKey(config.betterAuthSecret);
-  const apiKey = key && unsealProviderKey(key, orgId, provider, row.encryptedKey);
-  if (!apiKey) return c.json<WorkspaceProviderKeyTest>({ status: "unreadable" });
-  return c.json(await testWorkspaceProviderKey(provider, apiKey));
+  const stored = await withOrgTx(orgId, tx => readWorkspaceProviderKey(tx, orgId, provider));
+  if (stored.status !== "available") return c.json<WorkspaceProviderKeyTest>({ status: stored.status });
+  return c.json(await testWorkspaceProviderKey(provider, stored.apiKey));
 });

@@ -1,5 +1,8 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import type { WorkspaceKeyProvider, WorkspaceProviderKeyTest } from "@enmesh/shared";
+import { and, eq } from "drizzle-orm";
+import { config } from "../config.js";
+import { withOrgTx, workspaceProviderKeys } from "../db/index.js";
 
 const context = "enmesh.workspace-provider-keys.v1";
 const defaults = new Set([
@@ -38,6 +41,18 @@ export function unsealProviderKey(key: Buffer, orgId: string, provider: Workspac
   } catch {
     return undefined;
   }
+}
+
+type OrgTx = Parameters<Parameters<typeof withOrgTx>[1]>[0];
+
+export async function readWorkspaceProviderKey(tx: OrgTx, orgId: string, provider: WorkspaceKeyProvider, lock = false) {
+  const statement = tx.select({ encryptedKey: workspaceProviderKeys.encryptedKey }).from(workspaceProviderKeys)
+    .where(and(eq(workspaceProviderKeys.orgId, orgId), eq(workspaceProviderKeys.provider, provider)));
+  const [row] = await (lock ? statement.for("share") : statement);
+  if (!row) return { status: "missing" } as const;
+  const key = providerKeyEncryptionKey(config.betterAuthSecret);
+  const apiKey = key && unsealProviderKey(key, orgId, provider, row.encryptedKey);
+  return apiKey ? { status: "available", apiKey } as const : { status: "unreadable" } as const;
 }
 
 const providerTests: Record<WorkspaceKeyProvider, { url: string; headers: (key: string) => Record<string, string> }> = {

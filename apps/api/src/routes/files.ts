@@ -359,7 +359,7 @@ fileRoutes.get("/", async (c) => {
   const orderBy = rankByRelevance
     ? [desc(catalogSearchRank(ast.terms)), ...(lexical?.rank ? [desc(lexical.rank)] : []), orderByClause, asc(fileEntries.id)]
     : [orderByClause, asc(fileEntries.id)];
-  const provider = lexical?.rank && ast.terms.every(term => !/\s/.test(term)) ? searchEmbeddingProvider(settings) : undefined;
+  const provider = lexical?.rank && ast.terms.every(term => !/\s/.test(term)) ? await searchEmbeddingProvider(orgId, settings) : undefined;
   const embedding = provider ? await embedSearchQuery(orgId, provider, ast.terms.join(" ")) : undefined;
   // Pages that overlap the shortlist need its full order and any requested tail rows.
   const useRerank = rankByRelevance && settings?.aiEnabled && config.typesafe.rerankEnabled &&
