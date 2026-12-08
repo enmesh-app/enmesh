@@ -306,6 +306,25 @@ export const AiProviderSchema = z.enum([
 ]);
 export type AiProvider = z.infer<typeof AiProviderSchema>;
 
+export const WorkspaceKeyProviderSchema = z.enum(["anthropic", "gemini", "openrouter"]);
+export type WorkspaceKeyProvider = z.infer<typeof WorkspaceKeyProviderSchema>;
+export const WORKSPACE_KEY_PROVIDER_NAMES: Record<WorkspaceKeyProvider, string> = {
+  anthropic: "Anthropic",
+  gemini: "Gemini",
+  openrouter: "OpenRouter",
+};
+
+export const WorkspaceProviderKeySchema = z.object({
+  apiKey: z.string().trim().min(1).max(500).regex(/^[!-~]+$/),
+});
+export type WorkspaceProviderKeyStatus = {
+  storageReady: boolean;
+  configured: WorkspaceKeyProvider[];
+};
+export type WorkspaceProviderKeyTest = {
+  status: "valid" | "rejected" | "unavailable" | "missing" | "unreadable";
+};
+
 export const WorkspaceSettingsSchema = z.object({
   description: z.string().max(1000).default(""),
   publicCatalogEnabled: z.boolean().default(false),

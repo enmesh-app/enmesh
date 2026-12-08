@@ -27,6 +27,7 @@ import {
   users,
   withOrgTx,
   workspaceSettings,
+  workspaceProviderKeys,
   aiEnrichments,
 } from "../db/index.js";
 import { runMigrations } from "../db/migrate.js";
@@ -813,6 +814,88 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
           inArray(fileEntries.relativePath, inputs.map(input => input.relativePath))));
       });
       await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("isolates workspace provider keys, encrypts them, and tests credentials without model requests", async () => {
+    const savedSecret = config.betterAuthSecret;
+    const prefix = "/api/v1/settings/workspace/providers";
+    const synthetic = {
+      anthropic: "fixture-anthropic-key",
+      gemini: "fixture-gemini-key",
+      openrouter: "fixture-openrouter-key",
+    };
+    const rotated = "fixture-openrouter-rotated";
+    const request = (suffix = "", method = "GET", body?: unknown, token = orgAFullKey) => app.request(`${prefix}${suffix}`, {
+      method, headers: { "X-API-Key": token, "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const mock = vi.fn<FetchLike>(async (url, init) => {
+      expect(init).toMatchObject({ method: "GET", redirect: "error" });
+      expect(init?.body).toBeUndefined();
+      const headers = new Headers(init?.headers);
+      switch (url) {
+        case "https://api.anthropic.com/v1/models?limit=1":
+          expect(headers.get("x-api-key")).toBe(synthetic.anthropic);
+          expect(headers.get("anthropic-version")).toBe("2026-10-21");
+          return Response.json({ data: [{ id: "fixture" }] });
+        case "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1":
+          expect(headers.get("x-goog-api-key")).toBe(synthetic.gemini);
+          return Response.json({ error: "Fixture provider response" }, { status: 400 });
+        case "https://openrouter.ai/api/v1/key":
+          expect(headers.get("authorization")).toBe(`Bearer ${rotated}`);
+          return Response.json({ data: { label: "fixture" } });
+        default:
+          throw new Error("Unexpected provider origin.");
+      }
+    });
+    vi.stubGlobal("fetch", mock);
+    try {
+      config.betterAuthSecret = "change-me-to-a-random-32-byte-secret-in-production";
+      expect((await request("/anthropic", "PUT", { apiKey: synthetic.anthropic })).status).toBe(409);
+      config.betterAuthSecret = crypto.randomBytes(32).toString("hex");
+      expect(await (await request()).json()).toEqual({ storageReady: true, configured: [] });
+      expect((await request("", "GET", undefined, orgAReadKey)).status).toBe(403);
+      expect((await request("/gemini", "PUT", { apiKey: "fixture key with spaces" })).status).toBe(400);
+      expect((await request("/anthropic", "PUT", { apiKey: synthetic.anthropic }, orgAReadKey)).status).toBe(403);
+      for (const [provider, apiKey] of Object.entries(synthetic)) {
+        const saved = await request(`/${provider}`, "PUT", { apiKey });
+        expect(saved.status).toBe(200);
+        expect(await saved.json()).toEqual({ configured: true });
+      }
+      const list = await request();
+      expect(list.headers.get("cache-control")).toBe("no-store");
+      expect(await list.json()).toEqual({ storageReady: true, configured: Object.keys(synthetic) });
+      expect(await (await request("", "GET", undefined, orgBFullKey)).json()).toEqual({ storageReady: true, configured: [] });
+      expect(await (await request("/anthropic/test", "POST", undefined, orgBFullKey)).json()).toEqual({ status: "missing" });
+      expect(mock).not.toHaveBeenCalled();
+      const before = await withOrgTx(orgAId, tx => tx.select().from(workspaceProviderKeys).where(eq(workspaceProviderKeys.orgId, orgAId)));
+      expect(before).toHaveLength(3);
+      for (const row of before) {
+        expect(row.encryptedKey).toMatch(/^v1:/);
+        expect(row.encryptedKey).not.toContain(synthetic[row.provider]);
+      }
+      // A ciphertext copied between workspaces cannot be opened in the other workspace.
+      const anthropic = before.find(row => row.provider === "anthropic")!;
+      await withOrgTx(orgBId, tx => tx.insert(workspaceProviderKeys).values({ ...anthropic, orgId: orgBId }));
+      expect(await (await request("/anthropic/test", "POST", undefined, orgBFullKey)).json()).toEqual({ status: "unreadable" });
+      expect(mock).not.toHaveBeenCalled();
+      expect((await request("/openrouter", "PUT", { apiKey: rotated })).status).toBe(200);
+      expect(await (await request("/anthropic/test", "POST")).json()).toEqual({ status: "valid" });
+      expect(await (await request("/gemini/test", "POST")).json()).toEqual({ status: "rejected" });
+      expect(await (await request("/openrouter/test", "POST")).json()).toEqual({ status: "valid" });
+      mock.mockRejectedValueOnce(new Error("Fixture network details"));
+      expect(await (await request("/openrouter/test", "POST")).json()).toEqual({ status: "unavailable" });
+      expect((await request("/gemini", "DELETE")).status).toBe(200);
+      expect(await (await request("/gemini/test", "POST")).json()).toEqual({ status: "missing" });
+      expect(await (await request()).json()).toEqual({ storageReady: true, configured: ["anthropic", "openrouter"] });
+      expect(mock).toHaveBeenCalledTimes(4);
+    } finally {
+      config.betterAuthSecret = savedSecret;
+      vi.unstubAllGlobals();
+      for (const orgId of [orgAId, orgBId]) {
+        await withOrgTx(orgId, tx => tx.delete(workspaceProviderKeys).where(eq(workspaceProviderKeys.orgId, orgId)));
+      }
     }
   });
 

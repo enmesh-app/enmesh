@@ -41,6 +41,9 @@ import type {
   UsageRightsStatus,
   UserPreferences,
   WorkspaceSettings,
+  WorkspaceKeyProvider,
+  WorkspaceProviderKeyStatus,
+  WorkspaceProviderKeyTest,
 } from "@enmesh/shared";
 
 let activeOrgId: string | null = null;
@@ -371,6 +374,15 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(patch),
     }),
+  workspaceProviderKeys: () => apiFetch<WorkspaceProviderKeyStatus>("/api/v1/settings/workspace/providers"),
+  saveWorkspaceProviderKey: (provider: WorkspaceKeyProvider, apiKey: string) =>
+    apiFetch<{ configured: true }>(`/api/v1/settings/workspace/providers/${provider}`, {
+      method: "PUT", body: JSON.stringify({ apiKey }),
+    }),
+  removeWorkspaceProviderKey: (provider: WorkspaceKeyProvider) =>
+    apiFetch<{ configured: false }>(`/api/v1/settings/workspace/providers/${provider}`, { method: "DELETE" }),
+  testWorkspaceProviderKey: (provider: WorkspaceKeyProvider) =>
+    apiFetch<WorkspaceProviderKeyTest>(`/api/v1/settings/workspace/providers/${provider}/test`, { method: "POST" }),
   indexWorkspaceSearch: (orgId: string, signal: AbortSignal) =>
     apiFetch<{ indexed: number; hasMore: boolean }>("/api/v1/settings/workspace/search-index", {
       method: "POST", headers: { "X-Enmesh-Org-Id": orgId }, signal,
