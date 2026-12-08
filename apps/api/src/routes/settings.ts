@@ -11,6 +11,7 @@ import {
 } from "@enmesh/shared";
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
 import { indexSearchFiles, loadSearchSettings, searchEmbeddingProvider, SearchEmbeddingError } from "../ai/search-embeddings.js";
+import { workspaceProviderKeyRoutes } from "./workspace-provider-keys.js";
 import {
   db,
   integrationConnections,
@@ -25,6 +26,7 @@ import {
 export const settingsRoutes = new Hono<{ Variables: AppVariables }>();
 
 settingsRoutes.use("*", requireAuth);
+settingsRoutes.route("/settings/workspace/providers", workspaceProviderKeyRoutes);
 
 // =============================================================================
 // User Profile & Personal Preferences

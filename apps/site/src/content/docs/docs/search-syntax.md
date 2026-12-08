@@ -48,6 +48,14 @@ In **Creators & Licensors**, select two creator records and link them for search
 
 If the Hub server has a TypeSafe API key, enable workspace AI and **Jev creator matching** in **Settings → AI & Semantic Search**. Select the save button. In the creator panel, select **Compare creators with Jev**. Enmesh sends the selected names and supported platform profiles. If Jev recommends a match and both records use the same platform profile, Enmesh links the pair. If Jev is unavailable, you can still link the records manually.
 
+## Save and test provider keys
+
+Set a private `BETTER_AUTH_SECRET` on the Hub server. In **Settings → AI & Semantic Search**, open **Workspace provider keys**. Workspace owners and administrators can save separate Anthropic, Gemini, and OpenRouter keys.
+
+Select **Test saved key** to check access with the provider. The test sends the key to its provider. The Hub stores the keys encrypted. If you change `BETTER_AUTH_SECRET`, enter the keys again.
+
+The key controls prepare credentials for provider integrations. Use the separate search, caption, and Jev controls to choose how those features run.
+
 ## Example Queries
 
 ```text

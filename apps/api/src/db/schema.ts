@@ -18,7 +18,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { DimensionsMm, ExtractedMeta } from "@enmesh/shared";
+import type { DimensionsMm, ExtractedMeta, WorkspaceKeyProvider } from "@enmesh/shared";
 
 const pgVector = customType<{ data: number[]; driverData: string; config: { dimensions: number } }>(
   {
@@ -81,6 +81,15 @@ export const workspaceSettings = pgTable("workspace_settings", {
   aiApiKeySecret: text("ai_api_key_secret"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const workspaceProviderKeys = pgTable("workspace_provider_keys", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  provider: text("provider").$type<WorkspaceKeyProvider>().notNull(),
+  encryptedKey: text("encrypted_key").notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.orgId, t.provider] }),
+  check("workspace_provider_keys_provider_check", sql`${t.provider} IN ('anthropic', 'gemini', 'openrouter')`),
+]);
 
 export const sessions = pgTable("sessions", {
   id: text("id").primaryKey(),

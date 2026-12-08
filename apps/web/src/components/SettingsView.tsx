@@ -54,6 +54,7 @@ import {
 } from "lucide-react";
 import { api, type JobDto, type StorageSourceDto } from "../lib/api.js";
 import { CreatorLinks } from "./CreatorLinks.js";
+import { WorkspaceProviderKeys } from "./WorkspaceProviderKeys.js";
 
 export type SettingsSection =
   | "profile"
@@ -1620,7 +1621,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
   }, [wsQuery.data]);
 
   const saveAi = useMutation({
-    mutationFn: (opts?: { clearKey?: boolean }) =>
+    mutationFn: () =>
       api.updateWorkspaceSettings({
         aiEnabled,
         aiProvider: aiEnabled ? aiProvider : "none",
@@ -1632,8 +1633,8 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
         aiVisionProvider,
         aiVisionModel,
         aiEmbeddingModel,
-        ...(aiApiKey.trim() ? { aiApiKey: aiApiKey.trim() } : {}),
-        ...(opts?.clearKey ? { clearAiApiKey: true } : {}),
+        ...((aiProvider === "openai" || aiProvider === "openai_compatible") && aiApiKey.trim()
+          ? { aiApiKey: aiApiKey.trim() } : {}),
       }),
     onSuccess: () => {
       setAiApiKey("");
@@ -1642,6 +1643,15 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
       void queryClient.invalidateQueries({ queryKey: ["creators"] });
       void queryClient.invalidateQueries({ queryKey: ["pack-roles"] });
       onNotify("AI configuration saved");
+    },
+    onError: (error) => onNotify(error.message),
+  });
+  const clearLegacyKey = useMutation({
+    mutationFn: () => api.updateWorkspaceSettings({ clearAiApiKey: true }),
+    onSuccess: () => {
+      setAiApiKey("");
+      void queryClient.invalidateQueries({ queryKey: ["workspace-settings"] });
+      onNotify("Legacy key removed");
     },
     onError: (error) => onNotify(error.message),
   });
@@ -1707,6 +1717,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
                 onValueChange={(v) => {
                   const next = v as AiProvider;
                   setAiProvider(next);
+                  setAiApiKey("");
                   if (next === "ollama") {
                     setAiBaseUrl("http://localhost:11434/v1");
                     setAiEmbeddingModel("nomic-embed-text");
@@ -1753,9 +1764,9 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
             </Field>
           </div>
 
-          {aiProvider !== "ollama" && (
+          {canManageAi && (aiProvider === "openai" || aiProvider === "openai_compatible") && (
             <Field
-              label="Provider API key"
+              label="Legacy API key"
               description={
                 wsQuery.data?.aiApiKeyConfigured
                   ? "An API key is stored server-side. Enter a new value to rotate it."
@@ -1775,13 +1786,21 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => saveAi.mutate({ clearKey: true })}
+                    onClick={() => clearLegacyKey.mutate()}
                   >
                     Clear Key
                   </Button>
                 )}
               </div>
             </Field>
+          )}
+          {canManageAi && wsQuery.data?.aiApiKeyConfigured && aiProvider !== "openai" && aiProvider !== "openai_compatible" && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">Earlier settings saved a single workspace key.</p>
+              <Button variant="outline" size="sm" disabled={clearLegacyKey.isPending} onClick={() => clearLegacyKey.mutate()}>
+                Remove legacy key
+              </Button>
+            </div>
           )}
         </CardContent>
 
@@ -1872,14 +1891,15 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
         <CardFooter>
           <div className="flex items-center gap-2">
             <Badge tone={aiEnabled ? "success" : "neutral"}>
-              {aiEnabled ? `Active: ${aiProvider}` : "Disabled"}
+              {aiEnabled ? "Workspace AI enabled" : "Disabled"}
             </Badge>
           </div>
-          <Button size="sm" onClick={() => saveAi.mutate({})} disabled={!canManageAi || saveAi.isPending || (aiEnabled && aiVisionEnabled && !aiVisionModel.trim())}>
+          <Button size="sm" onClick={() => saveAi.mutate()} disabled={!canManageAi || saveAi.isPending || (aiEnabled && aiVisionEnabled && !aiVisionModel.trim())}>
             {saveAi.isPending ? "Saving…" : "Save AI Config"}
           </Button>
         </CardFooter>
       </Card>
+      {canManageAi && workspaceId && <WorkspaceProviderKeys key={workspaceId} orgId={workspaceId} />}
       {canQueueCaptions && workspaceId && (
         <Button variant="outline" size="sm" onClick={() => queueCaptions.mutate(workspaceId)} disabled={queueCaptions.isPending}>
           {queueCaptions.isPending ? "Queueing captions…" : "Queue captions for existing thumbnails"}
