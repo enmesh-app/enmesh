@@ -1247,7 +1247,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect((await configure("anthropic", "claude-fixture")).status).toBe(200);
       expect((await queue()).status).toBe(409);
       expect((await queue(orgAReadKey)).status).toBe(403);
-      expect(await runNextWorkspaceCaptionJob()).toBe(false);
+      expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(false);
       expect(mock).not.toHaveBeenCalled();
 
       const cases = [
@@ -1263,7 +1263,9 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         expect(first.status).toBe(202);
         expect(await first.json()).toEqual({ queued: 1 });
         expect(await (await queue()).json()).toEqual({ queued: 0 });
-        expect(await runNextWorkspaceCaptionJob()).toBe(true);
+        expect(await runNextWorkspaceCaptionJob(orgBId)).toBe(false);
+        expect(mock).not.toHaveBeenCalled();
+        expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
         expect(mock).toHaveBeenCalledTimes(1);
         const [url, init] = mock.mock.calls[0]!;
         expect(url).toBe(fixture.url);
@@ -1285,11 +1287,11 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         expect((await saveKey("gemini", "fixture-rotated-gemini")).status).toBe(200);
         return Response.json(gemini.response);
       });
-      expect(await runNextWorkspaceCaptionJob()).toBe(true);
+      expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
       expect(await savedCaptions()).toHaveLength(3);
       await retryNow();
       mock.mockResolvedValueOnce(Response.json(gemini.response));
-      expect(await runNextWorkspaceCaptionJob()).toBe(true);
+      expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
       expect(new Headers(mock.mock.calls.at(-1)?.[1]?.headers).get("x-goog-api-key")).toBe("fixture-rotated-gemini");
       expect(await savedCaptions()).toHaveLength(4);
 
@@ -1299,7 +1301,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         expect((await configure("gemini", "gemini-no-consent", false)).status).toBe(200);
         return Response.json(gemini.response);
       });
-      expect(await runNextWorkspaceCaptionJob()).toBe(true);
+      expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
       expect(await savedCaptions()).toHaveLength(4);
       expect(await find('"leveling screw"')).toMatchObject({ total: 0 });
 
@@ -1307,9 +1309,9 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect(await (await queue()).json()).toEqual({ queued: 1 });
       mock.mockResolvedValueOnce(new Response("fixture failure", { status: 503 }))
         .mockResolvedValueOnce(new Response("fixture failure", { status: 503 }));
-      expect(await runNextWorkspaceCaptionJob()).toBe(true);
+      expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
       await retryNow();
-      expect(await runNextWorkspaceCaptionJob()).toBe(true);
+      expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
       expect(await withOrgTx(orgAId, tx => tx.select({ attempts: jobs.attempts }).from(jobs)
         .where(and(cloudJobs, eq(jobs.status, "failed"))))).toEqual([{ attempts: 2 }]);
       expect(await savedCaptions()).toHaveLength(4);

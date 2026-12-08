@@ -6,7 +6,7 @@ import { isRenderedThumbnail, readMatchingThumbnail } from "../ai/duplicate-thum
 import { requestWorkspaceCaption, validWorkspaceCaptionModel, type WorkspaceCaption } from "../ai/workspace-captions.js";
 import { readWorkspaceProviderKey } from "../ai/workspace-provider-keys.js";
 import { config } from "../config.js";
-import { aiEnrichments, db, fileEntries, jobs, withOrgTx, workspaceSettings } from "../db/index.js";
+import { aiEnrichments, db, fileEntries, jobs, organizations, withOrgTx, workspaceSettings } from "../db/index.js";
 import { publishLiveEvent } from "./queue.js";
 
 const jobPayloadSchema = z.object({
@@ -30,11 +30,11 @@ type Outcome =
   | { kind: "skip" | "retry"; message: string }
   | { kind: "caption"; payload: CaptionPayload; thumbnailKey: string; apiKey: string; result: WorkspaceCaption };
 
-async function claimCaptionJob(lease: string) {
-  const { rows } = await db.execute<CaptionJob>(sql`
+async function claimCaptionJob(tx: OrgTx, orgId: string, lease: string) {
+  const { rows } = await tx.execute<CaptionJob>(sql`
     WITH next_job AS (
       SELECT id FROM jobs
-      WHERE job_type = 'analyze_workspace_thumbnail' AND (
+      WHERE org_id = ${orgId}::uuid AND job_type = 'analyze_workspace_thumbnail' AND (
         (status = 'queued' AND run_after <= now()) OR
         (status = 'running' AND locked_at <= now() - interval '2 minutes')
       )
@@ -48,7 +48,7 @@ async function claimCaptionJob(lease: string) {
       locked_at = CASE WHEN j.attempts >= j.max_attempts THEN NULL ELSE now() END,
       last_error = CASE WHEN j.attempts >= j.max_attempts THEN 'Caption job did not finish.' ELSE NULL END,
       updated_at = now()
-    FROM next_job WHERE j.id = next_job.id
+    FROM next_job WHERE j.id = next_job.id AND j.org_id = ${orgId}::uuid
     RETURNING j.id, j.org_id AS "orgId", j.attempts, j.max_attempts AS "maxAttempts",
       j.payload_json AS payload, j.status
   `);
@@ -136,9 +136,9 @@ function notifyCaption(job: CaptionJob, type: LiveEvent["type"], message: string
   return publishLiveEvent({ type, orgId: job.orgId, jobId: job.id, message, timestamp: new Date().toISOString() });
 }
 
-export async function runNextWorkspaceCaptionJob() {
+export async function runNextWorkspaceCaptionJob(orgId: string) {
   const lease = `workspace-caption-${randomUUID()}`;
-  const job = await claimCaptionJob(lease);
+  const job = await withOrgTx(orgId, tx => claimCaptionJob(tx, orgId, lease));
   if (!job) return false;
   if (job.status === "failed") {
     await notifyCaption(job, "job.failed", "Caption job did not finish.");
@@ -158,7 +158,8 @@ export function startWorkspaceCaptionQueue() {
     if (running) return;
     running = true;
     try {
-      await runNextWorkspaceCaptionJob();
+      const workspaces = await db.select({ id: organizations.id }).from(organizations);
+      for (const workspace of workspaces) await runNextWorkspaceCaptionJob(workspace.id);
     } catch {
       console.warn("[workspace captions] Job processing failed.");
     } finally {
