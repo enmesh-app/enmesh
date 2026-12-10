@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.1.5](https://github.com/enmesh-app/enmesh/compare/v0.1.4...v0.1.5) (2026-12-10)
+
+
+### Features
+
+* **api:** add read-only Hub MCP catalog tools ([#91](https://github.com/enmesh-app/enmesh/issues/91)) ([92aaff9](https://github.com/enmesh-app/enmesh/commit/92aaff9c1a0b818a00453f5acf137309b51de15f))
+* **capture:** extract model details from source pages ([#75](https://github.com/enmesh-app/enmesh/issues/75)) ([eb8f447](https://github.com/enmesh-app/enmesh/commit/eb8f447805f6dcf3c6eba2b15161dfb62c7c9ab1)), closes [#45](https://github.com/enmesh-app/enmesh/issues/45)
+* **capture:** pair workspaces and upload to Managed Inbox ([#73](https://github.com/enmesh-app/enmesh/issues/73)) ([5a28442](https://github.com/enmesh-app/enmesh/commit/5a28442c11f2a0707fa8d1e9ba2afb83bae5a189)), closes [#44](https://github.com/enmesh-app/enmesh/issues/44)
+* **catalog:** classify Model Set pack roles ([#86](https://github.com/enmesh-app/enmesh/issues/86)) ([75be6f9](https://github.com/enmesh-app/enmesh/commit/75be6f95fceacf0af80ab971abd9aac33ce068f3))
+* **creators:** add optional Jev creator matching ([#85](https://github.com/enmesh-app/enmesh/issues/85)) ([b32d63f](https://github.com/enmesh-app/enmesh/commit/b32d63f9bc9a88721d11706bef56d85d43b9c777))
+* **dedup:** add opt-in Jev thumbnail matching ([#83](https://github.com/enmesh-app/enmesh/issues/83)) ([bed4783](https://github.com/enmesh-app/enmesh/commit/bed478337170ae605c88410f745e4facc9dd5b91))
+* **search:** add optional hybrid catalog retrieval ([#81](https://github.com/enmesh-app/enmesh/issues/81)) ([3b9430f](https://github.com/enmesh-app/enmesh/commit/3b9430f800be3ddcf13602bf017919fc66d943d4)), closes [#47](https://github.com/enmesh-app/enmesh/issues/47)
+* **search:** use workspace keys for cloud embeddings ([#88](https://github.com/enmesh-app/enmesh/issues/88)) ([27e5c2a](https://github.com/enmesh-app/enmesh/commit/27e5c2ae7ae66901f417a96b83d9eef13262498c))
+* **settings:** add workspace provider keys ([#87](https://github.com/enmesh-app/enmesh/issues/87)) ([1b7ccb3](https://github.com/enmesh-app/enmesh/commit/1b7ccb3e90a76d8a71077e9911dbfdec1763d897))
+* **settings:** verify saved OpenAI workspace keys ([#90](https://github.com/enmesh-app/enmesh/issues/90)) ([a8bb273](https://github.com/enmesh-app/enmesh/commit/a8bb273a99b8eba31882d60650484fb7502d1be9))
+* **vision:** add optional thumbnail captions ([#82](https://github.com/enmesh-app/enmesh/issues/82)) ([75e3aaa](https://github.com/enmesh-app/enmesh/commit/75e3aaa35e90e9fbe53113bb478b5bc8c8675056))
+* **vision:** use saved workspace keys for captions ([#89](https://github.com/enmesh-app/enmesh/issues/89)) ([4e56c72](https://github.com/enmesh-app/enmesh/commit/4e56c72f650c4304cf09fb40feb9b624980e626a))
+* **workshop:** add Print Queue, filaments, and print history ([#76](https://github.com/enmesh-app/enmesh/issues/76)) ([a00f117](https://github.com/enmesh-app/enmesh/commit/a00f117502ac133cda57833c36d52910c5fe891a)), closes [#46](https://github.com/enmesh-app/enmesh/issues/46)
+
+
+### Bug Fixes
+
+* **capture:** ground optional metadata suggestions in page evidence ([#79](https://github.com/enmesh-app/enmesh/issues/79)) ([efda352](https://github.com/enmesh-app/enmesh/commit/efda35219398d2591cd4ffd08d69b3c38ec8bfb6)), closes [#78](https://github.com/enmesh-app/enmesh/issues/78)
+* **search:** preserve pagination and database fallback ([#80](https://github.com/enmesh-app/enmesh/issues/80)) ([25c436f](https://github.com/enmesh-app/enmesh/commit/25c436f212b0bca2b6bb63523b86f1f94c57053c)), closes [#77](https://github.com/enmesh-app/enmesh/issues/77)
+
 ## [0.1.4](https://github.com/enmesh-app/enmesh/compare/v0.1.3...v0.1.4) (2026-12-07)
 
 
