@@ -16,6 +16,24 @@ export const DimensionsMmSchema = z.object({
 });
 export type DimensionsMm = z.infer<typeof DimensionsMmSchema>;
 
+const McpCatalogKindSchema = z.enum(["file", "model_set"]);
+const mcpCatalogPage = {
+  limit: z.number().int().min(1).max(50).default(20),
+  offset: z.number().int().nonnegative().default(0),
+};
+
+export const McpSearchModelsSchema = z.object({
+  query: z.string().trim().max(500).default(""),
+  kind: McpCatalogKindSchema.default("file"),
+  ...mcpCatalogPage,
+});
+
+export const McpModelDetailsSchema = z.object({
+  id: z.uuid(),
+  kind: McpCatalogKindSchema.default("file"),
+  ...mcpCatalogPage,
+});
+
 export const PlateMetadataSchema = z.object({
   index: z.number().int(),
   name: z.string().optional(),

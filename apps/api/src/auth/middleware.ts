@@ -125,6 +125,11 @@ async function resolveUserOrg(
   return { orgId: userMemberships[0]!.orgId, role: userMemberships[0]!.role };
 }
 
+export async function requireApiKey(c: Context<{ Variables: AppVariables }>, next: Next) {
+  if (!extractApiKey(c)) return c.json({ error: "An Enmesh API key is required." }, 401);
+  return requireAuth(c, next);
+}
+
 export async function requireAuth(c: Context<{ Variables: AppVariables }>, next: Next) {
   const requestedOrgId = c.req.header("x-enmesh-org-id") ?? c.req.query("org_id") ?? null;
 

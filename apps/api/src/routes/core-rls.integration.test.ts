@@ -1,7 +1,10 @@
 import crypto from "node:crypto";
+import { once } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { serve } from "@hono/node-server";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { and, count, eq, inArray, sql } from "drizzle-orm";
 import pg from "pg";
 import sharp from "sharp";
@@ -815,6 +818,107 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
           inArray(fileEntries.relativePath, inputs.map(input => input.relativePath))));
       });
       await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("serves read-only MCP tools through a scoped key for one workspace", async () => {
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const term = `mcpfixture${suffix}`;
+    const file = { orgId: orgAId, storageSourceId: orgARoSourceId, format: "3mf", category: "mesh" };
+    const [first, second, hidden, hiddenParent, trashed] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values([
+      { ...file, filename: `${term}-a.3mf`, relativePath: `${term}-a.3mf`, licenseSpdx: "CC-BY-4.0", usageRights: "licensed",
+        rightsHolder: "Fixture author", dimensionsMm: { x: 20, y: 15, z: 8 }, plateCount: 2,
+        extractedMetaJson: { triangleCount: 48, plates: [{ index: 0, name: "Base", thumbnailKey: "fixture/internal.png" }, { index: 1, objectCount: 2 }] } },
+      { ...file, filename: `${term}-b.3mf`, relativePath: `${term}-b.3mf` },
+      { ...file, filename: `${term}-hidden.3mf`, relativePath: `${term}-hidden.3mf`, isHidden: true },
+      { ...file, filename: `${term}-hidden.zip`, relativePath: `${term}-hidden.zip`, format: "zip", category: "archive", isHidden: true },
+      { ...file, filename: `${term}-trash.3mf`, relativePath: `${term}-trash.3mf`, trashState: "trashed" },
+    ]).returning({ id: fileEntries.id }));
+    const [hiddenChild] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values({
+      ...file, filename: `${term}-member.3mf`, relativePath: `${term}-hidden.zip`, innerPath: `${term}-member.3mf`, parentArchiveId: hiddenParent!.id,
+    }).returning({ id: fileEntries.id }));
+    const [foreign] = await withOrgTx(orgBId, async tx => {
+      const [source] = await tx.select({ id: storageSources.id }).from(storageSources).where(eq(storageSources.orgId, orgBId));
+      return tx.insert(fileEntries).values({ ...file, orgId: orgBId, storageSourceId: source!.id,
+        filename: `${term}-foreign.3mf`, relativePath: `${term}-foreign.3mf` }).returning({ id: fileEntries.id });
+    });
+    const [modelSet] = await withOrgTx(orgAId, async tx => {
+      const [model] = await tx.insert(modelSets).values({
+        orgId: orgAId, name: `${term} fixture pack`, usageRights: "personal_only", rightsHolder: "Pack author", licenseSpdx: "CC-BY-NC-4.0",
+      }).returning({ id: modelSets.id });
+      await tx.insert(modelSetItems).values([first!, second!, hidden!, hiddenChild!, trashed!].map((row, sortOrder) => ({
+        modelSetId: model!.id, fileEntryId: row.id, sortOrder, role: "printable_primary",
+      })));
+      return [model];
+    });
+    const writeOnly = generateApiKey();
+    const expired = generateApiKey();
+    await withOrgTx(orgAId, tx => tx.insert(apiKeys).values([
+      { orgId: orgAId, userId: userAId, name: "MCP write fixture", keyPrefix: writeOnly.prefix, keyHash: writeOnly.hash, scopes: ["write"] },
+      { orgId: orgAId, userId: userAId, name: "MCP expired fixture", keyPrefix: expired.prefix, keyHash: expired.hash, scopes: ["read"], expiresAt: new Date(0) },
+    ]));
+    const request = (headers?: Record<string, string>, body = "{}") => app.request("/api/v1/mcp", {
+      method: "POST", headers: { Host: "localhost", "Content-Type": "application/json", ...headers }, body,
+    });
+    expect((await request()).status).toBe(401);
+    expect((await request({ Authorization: "Bearer enm_invalid_fixture" })).status).toBe(401);
+    expect((await request({ Authorization: `Bearer ${expired.rawKey}` })).status).toBe(401);
+    expect((await request({ Authorization: `Bearer ${writeOnly.rawKey}` })).status).toBe(403);
+    expect((await request({ "X-API-Key": orgAReadKey, "X-Enmesh-Org-Id": orgBId })).status).toBe(403);
+    expect((await request({ "X-API-Key": orgAReadKey, Origin: "https://untrusted.example.test" })).status).toBe(403);
+    expect((await request({ "X-API-Key": orgAReadKey, Host: "untrusted.example.test" })).status).toBe(403);
+    expect((await request({ "X-API-Key": orgAReadKey }, JSON.stringify({ huge: "x".repeat(33_000) }))).status).toBe(413);
+
+    const listener = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
+    const modern = new Client({ name: "enmesh-test", version: "1.0.0" }, { versionNegotiation: { mode: { pin: "2026-07-28" } } });
+    const legacy = new Client({ name: "enmesh-legacy-test", version: "1.0.0" }, { supportedProtocolVersions: ["2025-11-25"] });
+    try {
+      await once(listener, "listening");
+      const address = listener.address();
+      if (!address || typeof address === "string") throw new Error("MCP test server did not start.");
+      const url = new URL(`http://127.0.0.1:${address.port}/api/v1/mcp`);
+      await modern.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { Authorization: `Bearer ${orgAReadKey}` } } }));
+      await legacy.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { "X-API-Key": orgBFullKey } } }));
+      for (const client of [modern, legacy]) {
+        const { tools } = await client.listTools();
+        expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint])).toEqual([
+          ["search_models", true], ["get_model_details", true],
+        ]);
+      }
+      const search = (client: Client, args: Record<string, string | number>) => client.callTool({ name: "search_models", arguments: args });
+      const details = (id: string, kind = "file", limit = 20, offset = 0) => modern.callTool({
+        name: "get_model_details", arguments: { id, kind, limit, offset },
+      });
+      expect(await search(modern, { query: `${term} format:3mf`, limit: 1 })).toMatchObject({
+        structuredContent: { items: [{ id: first!.id }], nextOffset: 1 },
+      });
+      expect(await search(modern, { query: `${term} format:3mf`, limit: 1, offset: 1 })).toMatchObject({
+        structuredContent: { items: [{ id: second!.id }], nextOffset: null },
+      });
+      expect(await search(modern, { query: `${term} rights:licensed` })).toMatchObject({
+        structuredContent: { items: [{ id: first!.id }], nextOffset: null },
+      });
+      expect(await search(legacy, { query: term })).toMatchObject({ structuredContent: { items: [{ id: foreign!.id }], nextOffset: null } });
+      expect(await search(modern, { query: term, kind: "model_set" })).toMatchObject({ structuredContent: { items: [{ id: modelSet!.id }] } });
+      expect(await details(first!.id)).toMatchObject({ structuredContent: {
+        usageRights: "licensed", rightsHolder: "Fixture author", licenseSpdx: "CC-BY-4.0", dimensionsMm: { x: 20, y: 15, z: 8 },
+        geometry: { triangleCount: 48 }, plateCount: 2, plates: [{ index: 0, name: "Base" }, { index: 1, objectCount: 2 }],
+      } });
+      const setResult = await details(modelSet!.id, "model_set", 1);
+      expect(setResult).toMatchObject({ structuredContent: {
+        usageRights: "personal_only", rightsHolder: "Pack author", licenseSpdx: "CC-BY-NC-4.0",
+        members: { items: [{ id: first!.id, role: "printable_primary" }], nextOffset: 1 },
+      } });
+      expect(await details(modelSet!.id, "model_set", 2, 1)).toMatchObject({
+        structuredContent: { members: { items: [{ id: second!.id }], nextOffset: null } },
+      });
+      expect(JSON.stringify(await details(first!.id))).not.toContain("fixture/internal.png");
+      for (const id of [foreign!.id, hidden!.id, hiddenChild!.id, trashed!.id, crypto.randomUUID()]) {
+        expect(await details(id)).toMatchObject({ isError: true, content: [{ type: "text", text: "Model not found." }] });
+      }
+    } finally {
+      await Promise.all([modern.close(), legacy.close()]);
+      await new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
     }
   });
 
