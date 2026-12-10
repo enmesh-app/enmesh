@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PrintQueueStatusSchema } from "./printing.js";
 
 export const StorageSourceKindSchema = z.enum(["s3", "local_ro", "local_rw"]);
 export type StorageSourceKind = z.infer<typeof StorageSourceKindSchema>;
@@ -31,6 +32,16 @@ export const McpSearchModelsSchema = z.object({
 export const McpModelDetailsSchema = z.object({
   id: z.uuid(),
   kind: McpCatalogKindSchema.default("file"),
+  ...mcpCatalogPage,
+});
+
+export const McpListCatalogEntriesSchema = z.object({
+  query: z.string().trim().max(200).optional(),
+  ...mcpCatalogPage,
+});
+
+export const McpPrintQueueStatusSchema = z.object({
+  status: PrintQueueStatusSchema.optional(),
   ...mcpCatalogPage,
 });
 

@@ -16,6 +16,7 @@ import { config } from "../config.js";
 import { PACK_ROLE_PAGE_SIZE, type PackRolePage } from "@enmesh/shared";
 import {
   apiKeys,
+  collections,
   creatorLinks,
   creators,
   db,
@@ -26,6 +27,8 @@ import {
   modelSetItems,
   organizations,
   pool,
+  printBatches,
+  printQueueItems,
   storageSources,
   users,
   withOrgTx,
@@ -851,6 +854,29 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       })));
       return [model];
     });
+    const workspaceA = await withOrgTx(orgAId, async tx => {
+      const [creatorA, creatorB] = await tx.insert(creators).values([
+        { orgId: orgAId, name: `${term} Alpha`, websiteUrl: "https://example.test/creator", notes: "creator private notes" },
+        { orgId: orgAId, name: `${term} Beta` },
+      ]).returning({ id: creators.id });
+      const [collectionA, collectionB] = await tx.insert(collections).values([
+        { orgId: orgAId, name: `${term} Manual` },
+        { orgId: orgAId, name: `${term} Smart`, isSmart: true, filterAstJson: { terms: [term] } },
+      ]).returning({ id: collections.id });
+      const [batch] = await tx.insert(printBatches).values({ orgId: orgAId, name: `${term} batch` }).returning({ id: printBatches.id });
+      const queue = await tx.insert(printQueueItems).values([
+        { orgId: orgAId, modelSetId: modelSet!.id, batchId: batch!.id, quantity: 4, completedCount: 2, status: "printing" },
+        { orgId: orgAId, fileEntryId: first!.id, status: "queued", createdAt: new Date(1) },
+        { orgId: orgAId, fileEntryId: hidden!.id, status: "queued", createdAt: new Date(2), notes: "queue private notes" },
+      ]).returning({ id: printQueueItems.id });
+      return { creatorA, creatorB, collectionA, collectionB, batch, queue };
+    });
+    const workspaceB = await withOrgTx(orgBId, async tx => {
+      const [creator] = await tx.insert(creators).values({ orgId: orgBId, name: `${term} Foreign creator` }).returning({ id: creators.id });
+      const [collection] = await tx.insert(collections).values({ orgId: orgBId, name: `${term} Foreign collection` }).returning({ id: collections.id });
+      const [queued] = await tx.insert(printQueueItems).values({ orgId: orgBId, fileEntryId: foreign!.id, status: "done" }).returning({ id: printQueueItems.id });
+      return { creator, collection, queued };
+    });
     const writeOnly = generateApiKey();
     const expired = generateApiKey();
     await withOrgTx(orgAId, tx => tx.insert(apiKeys).values([
@@ -868,6 +894,12 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect((await request({ "X-API-Key": orgAReadKey, Origin: "https://untrusted.example.test" })).status).toBe(403);
     expect((await request({ "X-API-Key": orgAReadKey, Host: "untrusted.example.test" })).status).toBe(403);
     expect((await request({ "X-API-Key": orgAReadKey }, JSON.stringify({ huge: "x".repeat(33_000) }))).status).toBe(413);
+    const workspaceTools = ["list_creators", "list_collections", "get_print_queue_status"];
+    for (const name of workspaceTools) {
+      const toolCall = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } });
+      expect((await request(undefined, toolCall)).status).toBe(401);
+      expect((await request({ "X-API-Key": writeOnly.rawKey }, toolCall)).status).toBe(403);
+    }
 
     const listener = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
     const modern = new Client({ name: "enmesh-test", version: "1.0.0" }, { versionNegotiation: { mode: { pin: "2026-07-28" } } });
@@ -883,6 +915,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         const { tools } = await client.listTools();
         expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint])).toEqual([
           ["search_models", true], ["get_model_details", true],
+          ...workspaceTools.map(name => [name, true]),
         ]);
       }
       const search = (client: Client, args: Record<string, string | number>) => client.callTool({ name: "search_models", arguments: args });
@@ -916,9 +949,41 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       for (const id of [foreign!.id, hidden!.id, hiddenChild!.id, trashed!.id, crypto.randomUUID()]) {
         expect(await details(id)).toMatchObject({ isError: true, content: [{ type: "text", text: "Model not found." }] });
       }
+      const callTool = (client: Client, name: string, args: Record<string, string | number> = {}) => client.callTool({ name, arguments: args });
+      const creatorsPage = await callTool(modern, "list_creators", { query: term, limit: 1 });
+      expect(creatorsPage).toMatchObject({ structuredContent: { items: [{ id: workspaceA.creatorA!.id, websiteUrl: "https://example.test/creator" }], nextOffset: 1 } });
+      expect(JSON.stringify(creatorsPage)).not.toContain("creator private notes");
+      expect(await callTool(modern, "list_creators", { query: term, limit: 1, offset: 1 })).toMatchObject({
+        structuredContent: { items: [{ id: workspaceA.creatorB!.id }], nextOffset: null },
+      });
+      expect(await callTool(legacy, "list_creators", { query: term })).toMatchObject({ structuredContent: { items: [{ id: workspaceB.creator!.id }] } });
+      expect(await callTool(modern, "list_collections", { query: term })).toMatchObject({ structuredContent: {
+        items: [{ id: workspaceA.collectionA!.id, isSmart: false }, { id: workspaceA.collectionB!.id, isSmart: true }], nextOffset: null,
+      } });
+      expect(await callTool(legacy, "list_collections", { query: term })).toMatchObject({ structuredContent: { items: [{ id: workspaceB.collection!.id }] } });
+
+      const queueCounts = { printing: 1, queued: 2, done: 0, failed: 0 };
+      expect(await callTool(modern, "get_print_queue_status", { status: "printing" })).toMatchObject({ structuredContent: {
+        counts: queueCounts, items: [{ id: workspaceA.queue[0]!.id, batchName: `${term} batch`, modelSetId: modelSet!.id, quantity: 4, completedCount: 2, status: "printing" }],
+      } });
+      expect(await callTool(modern, "get_print_queue_status", { status: "queued", limit: 1 })).toMatchObject({ structuredContent: {
+        counts: queueCounts, items: [{ id: workspaceA.queue[1]!.id, fileEntryId: first!.id }], nextOffset: 1,
+      } });
+      const hiddenQueued = await callTool(modern, "get_print_queue_status", { status: "queued", limit: 1, offset: 1 });
+      expect(hiddenQueued).toMatchObject({ structuredContent: {
+        counts: queueCounts, items: [{ id: workspaceA.queue[2]!.id, fileEntryId: null, filename: null }], nextOffset: null,
+      } });
+      expect(JSON.stringify(hiddenQueued)).not.toContain("queue private notes");
+      expect(await callTool(legacy, "get_print_queue_status")).toMatchObject({ structuredContent: {
+        counts: { printing: 0, queued: 0, done: 1, failed: 0 }, items: [{ id: workspaceB.queued!.id, fileEntryId: foreign!.id }], nextOffset: null,
+      } });
     } finally {
       await Promise.all([modern.close(), legacy.close()]);
       await new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
+      await withOrgTx(orgAId, tx => tx.delete(printQueueItems)
+        .where(and(eq(printQueueItems.orgId, orgAId), inArray(printQueueItems.id, workspaceA.queue.map(row => row.id)))));
+      await withOrgTx(orgBId, tx => tx.delete(printQueueItems)
+        .where(and(eq(printQueueItems.orgId, orgBId), eq(printQueueItems.id, workspaceB.queued!.id))));
     }
   });
 

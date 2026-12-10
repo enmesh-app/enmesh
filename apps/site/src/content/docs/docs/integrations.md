@@ -40,7 +40,7 @@ To report print runs, use a workspace key with the `prints:write` or `write` sco
 
 Use Print Queue to plan batches and export checklists. To save a PDF, open the checklist in the browser print dialog and select Save as PDF.
 
-## 5. Enmesh Hub MCP catalog tools
+## 5. Enmesh Hub MCP tools
 
 Model Context Protocol (MCP) lets an external tool read your catalog. Set the MCP client to use Streamable HTTP at `/api/v1/mcp` on the Hub address. Use the hostname from `APP_ORIGIN` or a loopback address.
 
@@ -48,6 +48,10 @@ Create a workspace key with the `read` scope under `Settings` → `API Keys`. Se
 
 - Use `search_models` to find visible files or Model Sets. File searches accept catalog filters.
 - Use `get_model_details` with an ID and kind from search. It returns geometry, plate, and rights metadata for a file. For a Model Set, it returns rights and a page of visible members.
-- Pass `nextOffset` as `offset` to read the next page. A `null` value marks the last page.
+- Use `list_creators` to find creator names and website links. Use `query` to search by name.
+- Use `list_collections` to find manual and smart collections. Use `query` to search by name.
+- Use `get_print_queue_status` to read queue items, quantities, and counts by status. The `status` filter limits the items. The counts cover the workspace queue.
 
-The catalog tools work while workspace AI is off.
+Pass `nextOffset` as `offset` to read the next page. A `null` value marks the last page.
+
+The tools work while workspace AI is off.

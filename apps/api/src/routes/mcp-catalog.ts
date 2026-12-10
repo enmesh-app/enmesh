@@ -1,7 +1,10 @@
-import { ExtractedMetaSchema, PlateMetadataSchema, parseSearchQuery, type McpModelDetailsSchema, type McpSearchModelsSchema } from "@enmesh/shared";
-import { and, asc, desc, eq, ilike, isNotNull, isNull, or } from "drizzle-orm";
+import {
+  ExtractedMetaSchema, PlateMetadataSchema, PrintQueueStatusSchema, parseSearchQuery,
+  type McpListCatalogEntriesSchema, type McpModelDetailsSchema, type McpPrintQueueStatusSchema, type McpSearchModelsSchema,
+} from "@enmesh/shared";
+import { and, asc, count, desc, eq, ilike, isNotNull, isNull, or } from "drizzle-orm";
 import { z } from "zod";
-import { fileEntries, modelSetItems, modelSets, withOrgTx } from "../db/index.js";
+import { collections, creators, fileEntries, modelSetItems, modelSets, printBatches, printQueueItems, withOrgTx } from "../db/index.js";
 import { catalogLexicalSearch, catalogSearchConditions, catalogSearchRank, escapeLike } from "./catalog-search.js";
 import { availableBytes, visibleFile } from "./file-visibility.js";
 
@@ -77,5 +80,52 @@ export function readMcpModelDetails(orgId: string, { id, kind, limit, offset }: 
       return parsed.success ? [parsed.data] : [];
     });
     return { kind, ...model, geometry: geometry.success ? geometry.data : {}, plates, platesTruncated: storedPlates.length > maxPlates };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
+}
+
+export function listMcpCreators(orgId: string, { query, limit, offset }: z.infer<typeof McpListCatalogEntriesSchema>) {
+  return withOrgTx(orgId, async tx => {
+    const rows = await tx.select({ id: creators.id, name: creators.name, websiteUrl: creators.websiteUrl })
+      .from(creators).where(and(eq(creators.orgId, orgId), query ? ilike(creators.name, `%${escapeLike(query)}%`) : undefined))
+      .orderBy(asc(creators.name), asc(creators.id)).limit(limit + 1).offset(offset);
+    return page(rows, limit, offset);
+  }, { accessMode: "read only" });
+}
+
+export function listMcpCollections(orgId: string, { query, limit, offset }: z.infer<typeof McpListCatalogEntriesSchema>) {
+  return withOrgTx(orgId, async tx => {
+    const rows = await tx.select({ id: collections.id, name: collections.name, isSmart: collections.isSmart })
+      .from(collections).where(and(eq(collections.orgId, orgId), query ? ilike(collections.name, `%${escapeLike(query)}%`) : undefined))
+      .orderBy(asc(collections.name), asc(collections.id)).limit(limit + 1).offset(offset);
+    return page(rows, limit, offset);
+  }, { accessMode: "read only" });
+}
+
+export function readMcpPrintQueue(orgId: string, { status, limit, offset }: z.infer<typeof McpPrintQueueStatusSchema>) {
+  return withOrgTx(orgId, async tx => {
+    const workspace = eq(printQueueItems.orgId, orgId);
+    const totals = await tx.select({ status: printQueueItems.status, items: count() })
+      .from(printQueueItems).where(workspace).groupBy(printQueueItems.status);
+    const counts = Object.fromEntries(PrintQueueStatusSchema.options.map(value => [
+      value, totals.find(row => row.status === value)?.items ?? 0,
+    ]));
+    const rows = await tx.select({
+      id: printQueueItems.id,
+      status: printQueueItems.status,
+      quantity: printQueueItems.quantity,
+      completedCount: printQueueItems.completedCount,
+      batchId: printBatches.id,
+      batchName: printBatches.name,
+      fileEntryId: fileEntries.id,
+      filename: fileEntries.filename,
+      modelSetId: modelSets.id,
+      modelName: modelSets.name,
+    }).from(printQueueItems)
+      .leftJoin(printBatches, and(eq(printBatches.orgId, orgId), eq(printBatches.id, printQueueItems.batchId)))
+      .leftJoin(fileEntries, and(readableFile(orgId), eq(fileEntries.id, printQueueItems.fileEntryId)))
+      .leftJoin(modelSets, and(eq(modelSets.orgId, orgId), eq(modelSets.id, printQueueItems.modelSetId)))
+      .where(and(workspace, status ? eq(printQueueItems.status, status) : undefined))
+      .orderBy(asc(printQueueItems.createdAt), asc(printQueueItems.id)).limit(limit + 1).offset(offset);
+    return { counts, ...page(rows, limit, offset) };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
