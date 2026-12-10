@@ -14,6 +14,7 @@ import { duplicateRoutes } from "./routes/duplicates.js";
 import { filePublicDownloadRoutes, fileRoutes } from "./routes/files.js";
 import { ingestRoutes } from "./routes/ingest.js";
 import { manyfoldRoutes } from "./routes/manyfold.js";
+import { mcpRoutes } from "./routes/mcp.js";
 import { modelSetRoutes } from "./routes/model-sets.js";
 import { orgRoutes } from "./routes/orgs.js";
 import { printHistoryRoutes } from "./routes/print-history.js";
@@ -79,6 +80,7 @@ export function createApp(): Hono {
   app.route("/api/v1/files", filePublicDownloadRoutes);
 
   // Authenticated tenant-scoped API routes
+  app.route("/api/v1/mcp", mcpRoutes);
   app.route("/api/v1", orgRoutes);
   app.route("/api/v1", settingsRoutes);
   app.route("/api/v1/storage-sources", storageRoutes);

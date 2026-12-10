@@ -2,7 +2,7 @@ import { and, eq, inArray, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { SearchQueryAST, WorkspaceSettings } from "@enmesh/shared";
 import { fileEntries } from "../db/index.js";
 
-function escapeLike(term: string): string {
+export function escapeLike(term: string): string {
   return term.replace(/[\\%_]/g, "\\$&");
 }
 
