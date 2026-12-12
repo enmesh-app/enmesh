@@ -109,6 +109,13 @@ jobs:
           DATABASE_URL: postgres://enmesh:enmesh_dev_password@localhost:5432/enmesh
         run: pnpm --filter @enmesh/api db:migrate
 
+      - name: Install PDF text extraction tools
+        run: |
+          if ! command -v pdftotext || ! command -v prlimit; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends poppler-utils util-linux
+          fi
+
       - name: Run unit & PostgreSQL RLS integration tests
         env:
           DATABASE_URL: postgres://enmesh:enmesh_dev_password@localhost:5432/enmesh

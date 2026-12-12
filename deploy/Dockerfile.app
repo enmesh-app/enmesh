@@ -33,7 +33,7 @@ ENV SERVE_WEB_DIST=true
 WORKDIR /app
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libarchive-tools p7zip-full \
+ && apt-get install -y --no-install-recommends libarchive-tools p7zip-full poppler-utils util-linux \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /app/node_modules ./node_modules
