@@ -99,3 +99,11 @@ describe("@enmesh/shared", () => {
     expect(handoffInput.reconcileOnly).toBe(false);
   });
 });
+
+describe("workspace license review", () => {
+  it("requires separate consent even when workspace AI is on", async () => {
+    const { WorkspaceSettingsSchema } = await import("./schemas.js");
+    expect(WorkspaceSettingsSchema.parse({ aiEnabled: true }).jevLicenseTriageEnabled).toBe(false);
+    expect(WorkspaceSettingsSchema.parse({ jevLicenseTriageEnabled: true }).jevLicenseTriageEnabled).toBe(true);
+  });
+});

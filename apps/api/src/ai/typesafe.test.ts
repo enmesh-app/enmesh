@@ -128,6 +128,19 @@ describe("TypeSafe search re-ranking", () => {
   });
 });
 
+function selectPassage(choice: string) {
+  return { type: "choice", choice, confidence: 0.99, probabilities: { [choice]: 0.99 } };
+}
+
+const citedTerms = {
+  conflicting_terms: { type: "noul", noul: 0.01 },
+  cite_terms: selectPassage("p1"),
+  cite_contrary: selectPassage("none"),
+  cite_merchant: selectPassage("p1"),
+  cite_redistribution: selectPassage("p1"),
+  cite_attribution: selectPassage("p1"),
+};
+
 describe("TypeSafe confidence-aware license triage", () => {
   it("extracts verbatim URLs, SPDX hints, and dates without inventing values", () => {
     const doc = `
@@ -191,6 +204,7 @@ describe("TypeSafe confidence-aware license triage", () => {
       jsonResponse({
         model: "jev-1.14.0",
         answers: {
+          ...citedTerms,
           has_license_terms: { type: "noul", noul: 0.95 },
           license_spdx: {
             type: "choice",
@@ -255,6 +269,7 @@ describe("TypeSafe confidence-aware license triage", () => {
       jsonResponse({
         model: "jev-1.14.0",
         answers: {
+          ...citedTerms,
           has_license_terms: { type: "noul", noul: 0.96 },
           license_spdx: {
             type: "choice",
@@ -310,5 +325,83 @@ describe("TypeSafe confidence-aware license triage", () => {
     await expect(
       triageLicenseDocument(ACTIVE_CFG, "MIT License applies.", failingFetch),
     ).rejects.toThrowError(TypeSafeApiError);
+  });
+});
+
+describe("license evidence", () => {
+  const personal = {
+    ...citedTerms,
+    license_spdx: selectPassage("PROPRIETARY-PERSONAL"),
+    has_license_terms: { type: "noul", noul: 0.98 },
+    allows_commercial_prints: { type: "noul", noul: 0.02 },
+    requires_merchant_tier: { type: "noul", noul: 0.02 },
+    forbids_file_redistribution: { type: "noul", noul: 0.02 },
+    requires_attribution: { type: "noul", noul: 0.02 },
+  };
+  it("finds terms beyond 12,000 characters and only cites the original text", async () => {
+    const clause = "Personal use only. This license expires Mar 15, 2027.";
+    const doc = "Fit tab A into B. ".repeat(1000) + clause;
+    const mock = vi.fn(async () => jsonResponse({ answers: { ...personal, expiration: selectPassage("Mar 15, 2027") } }));
+    const { triage, requestPayload } = await triageLicenseDocument(ACTIVE_CFG, doc, mock);
+    expect(mock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(requestPayload.state)).toContain(clause);
+    expect(triage.licenseExpiresAt).toBe("2027-03-15");
+    expect(triage.usageRights).toBe("personal_only");
+    expect(triage.evidence[0]!.excerpt).toContain(clause);
+    expect(doc).toContain(triage.evidence[0]!.excerpt);
+  });
+
+  it("shows opposing terms, even when Jev assigns a high probability to one license", async () => {
+    const grant = "You can sell prints of this model.";
+    const ban = "Never sell prints of this model.";
+    const doc = grant + "\n" + "Tighten the bolts. ".repeat(800) + "\n" + ban;
+    const { triage } = await triageLicenseDocument(ACTIVE_CFG, doc, async () => jsonResponse({ answers: {
+      ...personal, conflicting_terms: { type: "noul", noul: 0.99 }, cite_contrary: selectPassage("p2"),
+    } }));
+    expect(triage).toMatchObject({ reason: "conflicting_terms", usageRights: "unverified", licenseSpdx: "UNKNOWN", needsReview: true });
+    expect(triage.evidence.map(e => e.excerpt)).toEqual([expect.stringContaining(grant), expect.stringContaining(ban)]);
+    for (const item of triage.evidence) expect(doc).toContain(item.excerpt);
+  });
+
+  it.each(["p1", "none"])("cites a conditional print grant separately from a digital restriction (merchant selector: %s)", async (selector) => {
+    const doc = "Active merchants can sell physical prints. Do not share digital files.";
+    const { triage } = await triageLicenseDocument(ACTIVE_CFG, doc, async () => jsonResponse({ answers: {
+      ...personal, license_spdx: selectPassage("ENMESH-COMMERCIAL-MERCHANT"), cite_merchant: selectPassage(selector),
+      allows_commercial_prints: { type: "noul", noul: 0.95 },
+      requires_merchant_tier: { type: "noul", noul: 0.97 },
+      forbids_file_redistribution: { type: "noul", noul: 0.98 },
+    } }));
+    expect(triage).toMatchObject({ needsReview: true, reason: "commercial_requires_confirmation" });
+    expect(triage.evidence).toContainEqual({ claim: "Merchant terms", excerpt: doc });
+    expect(triage.evidence).toContainEqual({ claim: "No digital file sharing", excerpt: doc });
+  });
+
+  it("does not infer membership or credit requirements from the license category alone", async () => {
+    const { triage } = await triageLicenseDocument(ACTIVE_CFG, "You may sell prints.", async () => jsonResponse({ answers: {
+      ...personal, license_spdx: selectPassage("ENMESH-COMMERCIAL-MERCHANT"), cite_merchant: selectPassage("none"),
+      allows_commercial_prints: { type: "noul", noul: 0.95 },
+      requires_merchant_tier: { type: "noul", noul: 0.97 },
+    } }));
+    expect(triage.evidence).toEqual([{ claim: "License terms", excerpt: "You may sell prints." }]);
+    expect(triage.needsReview).toBe(true);
+  });
+
+  it("rejects invented citations, withholds unsupported suggestions, and respects the server switch", async () => {
+    const doc = "Personal use only.";
+    const mock = vi.fn(async () => jsonResponse({ answers: { ...personal, cite_terms: selectPassage("p9") } }));
+    await expect(triageLicenseDocument({ ...ACTIVE_CFG, licenseTriageEnabled: false }, doc, mock)).rejects.toThrow(TypeSafeApiError);
+    expect(mock).not.toHaveBeenCalled();
+    await expect(triageLicenseDocument(ACTIVE_CFG, doc, mock)).rejects.toThrow(TypeSafeApiError);
+    const { triage } = await triageLicenseDocument(ACTIVE_CFG, doc, async () =>
+      jsonResponse({ answers: { ...personal, cite_terms: selectPassage("none") } }));
+    expect(triage.usageRights).toBe("unverified");
+  });
+
+  it("rejects invalid and ambiguous calendar dates and credential URLs", async () => {
+    const { expirationDate } = await import("./license-evidence.js");
+    expect(expirationDate("2027-02-29")).toBeNull();
+    expect(expirationDate("02/03/2027")).toBeNull();
+    expect(expirationDate("12/31/2027")).toBe("2027-12-31");
+    expect(extractLicenseCandidates("https://user:pass@example.org/ https://%bad/").urls).toEqual([]);
   });
 });

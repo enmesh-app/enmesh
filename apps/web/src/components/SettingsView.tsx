@@ -1600,6 +1600,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
   const [jevThumbnailMatchingEnabled, setJevThumbnailMatchingEnabled] = useState(false);
   const [jevCreatorMatchingEnabled, setJevCreatorMatchingEnabled] = useState(false);
   const [jevPackClassificationEnabled, setJevPackClassificationEnabled] = useState(false);
+  const [jevLicenseTriageEnabled, setJevLicenseTriageEnabled] = useState(false);
   const [aiVisionProvider, setAiVisionProvider] = useState<AiVisionProvider>("ollama");
   const [aiVisionModel, setAiVisionModel] = useState("llava:13b");
   const [aiEmbeddingModel, setAiEmbeddingModel] = useState<string>(SEARCH_EMBEDDING_DEFAULT_MODELS.ollama);
@@ -1618,6 +1619,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
       setJevThumbnailMatchingEnabled(s.jevThumbnailMatchingEnabled);
       setJevCreatorMatchingEnabled(s.jevCreatorMatchingEnabled);
       setJevPackClassificationEnabled(s.jevPackClassificationEnabled);
+      setJevLicenseTriageEnabled(s.jevLicenseTriageEnabled);
       setAiVisionProvider(s.aiVisionProvider);
       setAiVisionModel(s.aiVisionModel);
       setAiEmbeddingModel(s.aiEmbeddingModel);
@@ -1634,6 +1636,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
         jevThumbnailMatchingEnabled,
         jevCreatorMatchingEnabled,
         jevPackClassificationEnabled,
+        jevLicenseTriageEnabled,
         aiVisionProvider,
         aiVisionModel,
         aiEmbeddingModel,
@@ -1646,6 +1649,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
       void queryClient.invalidateQueries({ queryKey: ["duplicate-review"] });
       void queryClient.invalidateQueries({ queryKey: ["creators"] });
       void queryClient.invalidateQueries({ queryKey: ["pack-roles"] });
+      void queryClient.invalidateQueries({ queryKey: ["file-detail"] });
       onNotify("AI configuration saved");
     },
     onError: (error) => onNotify(error.message),
@@ -1913,6 +1917,23 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
               aria-label="Enable Jev pack classification"
               checked={jevPackClassificationEnabled}
               onCheckedChange={setJevPackClassificationEnabled}
+              disabled={!aiEnabled || !canManageAi}
+            />
+          </div>
+        </CardContent>
+        <CardContent>
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              <CardTitle>Jev license review</CardTitle>
+              <CardDescription>
+                Send passages, links, and dates to TypeSafe when you request a review. Hub saves the request and answers.
+                The server requires a TypeSafe key and <code>ENMESH_TYPESAFE_LICENSE_TRIAGE=true</code>.
+              </CardDescription>
+            </div>
+            <Switch
+              aria-label="Enable Jev license review"
+              checked={jevLicenseTriageEnabled}
+              onCheckedChange={setJevLicenseTriageEnabled}
               disabled={!aiEnabled || !canManageAi}
             />
           </div>

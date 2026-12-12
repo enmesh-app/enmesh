@@ -32,6 +32,7 @@ vi.mock("../lib/api.js", async () => {
     ...actual,
     api: {
       getFile: vi.fn(),
+      reviewLicense: vi.fn(),
       listScreenshots: vi.fn().mockResolvedValue({ items: [] }),
       updateFile: (...args: unknown[]) => updateFileMock(...args),
       listIntegrations: vi.fn().mockResolvedValue({ items: [] }),
@@ -72,7 +73,7 @@ const SAMPLE_FILE: FileEntryDto = {
 
 describe("FileDetailDrawer rights & licensing UI", () => {
   it("renders separate usageRights, rightsHolder, and licenseSpdx fields and saves updates cleanly", async () => {
-    vi.mocked(api.getFile).mockResolvedValue({ entry: SAMPLE_FILE, children: [] });
+    vi.mocked(api.getFile).mockResolvedValue({ entry: SAMPLE_FILE, children: [], licenseDocuments: [] });
     updateFileMock.mockResolvedValue({ ...SAMPLE_FILE, rightsHolder: "Studio Beta" });
 
     const onNotify = vi.fn();
@@ -117,6 +118,34 @@ describe("FileDetailDrawer rights & licensing UI", () => {
     });
   });
 
+  it("shows both passages without submitting or changing the rights form", async () => {
+    const document = { id: "readme", path: "kit.zip / README.md" };
+    vi.mocked(api.getFile).mockResolvedValue({ entry: SAMPLE_FILE, children: [], licenseDocuments: [document] });
+    vi.mocked(api.reviewLicense).mockResolvedValue({
+      document, usageRights: "unverified", licenseSpdx: "UNKNOWN", licenseGrantUrl: null, licenseExpiresAt: null,
+      reason: "conflicting_terms", evidence: [
+        { claim: "License terms", excerpt: "You can sell prints." },
+        { claim: "Conflicting terms", excerpt: "Never sell prints." },
+      ],
+    });
+    updateFileMock.mockClear();
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FileDetailDrawer file={SAMPLE_FILE} preferences={UserPreferencesSchema.parse({})}
+          onClose={vi.fn()} onSelectChild={vi.fn()} onNotify={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    const button = await screen.findByRole("button", { name: "Review kit.zip / README.md with Jev" });
+    expect(api.reviewLicense).not.toHaveBeenCalled();
+    await user.click(button);
+    expect(await screen.findByText("You can sell prints.")).toBeInTheDocument();
+    expect(screen.getByText("Never sell prints.")).toBeInTheDocument();
+    expect(screen.getByText(/The terms conflict/)).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Studio Alpha")).toBeInTheDocument();
+    expect(updateFileMock).not.toHaveBeenCalled();
+  });
+
   it("routes STEP CAD files with a web .glb derivative and assembly parts to ThreeViewer", () => {
     const stepFile: FileEntryDto = {
       ...SAMPLE_FILE,
@@ -137,7 +166,7 @@ describe("FileDetailDrawer rights & licensing UI", () => {
         cadEval: { engine: "solidcraft", bodyCount: 2, totalFaces: 14, closed: true },
       },
     };
-    vi.mocked(api.getFile).mockResolvedValue({ entry: stepFile, children: [] });
+    vi.mocked(api.getFile).mockResolvedValue({ entry: stepFile, children: [], licenseDocuments: [] });
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(

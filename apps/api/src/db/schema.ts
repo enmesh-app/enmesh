@@ -537,6 +537,7 @@ export const aiEnrichments = pgTable(
     embedding: pgVector("embedding"),
     searchSourceHash: text("search_source_hash"),
     visionSourceSha256: text("vision_source_sha256"),
+    licenseReview: jsonb("license_review").$type<Record<string, unknown>>(),
     provider: text("provider").notNull(),
     model: text("model").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

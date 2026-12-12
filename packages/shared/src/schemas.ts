@@ -382,6 +382,7 @@ export const WorkspaceSettingsSchema = z.object({
   jevThumbnailMatchingEnabled: z.boolean().default(false),
   jevCreatorMatchingEnabled: z.boolean().default(false),
   jevPackClassificationEnabled: z.boolean().default(false),
+  jevLicenseTriageEnabled: z.boolean().default(false),
   aiVisionProvider: AiVisionProviderSchema.default("ollama"),
   aiVisionModel: z.string().max(120).default("llava:13b"),
   aiEmbeddingModel: z.string().max(120).default(SEARCH_EMBEDDING_DEFAULT_MODELS.ollama),
