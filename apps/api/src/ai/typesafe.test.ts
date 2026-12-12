@@ -363,17 +363,27 @@ describe("license evidence", () => {
     for (const item of triage.evidence) expect(doc).toContain(item.excerpt);
   });
 
-  it("keeps a conditional physical grant separate from a digital restriction", async () => {
+  it.each(["p1", "none"])("cites a conditional print grant separately from a digital restriction (merchant selector: %s)", async (selector) => {
     const doc = "Active merchants can sell physical prints. Do not share digital files.";
     const { triage } = await triageLicenseDocument(ACTIVE_CFG, doc, async () => jsonResponse({ answers: {
-      ...personal, license_spdx: selectPassage("ENMESH-COMMERCIAL-MERCHANT"),
+      ...personal, license_spdx: selectPassage("ENMESH-COMMERCIAL-MERCHANT"), cite_merchant: selectPassage(selector),
       allows_commercial_prints: { type: "noul", noul: 0.95 },
       requires_merchant_tier: { type: "noul", noul: 0.97 },
       forbids_file_redistribution: { type: "noul", noul: 0.98 },
     } }));
     expect(triage).toMatchObject({ needsReview: true, reason: "commercial_requires_confirmation" });
-    expect(triage.evidence).toContainEqual({ claim: "Merchant membership required", excerpt: doc });
+    expect(triage.evidence).toContainEqual({ claim: "Merchant terms", excerpt: doc });
     expect(triage.evidence).toContainEqual({ claim: "No digital file sharing", excerpt: doc });
+  });
+
+  it("does not infer membership or credit requirements from the license category alone", async () => {
+    const { triage } = await triageLicenseDocument(ACTIVE_CFG, "You may sell prints.", async () => jsonResponse({ answers: {
+      ...personal, license_spdx: selectPassage("ENMESH-COMMERCIAL-MERCHANT"), cite_merchant: selectPassage("none"),
+      allows_commercial_prints: { type: "noul", noul: 0.95 },
+      requires_merchant_tier: { type: "noul", noul: 0.97 },
+    } }));
+    expect(triage.evidence).toEqual([{ claim: "License terms", excerpt: "You may sell prints." }]);
+    expect(triage.needsReview).toBe(true);
   });
 
   it("rejects invented citations, withholds unsupported suggestions, and respects the server switch", async () => {

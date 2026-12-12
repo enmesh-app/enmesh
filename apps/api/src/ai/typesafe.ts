@@ -608,9 +608,19 @@ export async function triageLicenseDocument(
       triage.reason = "missing_evidence";
       triage.needsReview = true;
     }
-    triage.requiresMerchantTier &&= cite("merchant", "Merchant membership required");
+    // Jev can cite the grant but abstain on a separate merchant citation.
+    // Reuse the grant only when both merchant decisions agree and the text names the tier.
+    const terms = excerpts.get("terms");
+    if (!excerpts.has("merchant") && triage.licenseSpdx === "ENMESH-COMMERCIAL-MERCHANT" &&
+      readNoul(answers, "requires_merchant_tier") >= LICENSE_PRESENT_MIN &&
+      terms && /\b(?:merchants?|subscribers?|subscription|membership)\b/i.test(terms)) {
+      excerpts.set("merchant", terms);
+    }
+    triage.requiresMerchantTier &&= cite("merchant", "Merchant terms");
     triage.forbidsFileRedistribution &&= cite("redistribution", "No digital file sharing");
-    triage.attributionRequired &&= cite("attribution", "Creator credit required");
+    // A taxonomy default alone does not establish a requirement in this document.
+    triage.attributionRequired &&= readNoul(answers, "requires_attribution") >= LICENSE_PRESENT_MIN &&
+      cite("attribution", "Creator credit required");
   }
   if (triage.usageRights === "unverified") {
     licenseExpiresAt = null;

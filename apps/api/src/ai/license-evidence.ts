@@ -29,7 +29,7 @@ export function licensePassages(text: string): Record<string, string> {
 
 export const citations = {
   terms: "the license or usage restriction",
-  merchant: "the requirement for an active merchant subscription",
+  merchant: "that active merchants, members, or subscribers can sell physical prints",
   redistribution: "the prohibition on sharing digital files",
   attribution: "the requirement to credit the creator",
   contrary: "a clause that contradicts the first license passage for the same model, use and conditions",
