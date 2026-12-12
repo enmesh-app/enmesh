@@ -10,6 +10,7 @@ import pg from "pg";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { RERANK_SHORTLIST_LIMIT, type FetchLike, type SystemOneRequestBody } from "../ai/typesafe.js";
+import { licensePdf } from "../test/license-pdf.js";
 import { createApp } from "../app.js";
 import { generateApiKey } from "../auth/better-auth.js";
 import { config } from "../config.js";
@@ -622,13 +623,15 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect(await matches()).toBe(1);
   });
 
-  it("requires consent, isolates license evidence, and leaves saved rights alone (#55)", async () => {
-    const name = "terms55.md";
+  it.each(["md", "pdf"])("requires consent, isolates %s evidence, and leaves saved rights alone (#55)", async format => {
+    const name = `terms55.${format}`;
     const clause = "Personal use only. Do not sell prints.";
-    await fs.writeFile(path.join(orgAInboxDir, name), clause);
+    const bytes = format === "pdf" ? licensePdf(clause) : Buffer.from(clause);
+    const digest = crypto.createHash("sha256").update(bytes).digest("hex");
+    await fs.writeFile(path.join(orgAInboxDir, name), bytes);
     const [doc] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values({
       orgId: orgAId, storageSourceId: orgAInboxSourceId, relativePath: name, filename: name,
-      category: "document", format: "md", rightsHolder: "Maker", usageRights: "unverified",
+      category: "document", format, sha256: digest, rightsHolder: "Maker", usageRights: "unverified",
     }).returning());
     // ZIP with a single pack/README.txt member containing the same clause.
     const zip = Buffer.from("UEsDBBQAAAAAADBcjF1cQRgOJgAAACYAAAAPAAAAcGFjay9SRUFETUUudHh0UGVyc29uYWwgdXNlIG9ubHkuIERvIG5vdCBzZWxsIHByaW50cy5QSwECFAMUAAAAAAAwXIxdXEEYDiYAAAAmAAAADwAAAAAAAAAAAAAAgAEAAAAAcGFjay9SRUFETUUudHh0UEsFBgAAAAABAAEAPQAAAFMAAAAAAA==", "base64");
@@ -684,6 +687,17 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect(await response.json()).toMatchObject({ usageRights: "personal_only", document: { path: name },
         evidence: [{ excerpt: clause }] });
       expect(mock).toHaveBeenCalledTimes(1);
+      if (format === "pdf") {
+        const payload = JSON.parse(String(mock.mock.calls[0]![1]!.body)) as SystemOneRequestBody;
+        expect(payload.assets).toBeUndefined();
+        expect(payload.state.document_text).toEqual({ p1: clause });
+        expect(await fs.readFile(path.join(orgAInboxDir, name))).toEqual(bytes);
+        await withOrgTx(orgAId, tx => tx.update(fileEntries).set({ sha256: null }).where(eq(fileEntries.id, doc!.id)));
+        await fs.writeFile(path.join(orgAInboxDir, name), licensePdf(""));
+        expect((await request()).status).toBe(422);
+        expect(mock).toHaveBeenCalledTimes(1);
+        await fs.writeFile(path.join(orgAInboxDir, name), bytes);
+      }
       const zipped = await request(orgAFullKey, member.id);
       expect(await zipped.json()).toMatchObject({ document: { path: "terms55.zip / pack/README.txt" },
         evidence: [{ excerpt: clause }] });
@@ -700,7 +714,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect((await request()).status).toBe(409);
       const rows = await withOrgTx(orgAId, tx => tx.select().from(aiEnrichments).where(eq(aiEnrichments.fileEntryId, doc!.id)));
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.licenseReview).toMatchObject({ document: { path: name }, answers,
+      expect(rows[0]!.licenseReview).toMatchObject({ document: { path: name }, sha256: digest, answers,
         requestPayload: { state: { document_text: { p1: clause } } } });
       expect(JSON.stringify(rows)).not.toContain("fixture-55");
       const [saved] = await withOrgTx(orgAId, tx => tx.select().from(fileEntries).where(eq(fileEntries.id, doc!.id)));

@@ -9,6 +9,7 @@ import { hasRequiredScopes, type AuthPrincipal, type AppVariables } from "../aut
 import { config } from "../config.js";
 import { aiEnrichments, fileEntries, storageSources, withOrgTx, workspaceSettings } from "../db/index.js";
 import { collectStreamToBuffer, createStorageDriver, LocalStorageDriver, openArchiveMemberFromBuffer } from "../storage/index.js";
+import { extractPdfText } from "../storage/pdf-text.js";
 import { availableBytes, visibleFile } from "./file-visibility.js";
 
 type OrgTx = Parameters<Parameters<typeof withOrgTx>[1]>[0];
@@ -27,7 +28,7 @@ async function enabled(tx: OrgTx, principal: AuthPrincipal) {
 
 function eligible(orgId: string) {
   return and(eq(fileEntries.orgId, orgId), eq(fileEntries.category, "document"),
-    inArray(fileEntries.format, ["txt", "md"]), visibleFile(), availableBytes());
+    inArray(fileEntries.format, ["txt", "md", "pdf"]), visibleFile(), availableBytes());
 }
 
 function describeDocument(row: Pick<Entry, "id" | "relativePath" | "innerPath">): LicenseDocument {
@@ -61,7 +62,8 @@ async function readDocument(entry: Entry, source: typeof storageSources.$inferSe
   const bytes = await collectStreamToBuffer(document, maxTextBytes);
   const digest = createHash("sha256").update(bytes).digest("hex");
   if (entry.sha256 && entry.sha256 !== digest) throw new Error("Document changed.");
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const content = entry.format === "pdf" ? await extractPdfText(bytes, maxTextBytes) : bytes;
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(content);
   if (!text.trim() || text.includes("\0")) throw new Error("Invalid text.");
   return { text, digest };
 }
@@ -83,7 +85,12 @@ licenseRoutes.post("/:id/license-review", async c => {
   if (!resolved) return c.json({ error: "Document not found." }, 404);
   const { entry, source } = resolved;
   const content = await readDocument(entry, source).catch(() => null);
-  if (!content) return c.json({ error: "Cannot read this document. Review the original file manually." }, 422);
+  if (!content) {
+    const error = entry.format === "pdf"
+      ? "Cannot extract readable PDF text. Review the original PDF manually."
+      : "Cannot read this document. Review the original file manually.";
+    return c.json({ error }, 422);
+  }
 
   const current = async (tx: OrgTx) => {
     if (!await enabled(tx, principal)) return false;

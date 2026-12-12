@@ -44,8 +44,12 @@ If the Hub server has a TypeSafe key, enable workspace AI and **Jev pack classif
 
 On the Hub server, set `TYPESAFE_API_KEY` and `ENMESH_TYPESAFE_LICENSE_TRIAGE=true`. In **Settings → AI & Semantic Search**, enable workspace AI and **Jev license review**. Select the save button.
 
-Open a model or document. Under **Rights & Licensing**, choose **Review with Jev** beside a text or Markdown file. Hub sends selected passages, links, and dates to TypeSafe. Hub stores the request, answers, and document path in your workspace.
+Open a model or document. Under **Rights & Licensing**, choose **Review with Jev** beside a text, Markdown, or PDF file. Hub sends selected passages, links, and dates to TypeSafe. Hub stores the request, answers, and document path in your workspace.
 
-Hub reads UTF-8 documents up to 1 MiB in the same folder or inside archives up to 64 MiB. For PDFs and larger files, review the original document manually.
+Hub reads documents up to 1 MiB in the same folder or inside archives up to 64 MiB. Hub extracts PDF text locally and limits the output to 1 MiB. TypeSafe receives no PDF files or images.
+
+Review scanned pages and password-protected PDFs manually. Hub only reads the text layer. If extraction fails, Hub skips the request and keeps manual editing available.
+
+The Hub container includes Poppler. For a local installation, install Poppler with `pdftotext`. On Linux, also install `prlimit` from `util-linux`.
 
 Compare each suggestion with the original terms. If terms conflict, keep rights unverified until you resolve the conflict. Make sure that the grant covers commercial use before you select **Save Rights**. Jev never changes saved rights. You can edit rights without Jev.

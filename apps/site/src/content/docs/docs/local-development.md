@@ -8,6 +8,7 @@ description: Run the Enmesh pnpm and Cargo monorepo locally with hot-reload for 
 - Node.js 22+ and pnpm 12+
 - Rust and Cargo (Edition 2021+)
 - Docker (for PostgreSQL 17 with `pgvector`)
+- Poppler (`pdftotext`) for PDF tests and license review. Linux also requires `prlimit` from `util-linux`.
 
 ## Setup
 
