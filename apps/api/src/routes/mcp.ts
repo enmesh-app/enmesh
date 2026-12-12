@@ -1,9 +1,9 @@
-import { McpModelDetailsSchema, McpSearchModelsSchema } from "@enmesh/shared";
+import { McpListCatalogEntriesSchema, McpModelDetailsSchema, McpPrintQueueStatusSchema, McpSearchModelsSchema } from "@enmesh/shared";
 import { createMcpHandler, hostHeaderValidationResponse, localhostAllowedHostnames, McpServer } from "@modelcontextprotocol/server";
 import { Hono } from "hono";
 import { hasRequiredScopes, requireApiKey, type AppVariables } from "../auth/middleware.js";
 import { config } from "../config.js";
-import { readMcpModelDetails, searchMcpCatalog } from "./mcp-catalog.js";
+import { listMcpCollections, listMcpCreators, readMcpModelDetails, readMcpPrintQueue, searchMcpCatalog } from "./mcp-catalog.js";
 
 export const mcpRoutes = new Hono<{ Variables: AppVariables }>();
 
@@ -32,25 +32,40 @@ mcpRoutes.all("/", requireApiKey, async c => {
       description: "Search visible files or Model Sets in this workspace. File searches accept catalog filters. Model Set searches match words in names and descriptions. Use nextOffset for the next page.",
       inputSchema: McpSearchModelsSchema,
       annotations,
-    }, args => catalogResult(() => searchMcpCatalog(principal.orgId, args)));
+    }, args => readResult(() => searchMcpCatalog(principal.orgId, args)));
     server.registerTool("get_model_details", {
       description: "Read a file or Model Set by ID and kind from search_models. Files include geometry, plate, and rights metadata. For a Model Set, use nextOffset from members to get its next page.",
       inputSchema: McpModelDetailsSchema,
       annotations,
-    }, args => catalogResult(() => readMcpModelDetails(principal.orgId, args)));
+    }, args => readResult(() => readMcpModelDetails(principal.orgId, args)));
+    server.registerTool("list_creators", {
+      description: "List creators in this workspace. Filter by name with query. Use nextOffset for the next page.",
+      inputSchema: McpListCatalogEntriesSchema,
+      annotations,
+    }, args => readResult(() => listMcpCreators(principal.orgId, args)));
+    server.registerTool("list_collections", {
+      description: "List manual and smart collections in this workspace. Filter by name with query. Use nextOffset for the next page.",
+      inputSchema: McpListCatalogEntriesSchema,
+      annotations,
+    }, args => readResult(() => listMcpCollections(principal.orgId, args)));
+    server.registerTool("get_print_queue_status", {
+      description: "Read queue items with status and quantities. An optional status filters the items. Counts cover the whole workspace queue. Use nextOffset for the next page.",
+      inputSchema: McpPrintQueueStatusSchema,
+      annotations,
+    }, args => readResult(() => readMcpPrintQueue(principal.orgId, args)));
     return server;
   }, { maxRequestBodySize: 32 * 1024, maxSubscriptions: 0 });
 
   return fetch(c.req.raw);
 });
 
-async function catalogResult(read: () => Promise<Record<string, unknown> | null>) {
+async function readResult(read: () => Promise<Record<string, unknown> | null>) {
   try {
     const data = await read();
     if (!data) return { isError: true, content: [{ type: "text" as const, text: "Model not found." }] };
     const text = JSON.stringify(data);
     return { content: [{ type: "text" as const, text }], structuredContent: data };
   } catch {
-    return { isError: true, content: [{ type: "text" as const, text: "Could not read the catalog." }] };
+    return { isError: true, content: [{ type: "text" as const, text: "Could not read workspace data." }] };
   }
 }
