@@ -346,3 +346,18 @@ export async function openArchiveMemberFromBuffer(
   // Fallback to ZIP for legacy callers without a recognized archive suffix
   return openZipMemberFromBuffer(archiveBuffer, cleanTarget);
 }
+
+export async function collectStreamToBuffer(stream: Readable, maxBytes: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of stream) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      stream.destroy();
+      throw new Error(`Streamed file exceeds ${maxBytes} byte limit`);
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks);
+}

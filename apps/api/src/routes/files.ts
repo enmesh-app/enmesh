@@ -44,6 +44,7 @@ import {
   handoffFileToPrintbuddy,
 } from "../integrations/printbuddy.js";
 import {
+  collectStreamToBuffer,
   createDerivativesDriver,
   createStorageDriver,
   openArchiveMemberFromBuffer,
@@ -51,6 +52,7 @@ import {
 import { MAX_STL_BYTES, StlConversionError, convertStlTo3mf } from "../storage/stl-to-3mf.js";
 import { resolvePublicOrigin } from "./ingest-helpers.js";
 
+import { licenseDocuments, licenseRoutes } from "./license-review.js";
 import { screenshotRoutes } from "./viewer-screenshots.js";
 import { bulkFileRoutes } from "./bulk-files.js";
 import { catalogCaptionText, catalogLexicalSearch, catalogSearchConditions, catalogSearchRank } from "./catalog-search.js";
@@ -97,21 +99,6 @@ function parseAndVerifySlicerToken(
     return null;
   }
   return { orgId, requestedFormat };
-}
-
-async function collectStreamToBuffer(stream: Readable, maxBytes: number): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let total = 0;
-  for await (const chunk of stream) {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    total += buf.length;
-    if (total > maxBytes) {
-      stream.destroy();
-      throw new Error(`Streamed file exceeds ${maxBytes} byte limit`);
-    }
-    chunks.push(buf);
-  }
-  return Buffer.concat(chunks);
 }
 
 function replaceExtension(filename: string, nextExt: string): string {
@@ -284,6 +271,7 @@ export const fileRoutes = new Hono<{ Variables: AppVariables }>();
 fileRoutes.use("*", requireAuth);
 fileRoutes.route("/", bulkFileRoutes);
 fileRoutes.route("/", screenshotRoutes);
+fileRoutes.route("/", licenseRoutes);
 
 /**
  * Browse & search virtual file entries with Meshory query syntax:
@@ -471,7 +459,7 @@ fileRoutes.get("/:id", async (c) => {
             .orderBy(fileEntries.innerPath)
         : [];
 
-    return { entry, children };
+    return { entry, children, licenseDocuments: await licenseDocuments(tx, c.get("principal"), entry) };
   });
 
   if (!data) return c.json({ error: "File entry not found" }, 404);

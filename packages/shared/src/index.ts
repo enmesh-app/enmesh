@@ -5,3 +5,4 @@ export * from "./search.js";
 export * from "./slicers.js";
 
 export * from "./printing.js";
+export * from "./license-review.js";

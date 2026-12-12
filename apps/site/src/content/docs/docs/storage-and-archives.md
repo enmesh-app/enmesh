@@ -39,3 +39,13 @@ In **Duplicate Review**, select two files and choose **Compare thumbnails with J
 Open **Pack roles** on a Model Set. Select a role for each file or use the suggestions from file names and formats. Select **Save roles** to apply your changes. The roles describe files within the set. File contents and licensing stay the same.
 
 If the Hub server has a TypeSafe key, enable workspace AI and **Jev pack classification** in **Settings → AI & Semantic Search**. Select **Suggest roles with Jev** in the pack to send names, relative paths, and up to six rendered previews from the current page. Review the suggested roles before you save. If Jev is unavailable, you can still use local suggestions or set roles by hand.
+
+## Review license terms with Jev
+
+On the Hub server, set `TYPESAFE_API_KEY` and `ENMESH_TYPESAFE_LICENSE_TRIAGE=true`. In **Settings → AI & Semantic Search**, enable workspace AI and **Jev license review**. Select the save button.
+
+Open a model or document. Under **Rights & Licensing**, choose **Review with Jev** beside a text or Markdown file. Hub sends selected passages, links, and dates to TypeSafe. Hub stores the request, answers, and document path in your workspace.
+
+Hub reads UTF-8 documents up to 1 MiB in the same folder or inside archives up to 64 MiB. For PDFs and larger files, review the original document manually.
+
+Compare each suggestion with the original terms. If terms conflict, keep rights unverified until you resolve the conflict. Make sure that the grant covers commercial use before you select **Save Rights**. Jev never changes saved rights. You can edit rights without Jev.

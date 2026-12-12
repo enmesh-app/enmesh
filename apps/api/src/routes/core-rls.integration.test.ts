@@ -622,6 +622,99 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect(await matches()).toBe(1);
   });
 
+  it("requires consent, isolates license evidence, and leaves saved rights alone (#55)", async () => {
+    const name = "terms55.md";
+    const clause = "Personal use only. Do not sell prints.";
+    await fs.writeFile(path.join(orgAInboxDir, name), clause);
+    const [doc] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values({
+      orgId: orgAId, storageSourceId: orgAInboxSourceId, relativePath: name, filename: name,
+      category: "document", format: "md", rightsHolder: "Maker", usageRights: "unverified",
+    }).returning());
+    // ZIP with a single pack/README.txt member containing the same clause.
+    const zip = Buffer.from("UEsDBBQAAAAAADBcjF1cQRgOJgAAACYAAAAPAAAAcGFjay9SRUFETUUudHh0UGVyc29uYWwgdXNlIG9ubHkuIERvIG5vdCBzZWxsIHByaW50cy5QSwECFAMUAAAAAAAwXIxdXEEYDiYAAAAmAAAADwAAAAAAAAAAAAAAgAEAAAAAcGFjay9SRUFETUUudHh0UEsFBgAAAAABAAEAPQAAAFMAAAAAAA==", "base64");
+    const zipPath = path.join(orgAInboxDir, "terms55.zip");
+    await fs.writeFile(zipPath, zip);
+    const [parent, member] = await withOrgTx(orgAId, async tx => {
+      const base = { orgId: orgAId, storageSourceId: orgAInboxSourceId, relativePath: "terms55.zip" };
+      const [archive] = await tx.insert(fileEntries).values({
+        ...base, filename: "terms55.zip", category: "archive", format: "zip",
+      }).returning();
+      const [child] = await tx.insert(fileEntries).values({
+        ...base, filename: "README.txt", category: "document", format: "txt",
+        parentArchiveId: archive!.id, innerPath: "pack/README.txt",
+      }).returning();
+      return [archive!, child!] as const;
+    });
+    const request = (key = orgAFullKey, id = doc!.id) => app.request(`/api/v1/files/${id}/license-review`, {
+      method: "POST", headers: { "X-API-Key": key },
+    });
+    const configure = async (aiEnabled: boolean, jevLicenseTriageEnabled: boolean, key = orgAFullKey) => {
+      const response = await app.request("/api/v1/settings/workspace", {
+        method: "PATCH", headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: JSON.stringify({ aiEnabled, jevLicenseTriageEnabled }),
+      });
+      expect(response.status).toBe(200);
+    };
+    const choice = (choice: string) => ({ type: "choice", choice, confidence: 0.97, probabilities: { [choice]: 0.97 } });
+    const no = { type: "noul", noul: 0.01 };
+    const answers = {
+      has_license_terms: { type: "noul", noul: 0.99 }, license_spdx: choice("PROPRIETARY-PERSONAL"),
+      allows_commercial_prints: no, requires_merchant_tier: no, forbids_file_redistribution: no,
+      requires_attribution: no, conflicting_terms: no, cite_terms: choice("p1"), cite_contrary: choice("none"),
+      cite_redistribution: choice("none"), cite_attribution: choice("none"), cite_merchant: choice("none"),
+    };
+    const mock = vi.fn<FetchLike>(async () => Response.json({ answers }));
+    const previous = { ...config.typesafe };
+    Object.assign(config.typesafe, { apiKey: "fixture-55", licenseTriageEnabled: true });
+    vi.stubGlobal("fetch", mock);
+    try {
+      await configure(true, false);
+      expect((await request()).status).toBe(403);
+      await configure(false, true);
+      expect((await request()).status).toBe(403);
+      await configure(true, true);
+      await configure(true, true, orgBFullKey);
+      expect((await request(orgAReadKey)).status).toBe(403);
+      expect((await request(orgBFullKey)).status).toBe(404);
+      expect(mock).not.toHaveBeenCalled();
+      const detail = await app.request(`/api/v1/files/${doc!.id}`, { headers: { "X-API-Key": orgAFullKey } });
+      expect(await detail.json()).toMatchObject({ licenseDocuments: [{ id: doc!.id, path: name }] });
+      const response = await request();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ usageRights: "personal_only", document: { path: name },
+        evidence: [{ excerpt: clause }] });
+      expect(mock).toHaveBeenCalledTimes(1);
+      const zipped = await request(orgAFullKey, member.id);
+      expect(await zipped.json()).toMatchObject({ document: { path: "terms55.zip / pack/README.txt" },
+        evidence: [{ excerpt: clause }] });
+      expect(await fs.readFile(zipPath)).toEqual(zip);
+      await withOrgTx(orgAId, tx => tx.update(fileEntries).set({ isHidden: true }).where(eq(fileEntries.id, parent.id)));
+      expect((await request(orgAFullKey, member.id)).status).toBe(404);
+      expect(mock).toHaveBeenCalledTimes(2);
+      mock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      expect((await request()).status).toBe(502);
+      mock.mockImplementationOnce(async () => {
+        await configure(false, false);
+        return Response.json({ answers });
+      });
+      expect((await request()).status).toBe(409);
+      const rows = await withOrgTx(orgAId, tx => tx.select().from(aiEnrichments).where(eq(aiEnrichments.fileEntryId, doc!.id)));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.licenseReview).toMatchObject({ document: { path: name }, answers,
+        requestPayload: { state: { document_text: { p1: clause } } } });
+      expect(JSON.stringify(rows)).not.toContain("fixture-55");
+      const [saved] = await withOrgTx(orgAId, tx => tx.select().from(fileEntries).where(eq(fileEntries.id, doc!.id)));
+      expect(saved).toMatchObject({ usageRights: "unverified", licenseSpdx: "UNKNOWN", rightsHolder: "Maker" });
+    } finally {
+      vi.unstubAllGlobals();
+      Object.assign(config.typesafe, previous);
+      await withOrgTx(orgAId, tx => tx.delete(fileEntries).where(inArray(fileEntries.id, [doc!.id, member.id, parent.id])));
+      for (const orgId of [orgAId, orgBId]) {
+        await withOrgTx(orgId, tx => tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgId)));
+      }
+    }
+  });
+
   it("links creators only for authorized workspaces and verified profiles, and keeps manual search links available", async () => {
     const [primary, alias, other] = await withOrgTx(orgAId, tx => tx.insert(creators).values([
       { orgId: orgAId, name: "Match Fixture Forge", websiteUrl: "https://www.printables.com/@FixtureForge/?token=private-fixture", notes: "Private fixture notes" },

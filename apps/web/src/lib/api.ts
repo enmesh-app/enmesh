@@ -25,6 +25,8 @@ import type {
   ExtractedMeta,
   IntegrationKind,
   LiveEvent,
+  LicenseDocument,
+  LicenseReview,
   PackRoleChanges,
   PackRoleMember,
   PackRolePage,
@@ -506,8 +508,11 @@ export const api = {
   listScreenshots: (id: string) => apiFetch<{ items: string[] }>(`/api/v1/files/${id}/screenshots`),
   screenshotUrl: (id: string, name: string) =>
     `/api/v1/files/${id}/screenshots/${encodeURIComponent(name)}?org_id=${encodeURIComponent(activeOrgId ?? "")}`,
+  reviewLicense: (id: string) =>
+    apiFetch<LicenseReview>(`/api/v1/files/${id}/license-review`, { method: "POST" }),
+
   getFile: (id: string) =>
-    apiFetch<{ entry: FileEntryDto; children: FileEntryDto[] }>(`/api/v1/files/${id}`),
+    apiFetch<{ entry: FileEntryDto; children: FileEntryDto[]; licenseDocuments: LicenseDocument[] }>(`/api/v1/files/${id}`),
   fileDerivativeUrl: (id: string) => activeOrgId
     ? `/api/v1/files/${id}/derivative?org_id=${encodeURIComponent(activeOrgId)}`
     : `/api/v1/files/${id}/derivative`,

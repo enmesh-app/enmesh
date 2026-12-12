@@ -32,6 +32,14 @@ export class LocalStorageDriver implements StorageDriver {
     return resolved;
   }
 
+  async assertConfinedFile(relativePath: string): Promise<void> {
+    const root = await fsp.realpath(this.rootDir);
+    const file = await fsp.realpath(this.resolveConfinedPath(relativePath));
+    if (path.relative(root, file).split(path.sep)[0] === ".." || !(await fsp.stat(file)).isFile()) {
+      throw new PathConfinementError();
+    }
+  }
+
   async readStream(relativePath: string, range?: { start: number; end: number }): Promise<Readable> {
     const fullPath = this.resolveConfinedPath(relativePath);
     return fs.createReadStream(

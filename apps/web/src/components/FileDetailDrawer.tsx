@@ -43,6 +43,7 @@ import {
   X,
 } from "lucide-react";
 import { api, type FileEntryDto } from "../lib/api.js";
+import { LicenseReviewPanel } from "./LicenseReviewPanel.js";
 import { ThreeViewer } from "./ThreeViewer.js";
 import { PlateFilamentAssignments } from "./printing/FilamentLibrary.js";
 import { PrintHistory } from "./printing/PrintHistory.js";
@@ -527,6 +528,10 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
               </div>
               <Badge tone={selectedRightsMeta.tone}>{selectedRightsMeta.shortLabel}</Badge>
             </div>
+
+            {canWrite && !!detailQuery.data?.licenseDocuments?.length && (
+              <LicenseReviewPanel key={entry.id} documents={detailQuery.data.licenseDocuments} />
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <Field

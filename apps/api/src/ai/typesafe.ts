@@ -1,4 +1,5 @@
 import { LICENSE_TAXONOMY, type UsageRightsStatus } from "@enmesh/shared";
+import { addEvidenceQuestions, citations, expirationDate, licensePassages } from "./license-evidence.js";
 import { z } from "zod";
 
 export const RERANK_SHORTLIST_LIMIT = 30;
@@ -9,7 +10,6 @@ export const COMMERCIAL_BLOCK_MAX = 0.15;
 export const GRANT_URL_MIN = 0.7;
 
 const MAX_URL_CANDIDATES = 10;
-const MAX_DOCUMENT_CHARS = 12_000;
 
 export class TypeSafeApiError extends Error {
   readonly statusCode?: number;
@@ -333,9 +333,13 @@ export function extractLicenseCandidates(rawText: string): ExtractedLicenseCandi
   };
 
   return {
-    urls: dedupe(urlMatches).slice(0, MAX_URL_CANDIDATES),
-    spdxMentions: dedupe(spdxMatches, true),
-    dateSpans: dedupe(dateMatches, true),
+    urls: dedupe(urlMatches).filter(url => {
+      if (url.length > 2048 || !z.url({ protocol: /^https?$/ }).safeParse(url).success) return false;
+      const parsed = new URL(url);
+      return !parsed.username && !parsed.password;
+    }).slice(0, MAX_URL_CANDIDATES),
+    spdxMentions: dedupe(spdxMatches, true).filter(span => span.length <= 64).slice(0, 12),
+    dateSpans: dedupe(dateMatches, true).filter(span => span.length <= 32).slice(0, 12),
   };
 }
 
@@ -349,8 +353,9 @@ export function buildLicenseTriageRequest(
     spdxCriteria[item.spdx] = `${item.label}: ${item.summary}`;
   }
 
+  const passages = licensePassages(rawText);
   const state: Record<string, unknown> = {
-    document_text: rawText.slice(0, MAX_DOCUMENT_CHARS),
+    document_text: passages,
     candidate_spdx_mentions: candidates.spdxMentions.slice(0, 12),
     candidate_dates: candidates.dateSpans.slice(0, 12),
   };
@@ -404,6 +409,7 @@ export function buildLicenseTriageRequest(
     },
   };
 
+  addEvidenceQuestions(questions, passages, candidates.dateSpans);
   if (candidates.urls.length > 0) {
     const cappedUrls = candidates.urls.slice(0, MAX_URL_CANDIDATES);
     state.candidate_urls = cappedUrls;
@@ -493,7 +499,7 @@ export function evaluateLicenseTriage(
 
   const pickedDef = LICENSE_TAXONOMY.find((item) => item.spdx === spdxChoice.choice);
 
-  if (spdxChoice.confidence >= LICENSE_SPDX_CONFIDENCE_MIN && pickedDef && pickedDef.spdx !== "UNKNOWN") {
+  if (spdxChoice.confidence > LICENSE_SPDX_CONFIDENCE_MIN && pickedDef && pickedDef.spdx !== "UNKNOWN") {
     const rights = pickedDef.defaultUsageRights;
     if (rights === "owned" || rights === "licensed") {
       return {
@@ -527,7 +533,7 @@ export function evaluateLicenseTriage(
   const personalMass = LICENSE_TAXONOMY.filter((item) => item.defaultUsageRights === "personal_only")
     .reduce((sum, item) => sum + (spdxChoice.probabilities[item.spdx] ?? 0), 0);
 
-  if (personalMass >= LICENSE_GROUP_MASS_MIN && allowsCommercial <= COMMERCIAL_BLOCK_MAX) {
+  if (personalMass > LICENSE_GROUP_MASS_MIN && allowsCommercial <= COMMERCIAL_BLOCK_MAX) {
     return {
       usageRights: "personal_only",
       licenseSpdx: "UNKNOWN",
@@ -558,16 +564,59 @@ export async function triageLicenseDocument(
   cfg: TypeSafeConfig,
   rawText: string,
   fetchImpl: FetchLike = fetch,
-): Promise<{
-  triage: LicenseTriageDecision;
-  candidates: ExtractedLicenseCandidates;
-  requestPayload: SystemOneRequestBody;
-}> {
+) {
+  if (!cfg.licenseTriageEnabled) throw new TypeSafeApiError("License review is off on this server.");
   const candidates = extractLicenseCandidates(rawText);
   const requestPayload = buildLicenseTriageRequest(rawText, candidates, cfg.model);
-  const response = await callSystemOne(cfg, requestPayload, fetchImpl);
-  const triage = evaluateLicenseTriage(response.answers as Record<string, unknown>, candidates);
-  return { triage, candidates, requestPayload };
+  const { answers } = await callSystemOne(cfg, requestPayload, fetchImpl);
+  const triage = evaluateLicenseTriage(answers, candidates);
+  const passages = requestPayload.state.document_text as Record<string, string>;
+  const conflict = readNoul(answers, "conflicting_terms") >= LICENSE_PRESENT_MIN;
+  const evidence: Array<{ claim: string; excerpt: string }> = [];
+  const excerpts = new Map<string, string>();
+  for (const key of Object.keys(citations)) {
+    const answer = readChoice(answers, `cite_${key}`, ["none", ...Object.keys(passages)]);
+    if (answer.choice !== "none") excerpts.set(key, passages[answer.choice]!);
+  }
+  const cite = (key: string, claim: string) => {
+    const excerpt = excerpts.get(key);
+    if (excerpt) evidence.push({ claim, excerpt });
+    return Boolean(excerpt);
+  };
+  let licenseExpiresAt: string | null = null;
+  if (candidates.dateSpans.length) {
+    const date = readChoice(answers, "expiration", ["none", ...candidates.dateSpans]);
+    if (date.confidence >= LICENSE_PRESENT_MIN) licenseExpiresAt = expirationDate(date.choice);
+  }
+
+  if (conflict || triage.reason === "conflicting_commercial_signal") {
+    triage.usageRights = "unverified";
+    triage.licenseSpdx = "UNKNOWN";
+    triage.needsReview = true;
+    triage.reason = "conflicting_terms";
+    cite("terms", "License terms");
+    cite("contrary", "Conflicting terms");
+    // Do not hide a conflicting clause when a selector abstains or repeats a passage.
+    if (new Set(evidence.map(item => item.excerpt)).size < 2) {
+      evidence.length = 0;
+      for (const excerpt of Object.values(passages)) evidence.push({ claim: "Compare terms", excerpt });
+    }
+  } else if (triage.reason !== "no_license_terms") {
+    if (!cite("terms", "License terms")) {
+      triage.usageRights = "unverified";
+      triage.licenseSpdx = "UNKNOWN";
+      triage.reason = "missing_evidence";
+      triage.needsReview = true;
+    }
+    triage.requiresMerchantTier &&= cite("merchant", "Merchant membership required");
+    triage.forbidsFileRedistribution &&= cite("redistribution", "No digital file sharing");
+    triage.attributionRequired &&= cite("attribution", "Creator credit required");
+  }
+  if (triage.usageRights === "unverified") {
+    licenseExpiresAt = null;
+    triage.licenseGrantUrl = null;
+  }
+  return { triage: { ...triage, licenseExpiresAt, evidence }, candidates, requestPayload, answers };
 }
 
 export type DuplicateTriageVerdict =
