@@ -13,13 +13,13 @@ export function Choice({ label, value, options, onChange, empty, disabled }: {
   return (
     <div className="grid min-w-0 gap-1 text-xs">
       {label}
-      <Select value={value || "_"} disabled={disabled} onValueChange={v => onChange(v === "_" ? "" : v)}>
+      <Select value={value ? "item:" + value : "_"} disabled={disabled} onValueChange={v => onChange(v === "_" ? "" : v.slice(5))}>
         <SelectTrigger aria-label={label} className="min-w-0 w-full [&>span]:truncate">
           <SelectValue />
         </SelectTrigger>
         <SelectContent className="max-w-[min(90vw,38rem)]">
           {empty && <SelectItem value="_">{empty}</SelectItem>}
-          {options.map(([id, title]) => <SelectItem key={id} value={id}>{title}</SelectItem>)}
+          {options.map(([id, title]) => <SelectItem key={id} value={"item:" + id}>{title}</SelectItem>)}
         </SelectContent>
       </Select>
     </div>

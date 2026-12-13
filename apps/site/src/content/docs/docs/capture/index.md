@@ -106,3 +106,42 @@ Hub groups similar filenames as suggestions.
 A group can contain several formats for the same part.
 Use Remove match to undo your decision.
 Each build keeps its own matches and a copy of the source history.
+
+## Plan a build
+
+You can also start with a Model Set of local files.
+Each named build keeps its own parts, choices, supplies, and assembly steps.
+
+1. Under Workbench, select Add item.
+2. Choose the type and required quantity.
+3. For a printed part, choose a file and record the revision.
+4. Record the quantity on hand and the storage location.
+5. Select Review changes.
+6. Select Apply changes.
+
+Use Add step to record instructions.
+Under Requires, select the parts and earlier steps that you need.
+Link to the source or enter a personal note.
+Use Reopen step to correct a mistake.
+
+### Choices
+
+If the project offers alternatives, select Add decision.
+Enter the question and the possible answers.
+For a measurement, enter the unit.
+You can leave the answer open.
+
+Edit an item to add conditions, a quantity rule, or a conflict.
+Review the effects before you apply the change.
+Hub keeps answers for inactive alternatives.
+Select Show inactive alternatives to see them.
+
+### Measurements
+
+Use Compare two features to record measurements by hand or from a model.
+For each model, make sure that the scale is correct.
+Select Measure and pick two points on the feature.
+Select Use distance.
+If the designer gives a tolerance, select the source and enter the tolerance.
+Hub shows the difference in millimeters.
+Overall dimensions alone cannot establish fit.
