@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.1.5](https://github.com/enmesh-app/enmesh/compare/v0.1.4...v0.1.5) (2026-12-13)
+
+
+### Features
+
+* **api:** add MCP workspace listing and queue tools ([#93](https://github.com/enmesh-app/enmesh/issues/93)) ([599ba9a](https://github.com/enmesh-app/enmesh/commit/599ba9ada2d8da7d19040f6c43695b1cb2c0bae7))
+* **api:** add opt-in Jev license review with source passages ([#94](https://github.com/enmesh-app/enmesh/issues/94)) ([840e592](https://github.com/enmesh-app/enmesh/commit/840e592274ef26bccc3287fe797299b41495569a))
+* **api:** add read-only Hub MCP catalog tools ([#91](https://github.com/enmesh-app/enmesh/issues/91)) ([92aaff9](https://github.com/enmesh-app/enmesh/commit/92aaff9c1a0b818a00453f5acf137309b51de15f))
+* **api:** review PDF license terms with opt-in Jev ([#95](https://github.com/enmesh-app/enmesh/issues/95)) ([2ff2837](https://github.com/enmesh-app/enmesh/commit/2ff2837bee60cc2c46874204b86645f6fa198a49))
+* **capture:** bring MakerWorld projects into resumable build guides ([#123](https://github.com/enmesh-app/enmesh/issues/123)) ([19568e1](https://github.com/enmesh-app/enmesh/commit/19568e127ef8e23ab16a09f6a822a2a31a4697d5))
+* **capture:** extract model details from source pages ([#75](https://github.com/enmesh-app/enmesh/issues/75)) ([eb8f447](https://github.com/enmesh-app/enmesh/commit/eb8f447805f6dcf3c6eba2b15161dfb62c7c9ab1)), closes [#45](https://github.com/enmesh-app/enmesh/issues/45)
+* **capture:** pair workspaces and upload to Managed Inbox ([#73](https://github.com/enmesh-app/enmesh/issues/73)) ([5a28442](https://github.com/enmesh-app/enmesh/commit/5a28442c11f2a0707fa8d1e9ba2afb83bae5a189)), closes [#44](https://github.com/enmesh-app/enmesh/issues/44)
+* **capture:** save Printables evidence alongside Hub model files ([#118](https://github.com/enmesh-app/enmesh/issues/118)) ([e853f8e](https://github.com/enmesh-app/enmesh/commit/e853f8ef547d11e2f3090c49c33d82b36dba92c9))
+* **catalog:** classify Model Set pack roles ([#86](https://github.com/enmesh-app/enmesh/issues/86)) ([75be6f9](https://github.com/enmesh-app/enmesh/commit/75be6f95fceacf0af80ab971abd9aac33ce068f3))
+* **creators:** add optional Jev creator matching ([#85](https://github.com/enmesh-app/enmesh/issues/85)) ([b32d63f](https://github.com/enmesh-app/enmesh/commit/b32d63f9bc9a88721d11706bef56d85d43b9c777))
+* **dedup:** add opt-in Jev thumbnail matching ([#83](https://github.com/enmesh-app/enmesh/issues/83)) ([bed4783](https://github.com/enmesh-app/enmesh/commit/bed478337170ae605c88410f745e4facc9dd5b91))
+* **distribution:** package Capture and add a read-only NAS desktop scanner ([#137](https://github.com/enmesh-app/enmesh/issues/137)) ([c91774c](https://github.com/enmesh-app/enmesh/commit/c91774c652ee3120321c96bb631850d2a290efb7))
+* **guides:** link Studio slice reviews to named builds ([#126](https://github.com/enmesh-app/enmesh/issues/126)) ([39201b5](https://github.com/enmesh-app/enmesh/commit/39201b5643433d07cb7bbeafc3385ec6fba6f8bb))
+* **hub:** add opt-in print dispatch from Print Queue ([#100](https://github.com/enmesh-app/enmesh/issues/100)) ([e110444](https://github.com/enmesh-app/enmesh/commit/e11044406d12cc74ae2797cb4cdaada5bf1682cf))
+* **hub:** add PrusaLink and Bambu LAN status and Spoolman sync ([#98](https://github.com/enmesh-app/enmesh/issues/98)) ([45a17d8](https://github.com/enmesh-app/enmesh/commit/45a17d8501e7d4b3a7f3d0e215030185ac9b1b54))
+* **hub:** plan parts, decisions and steps for each build ([#120](https://github.com/enmesh-app/enmesh/issues/120)) ([73a5b93](https://github.com/enmesh-app/enmesh/commit/73a5b93d07cd34cf1106cad32b5198f85c05ee76))
+* **hub:** resume named builds and review source changes individually ([#122](https://github.com/enmesh-app/enmesh/issues/122)) ([b91e296](https://github.com/enmesh-app/enmesh/commit/b91e296f0129d045edcad16735f2dc6dbde1edd2))
+* **hub:** review source corrections for each named build ([#119](https://github.com/enmesh-app/enmesh/issues/119)) ([4f1cffa](https://github.com/enmesh-app/enmesh/commit/4f1cffa7b39590bf3e02c04af7548880c46c1212))
+* **hub:** show read-only Moonraker status in the Print Queue ([#97](https://github.com/enmesh-app/enmesh/issues/97)) ([0e4e85a](https://github.com/enmesh-app/enmesh/commit/0e4e85a6084b366bf9e9389db89456d759f8c6cb))
+* **hub:** sync a read-only NAS catalog with a scoped key ([#102](https://github.com/enmesh-app/enmesh/issues/102)) ([821d949](https://github.com/enmesh-app/enmesh/commit/821d949faa358647ada787f36637e415b0817ed4))
+* **hub:** track G-code revisions and preview sliced layers ([#96](https://github.com/enmesh-app/enmesh/issues/96)) ([c7712d6](https://github.com/enmesh-app/enmesh/commit/c7712d6d6e95e40f218a11910e0a07816c967d4d))
+* **hub:** track manual queue entries and usable plate outcomes by build ([#121](https://github.com/enmesh-app/enmesh/issues/121)) ([a4ce341](https://github.com/enmesh-app/enmesh/commit/a4ce341c77ae8bfaa8db2270a0e3ef8a6a2eaeab))
+* **search:** add optional hybrid catalog retrieval ([#81](https://github.com/enmesh-app/enmesh/issues/81)) ([3b9430f](https://github.com/enmesh-app/enmesh/commit/3b9430f800be3ddcf13602bf017919fc66d943d4)), closes [#47](https://github.com/enmesh-app/enmesh/issues/47)
+* **search:** use workspace keys for cloud embeddings ([#88](https://github.com/enmesh-app/enmesh/issues/88)) ([27e5c2a](https://github.com/enmesh-app/enmesh/commit/27e5c2ae7ae66901f417a96b83d9eef13262498c))
+* **settings:** add workspace provider keys ([#87](https://github.com/enmesh-app/enmesh/issues/87)) ([1b7ccb3](https://github.com/enmesh-app/enmesh/commit/1b7ccb3e90a76d8a71077e9911dbfdec1763d897))
+* **settings:** verify saved OpenAI workspace keys ([#90](https://github.com/enmesh-app/enmesh/issues/90)) ([a8bb273](https://github.com/enmesh-app/enmesh/commit/a8bb273a99b8eba31882d60650484fb7502d1be9))
+* **site:** publish crawler guidance and Markdown versions of public guides ([#115](https://github.com/enmesh-app/enmesh/issues/115)) ([0fcde59](https://github.com/enmesh-app/enmesh/commit/0fcde59cbb2e3f42ce2bb3423f95d58c289db03e))
+* **site:** show the connected workshop and update the quick start ([#104](https://github.com/enmesh-app/enmesh/issues/104)) ([a27f719](https://github.com/enmesh-app/enmesh/commit/a27f7196a3a4279a8fb1410c11483d1f5d4d185c))
+* **vision:** add optional thumbnail captions ([#82](https://github.com/enmesh-app/enmesh/issues/82)) ([75e3aaa](https://github.com/enmesh-app/enmesh/commit/75e3aaa35e90e9fbe53113bb478b5bc8c8675056))
+* **vision:** use saved workspace keys for captions ([#89](https://github.com/enmesh-app/enmesh/issues/89)) ([4e56c72](https://github.com/enmesh-app/enmesh/commit/4e56c72f650c4304cf09fb40feb9b624980e626a))
+* **web:** compare 3MF plates and prepare multiple projects for a slicer ([#136](https://github.com/enmesh-app/enmesh/issues/136)) ([ddd8f76](https://github.com/enmesh-app/enmesh/commit/ddd8f76963de0777f49550c2a45e05f9ea051891))
+* **web:** match model previews to the reference gear ([#117](https://github.com/enmesh-app/enmesh/issues/117)) ([3db3f0e](https://github.com/enmesh-app/enmesh/commit/3db3f0e31c83fa7638561450cfc75633d8affba7))
+* **web:** prepare and review 3MF projects for desktop slicers in Hub ([#135](https://github.com/enmesh-app/enmesh/issues/135)) ([c939b8e](https://github.com/enmesh-app/enmesh/commit/c939b8e40a1c8e05b85e8f3447859efd7c030573))
+* **worker:** convert 3MF projects across slicers ([#101](https://github.com/enmesh-app/enmesh/issues/101)) ([013e6b7](https://github.com/enmesh-app/enmesh/commit/013e6b7414f7b186dca6e0ca8c8cb7dbf6afbc58))
+* **workshop:** add Print Queue, filaments, and print history ([#76](https://github.com/enmesh-app/enmesh/issues/76)) ([a00f117](https://github.com/enmesh-app/enmesh/commit/a00f117502ac133cda57833c36d52910c5fe891a)), closes [#46](https://github.com/enmesh-app/enmesh/issues/46)
+
+
+### Bug Fixes
+
+* **api:** honor workspace AI preferences and test offline build recovery ([#116](https://github.com/enmesh-app/enmesh/issues/116)) ([e38c39c](https://github.com/enmesh-app/enmesh/commit/e38c39cbbf64491c5be31c123ecce6108a84cb41))
+* **capture:** ground optional metadata suggestions in page evidence ([#79](https://github.com/enmesh-app/enmesh/issues/79)) ([efda352](https://github.com/enmesh-app/enmesh/commit/efda35219398d2591cd4ffd08d69b3c38ec8bfb6)), closes [#78](https://github.com/enmesh-app/enmesh/issues/78)
+* **search:** preserve pagination and database fallback ([#80](https://github.com/enmesh-app/enmesh/issues/80)) ([25c436f](https://github.com/enmesh-app/enmesh/commit/25c436f212b0bca2b6bb63523b86f1f94c57053c)), closes [#77](https://github.com/enmesh-app/enmesh/issues/77)
+
+
+### Documentation
+
+* **site:** compare slicer workflows and explain desktop G-code review ([#127](https://github.com/enmesh-app/enmesh/issues/127)) ([6fca95a](https://github.com/enmesh-app/enmesh/commit/6fca95a77857a0b1355c39099c4c372970153c84))
+* **site:** publish the roadmap for build guides and shared model views ([#114](https://github.com/enmesh-app/enmesh/issues/114)) ([c58ed8f](https://github.com/enmesh-app/enmesh/commit/c58ed8f05062570a8a628c70fbeede3ebc0f54c9))
+* **studio:** publish the print-first roadmap and interactive modeling guide ([#125](https://github.com/enmesh-app/enmesh/issues/125)) ([a372ca7](https://github.com/enmesh-app/enmesh/commit/a372ca748fbbcb48c8a8ac0a4f87c8fbd327148c))
+* **studio:** show how to sketch and slice parts without AI ([#124](https://github.com/enmesh-app/enmesh/issues/124)) ([6d80bad](https://github.com/enmesh-app/enmesh/commit/6d80badc2361d90074fb0dc4bd7d8656a23fe690))
+
 ## [0.1.4](https://github.com/enmesh-app/enmesh/compare/v0.1.3...v0.1.4) (2026-12-07)
 
 
