@@ -5,7 +5,7 @@ export type ProjectSlicer = z.infer<typeof ProjectSlicerSchema>;
 
 export const PrepareProjectSchema = z.object({ slicer: ProjectSlicerSchema }).strict();
 
-const count = z.number().int().nonnegative();
+const count = z.number().int().nonnegative().nullable();
 export const ProjectReportSchema = z.object({
   source: z.union([ProjectSlicerSchema, z.literal("unknown")]),
   original: z.boolean(),

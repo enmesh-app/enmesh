@@ -34,13 +34,15 @@ it("shows the review before handoff, with separate download and desktop links", 
 
 it("keeps original access on failure and retries without claiming a conversion for native files", async () => {
   const prepare = vi.spyOn(api, "prepareProject").mockRejectedValueOnce(new Error("Busy"))
-    .mockResolvedValueOnce({ ...fixture, report: { ...fixture.report, original: true, source: "prusaslicer", warnings: [] } });
+    .mockResolvedValueOnce({ ...fixture, report: { ...fixture.report, original: true, source: "prusaslicer", objects: null, instances: null, plates: null, paintedFaces: null, filamentSlots: null, warnings: ["Review modifiers."] } });
   open();
   expect(await screen.findByRole("alert")).toHaveTextContent("Busy");
   expect(screen.queryByRole("link", { name: /Open in/ })).toBeNull();
   expect(screen.getByRole("link", { name: "Download original" })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText(/matches this slicer/)).toBeVisible();
+  expect(screen.getByText("Review modifiers.")).toBeVisible();
+  expect(screen.queryByText("Objects")).toBeNull();
   expect(screen.queryByText(/excludes support paint/)).toBeNull();
   prepare.mockRestore();
 });

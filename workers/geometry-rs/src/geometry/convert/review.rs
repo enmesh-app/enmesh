@@ -6,11 +6,11 @@ use super::*;
 pub(super) struct Review {
     source: &'static str,
     original: bool,
-    objects: usize,
-    instances: usize,
-    plates: usize,
-    painted_faces: usize,
-    filament_slots: usize,
+    objects: Option<usize>,
+    instances: Option<usize>,
+    plates: Option<usize>,
+    painted_faces: Option<usize>,
+    filament_slots: Option<usize>,
     warnings: Vec<String>,
 }
 
@@ -54,8 +54,28 @@ pub(super) fn prepare(bytes: &[u8], target: Target) -> Result<(Vec<u8>, Review)>
             | ("bambustudio", Target::Bambu)
             | ("prusaslicer", Target::Prusa)
     );
-    let mut project = model::read(&files)?;
-    metadata::apply(&files, &mut project)?;
+    // The archive gates and source detection above are mandatory. Reading the
+    // conversion model is only a best-effort summary for a native handoff.
+    let inspection = model::read(&files).and_then(|mut project| {
+        metadata::apply(&files, &mut project)?;
+        Ok(project)
+    });
+    let mut project = match inspection {
+        Ok(project) => project,
+        Err(_) if original => {
+            return Ok((bytes.to_vec(), Review {
+                source,
+                original,
+                objects: None,
+                instances: None,
+                plates: None,
+                painted_faces: None,
+                filament_slots: None,
+                warnings: vec!["Hub cannot summarize this project. Review all parts and modifiers in the original slicer.".into()],
+            }));
+        }
+        Err(error) => return Err(error),
+    };
     let mut slots = HashSet::new();
     let mut painted_faces = 0;
     for object in project.objects.values() {
@@ -81,11 +101,11 @@ pub(super) fn prepare(bytes: &[u8], target: Target) -> Result<(Vec<u8>, Review)>
         Review {
             source,
             original,
-            objects: project.objects.len(),
-            instances: project.instances.len(),
-            plates: project.plates.len(),
-            painted_faces,
-            filament_slots: slots.len(),
+            objects: Some(project.objects.len()),
+            instances: Some(project.instances.len()),
+            plates: Some(project.plates.len()),
+            painted_faces: Some(painted_faces),
+            filament_slots: Some(slots.len()),
             warnings: project.warnings,
         },
     ))

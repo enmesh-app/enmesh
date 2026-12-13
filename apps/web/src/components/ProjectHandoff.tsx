@@ -26,17 +26,17 @@ function Report({ project, refresh }: { project: PreparedProject; refresh: () =>
         <span>{label(report.source)}</span><ArrowRight className="size-4 text-muted-foreground" />
         <span className="text-primary">{label(target)}</span>
       </div>
-      <dl className="grid grid-cols-2 gap-y-3 rounded-lg border border-border bg-background/60 py-3 sm:grid-cols-4">
+      {report.objects !== null && <dl className="grid grid-cols-2 gap-y-3 rounded-lg border border-border bg-background/60 py-3 sm:grid-cols-4">
         {counts.map(([name, count]) => <div key={name} className="px-3">
           <dt className="text-xs text-muted-foreground">{name}</dt>
-          <dd className="font-mono text-lg tabular-nums">{count.toLocaleString()}</dd>
+          <dd className="font-mono text-lg tabular-nums">{count?.toLocaleString() ?? "Unknown"}</dd>
         </div>)}
-      </dl>
+      </dl>}
       {report.original ? <p>The project matches this slicer. Hub will open the original without changing it.</p> :
         <div className="space-y-1.5">
           <h3 className="font-semibold">In the copy</h3>
           <p>Hub keeps geometry, positions and supported colors. The original stays intact.</p>
-          {report.paintedFaces > 0 && <p>Review the colors on {report.paintedFaces.toLocaleString()} painted triangles.</p>}
+          {report.paintedFaces !== null && report.paintedFaces > 0 && <p>Review the colors on {report.paintedFaces.toLocaleString()} painted triangles.</p>}
           <p className="text-muted-foreground">The copy excludes support paint, presets and toolpaths.</p>
         </div>}
       {(report.warnings.length > 0 || report.source === "unknown") &&

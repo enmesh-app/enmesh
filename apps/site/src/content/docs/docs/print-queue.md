@@ -75,7 +75,8 @@ No step starts a print.
 6. Choose your printer and material presets before you slice.
 
 If the project already matches the slicer, Hub offers the original.
-Otherwise, Hub prepares a separate copy and keeps the original intact.
+For a different slicer, Hub prepares a separate copy and keeps the original intact.
+For modifiers that Hub cannot convert, open the original in its own slicer.
 Unknown source means the metadata contains no clear match.
 Compare the copy with the original before you slice.
 

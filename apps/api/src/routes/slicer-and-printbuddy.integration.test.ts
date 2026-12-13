@@ -333,7 +333,7 @@ describe.skipIf(!dbAvailable)("Signed slicer tokens (#35) & Printbuddy handoff (
   });
 
   it.skipIf(!process.env.ENMESH_GEOMETRY_BIN)("prepares read-only projects with the real worker and binds links to the reviewed output", async () => {
-    const original = buildZipArchive([
+    const entries = [
       { name: "3D/3dmodel.model", data: Buffer.from(`<model unit="millimeter">
         <metadata name="Application">BambuStudio-02.00</metadata>
         <resources><object id="1"><mesh><vertices>
@@ -341,7 +341,8 @@ describe.skipIf(!dbAvailable)("Signed slicer tokens (#35) & Printbuddy handoff (
         </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources>
         <build><item objectid="1"/></build></model>`) },
       { name: "Metadata/plate_1.gcode", data: Buffer.from("G1 X10") },
-    ]);
+    ];
+    const original = buildZipArchive(entries);
     const folder = await fs.mkdtemp(path.join(os.tmpdir(), "enmesh-project-ro-"));
     tempDirs.push(folder);
     const file = path.join(folder, "fixture.3mf");
@@ -391,6 +392,16 @@ describe.skipIf(!dbAvailable)("Signed slicer tokens (#35) & Printbuddy handoff (
     expect(orca.report.original).toBe(false);
     expect(await fs.readdir(folder)).toEqual(["fixture.3mf"]);
     expect(await fs.readFile(file)).toEqual(original);
+    const modified = buildZipArchive([...entries, {
+      name: "Metadata/model_settings.config",
+      data: Buffer.from('<config><object id="1"><part id="1" subtype="negative_part"/></object></config>'),
+    }]);
+    await fs.writeFile(file, modified);
+    const withModifier = await (await prepare("bambustudio")).json() as PreparedProject;
+    expect(withModifier.report).toMatchObject({ original: true, objects: null });
+    expect(withModifier.cached).toBe(false);
+    expect(Buffer.from(await (await app.request(withModifier.downloadPath)).arrayBuffer())).toEqual(modified);
+    expect((await prepare("orcaslicer")).status).toBe(422);
     await fs.writeFile(file, "changed");
     expect((await app.request(again.downloadPath)).status).toBe(409);
     expect((await prepare()).status).toBe(422);
