@@ -7,6 +7,7 @@ import {
 import { Download, GripVertical, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { PRINT_QUEUE_TRANSITIONS, type PrintQueueStatus } from "@enmesh/shared";
 import { api, type PrintBatchDto, type QueueItemDto } from "../../lib/api.js";
+import { DispatchDialog, DispatchDetails, isUnresolved } from "./DispatchDialog.js";
 import { PrinterFleet } from "./PrinterFleet.js";
 import { QueueItemDialog } from "./QueueItemDialog.js";
 import { PrintSelect, RemovePrintRecord } from "./PrintControls.js";
@@ -20,7 +21,7 @@ const lanes = [
 ] as const;
 
 const moveLabels: Record<PrintQueueStatus, string> = {
-  queued: "Requeue", printing: "Start", done: "Mark done", failed: "Mark failed",
+  queued: "Requeue", printing: "Mark printing", done: "Mark done", failed: "Mark failed",
 };
 
 function BatchEditor({
@@ -57,7 +58,13 @@ export function PrintQueueView({
   orgId, canWrite, onShowFilaments, onBack,
 }: { orgId: string; canWrite: boolean; onShowFilaments: () => void; onBack: () => void }) {
   const client = useQueryClient();
-  const queue = useQuery({ queryKey: ["print-queue", orgId], queryFn: api.listPrintQueue });
+  const queue = useQuery({
+    queryKey: ["print-queue", orgId], queryFn: api.listPrintQueue, refetchOnMount: "always",
+    refetchInterval: q => q.state.data?.items.some(item => item.dispatchState === "sending" && !item.dispatchRecoverable) ? 5000 : false,
+  });
+  const directory = useQuery({ queryKey: ["printers", orgId], queryFn: api.listPrinters, refetchOnMount: "always" });
+  const printers = directory.isError ? [] : directory.data?.items.filter(item => item.dispatchOrigin) ?? [];
+  const [dispatch, setDispatch] = useState<QueueItemDto | null>(null);
   const batches = useQuery({ queryKey: ["print-batches", orgId], queryFn: api.listPrintBatches });
   const [batchFilter, setBatchFilter] = useState("all");
   const [dragId, setDragId] = useState<string | null>(null);
@@ -208,7 +215,7 @@ export function PrintQueueView({
                       {batchNames.get(batchId ?? "") ?? "Unbatched"}
                     </h3>}
                     {models.map(item => (
-                      <article key={item.id} draggable={canWrite && !move.isPending}
+                      <article key={item.id} draggable={canWrite && !isUnresolved(item) && !move.isPending}
                         onDragStart={(event) => {
                           event.dataTransfer.setData("text/plain", item.id);
                           event.dataTransfer.effectAllowed = "move";
@@ -216,7 +223,7 @@ export function PrintQueueView({
                         }} onDragEnd={() => setDragId(null)}
                         className="space-y-2 rounded-lg border border-border bg-background p-2.5">
                         <div className="flex min-w-0 items-start gap-1.5">
-                          {canWrite && <GripVertical className="mt-0.5 size-3.5 shrink-0 cursor-grab text-muted-foreground" aria-hidden="true" />}
+                          {canWrite && !isUnresolved(item) && <GripVertical className="mt-0.5 size-3.5 shrink-0 cursor-grab text-muted-foreground" aria-hidden="true" />}
                           <h4 className="min-w-0 flex-1 break-words text-sm font-medium">{queueItemName(item)}</h4>
                           <Badge tone="neutral">{item.completedCount}/{item.quantity}</Badge>
                         </div>
@@ -225,7 +232,11 @@ export function PrintQueueView({
                           {item.filamentMaterial} {item.filamentName}
                         </p>}
                         {item.notes && <p className="break-words text-xs text-muted-foreground">{item.notes}</p>}
-                        {canWrite && <div className="flex flex-wrap items-center gap-1">
+                        <DispatchDetails item={item} canResolve={!!directory.data?.setup?.canResolveDispatch}
+                          onResolve={() => setDispatch(item)} />
+                        {canWrite && !isUnresolved(item) && <div className="flex flex-wrap items-center gap-1">
+                          {status === "queued" && item.dispatchSha256 && item.quantity === 1 && item.completedCount === 0 && printers.length > 0 &&
+                            <Button size="sm" onClick={() => setDispatch(item)}>Print now…</Button>}
                           {PRINT_QUEUE_TRANSITIONS[status].map(next => (
                             <Button variant="outline" size="sm" key={next} disabled={move.isPending}
                               onClick={() => move.mutate({ item, status: next })}>{moveLabels[next]}</Button>
@@ -246,6 +257,7 @@ export function PrintQueueView({
         </div>
       )}
       {checklist}
+      {dispatch && <DispatchDialog key={orgId} item={dispatch} orgId={orgId} printers={printers} onClose={() => setDispatch(null)} />}
       {editor && <QueueItemDialog orgId={orgId} item={editor === "new" ? undefined : editor}
         initialBatchId={selectedBatch?.id} onClose={() => setEditor(null)} />}
       {editBatch && <BatchEditor batch={editBatch === "new" ? null : editBatch}

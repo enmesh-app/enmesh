@@ -12,6 +12,7 @@ vi.mock("node:dns", () => ({
   },
 }));
 
+const savedDispatch = config.dispatchOrigins;
 const savedInventory = config.spoolmanOrigins;
 const saved = config.printerOrigins;
 const origin = "http://192.168.7.4:7125";
@@ -34,9 +35,17 @@ async function mockPrinter(handler: http.RequestListener) {
     target.host = "127.0.0.1:" + address.port;
     return get(target, options, listener);
   });
+  const request = http.request;
+  vi.spyOn(http, "request").mockImplementation((url, options, listener) => {
+    const target = new URL(url.toString());
+    expect(target.origin).toBe(origin);
+    target.host = "127.0.0.1:" + address.port;
+    return request(target, options, listener);
+  });
 }
 
 afterEach(async () => {
+  config.dispatchOrigins = savedDispatch;
   config.spoolmanOrigins = savedInventory;
   config.printerOrigins = saved;
   vi.restoreAllMocks();
@@ -174,5 +183,95 @@ describe("Spoolman inventory", () => {
     expect(await readInventory()).toEqual({ error: "unavailable" });
     mode = "duplicate";
     expect(await readInventory()).toEqual({ error: "incomplete" });
+  });
+});
+
+describe("opt-in printer writes", () => {
+  const connection = { orgId, origin, apiKey };
+  const bytes = Buffer.from("; synthetic job\n");
+  const checksum = createHash("sha256").update(bytes).digest("hex");
+  const signal = () => AbortSignal.timeout(3000);
+  const moonraker = printerAdapters.moonraker.dispatch!;
+  const prusa = printerAdapters.prusalink.dispatch;
+
+  it("requires both workspace lists, uploads without auto-start, then starts the generated path once", async () => {
+    const calls: string[] = [];
+    let body = "";
+    await mockPrinter(async (req, res) => {
+      calls.push(req.method + " " + req.url);
+      if (req.headers["x-api-key"] !== apiKey) return res.writeHead(401).end();
+      if (req.url === "/server/files/upload") {
+        for await (const chunk of req) body += chunk;
+        const path = /filename="([^"]+)"/.exec(body)?.[1];
+        return res.writeHead(201).end(JSON.stringify({
+          item: { root: "gcodes", path, size: bytes.length }, print_started: false, print_queued: false,
+        }));
+      }
+      res.end(JSON.stringify({ result: "ok" }));
+    });
+    config.dispatchOrigins = "other=" + origin;
+    expect(await moonraker.upload(connection, bytes, checksum, signal())).toBeUndefined();
+    config.dispatchOrigins = config.printerOrigins;
+    const remote = await moonraker.upload(connection, bytes, checksum, signal());
+    expect(remote).toMatch(/^enmesh-[\da-f-]+\.gcode$/);
+    expect(calls).toEqual(["POST /server/files/upload"]);
+    expect(body).toContain('name="print"\r\n\r\nfalse');
+    expect(body).toContain('name="checksum"\r\n\r\n' + checksum);
+    expect(body).toContain(bytes.toString());
+    expect(await moonraker.start(connection, remote!, signal())).toBe("started");
+    config.printerOrigins = "";
+    expect(await moonraker.start(connection, remote!, signal())).not.toBe("started");
+    expect(calls).toEqual(["POST /server/files/upload", "POST /printer/print/start?filename=" + remote]);
+  });
+
+  it("rejects mismatched uploads, redirects and ambiguous start replies without retries", async () => {
+    let calls = 0;
+    await mockPrinter((req, res) => {
+      calls++;
+      if (calls === 1) return res.writeHead(201).end(JSON.stringify({
+        item: { root: "gcodes", path: "different.gcode", size: bytes.length }, print_started: false, print_queued: false,
+      }));
+      if (calls === 2) return res.writeHead(307, { Location: origin + "/elsewhere" }).end();
+      if (calls === 3) return res.end(JSON.stringify({ error: { message: apiKey } }));
+      req.socket.destroy();
+    });
+    config.dispatchOrigins = config.printerOrigins;
+    expect(await moonraker.upload(connection, bytes, checksum, signal())).toBeUndefined();
+    for (let i = 0; i < 3; i++) expect(await moonraker.start(connection, "job.gcode", signal())).toBe("unknown");
+    expect(calls).toBe(4);
+    expect(printerAdapters.bambu.dispatch).toBeUndefined();
+  });
+
+  it("uses a writable Prusa volume, never overwrites, and authenticates each method before sending bytes", async () => {
+    const calls: { method: string; path: string; headers: http.IncomingHttpHeaders; body: string }[] = [];
+    const user = { ...connection, username: "maker" };
+    await mockPrinter(async (req, res) => {
+      if (!req.headers.authorization) {
+        return res.writeHead(401, { "WWW-Authenticate": 'Digest realm="Prusa", nonce="abc", qop="auth", algorithm=MD5' }).end();
+      }
+      if (req.url === "/api/v1/storage") return res.end(JSON.stringify({
+        storage_list: [{ path: "/usb", available: true, read_only: false, free_space: 2000 }],
+      }));
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      calls.push({ method: req.method!, path: req.url!, headers: req.headers, body });
+      res.writeHead(req.method === "PUT" ? 201 : 204).end();
+    });
+    config.dispatchOrigins = config.printerOrigins;
+    const path = await prusa.upload(user, bytes, checksum, signal());
+    expect(path).toMatch(/^\/api\/v1\/files\/usb\/enmesh-[\da-f-]+\.gcode$/);
+    expect(await prusa.start(user, path!, signal())).toBe("started");
+    expect(calls).toMatchObject([
+      { method: "PUT", path, headers: { overwrite: "?0", "print-after-upload": "?0" }, body: bytes.toString() },
+      { method: "POST", path, body: "" },
+    ]);
+    expect(JSON.stringify(calls)).not.toContain(apiKey);
+    for (const call of calls) {
+      const auth = call.headers.authorization!;
+      const cnonce = /cnonce="(\w+)"/.exec(auth)![1]!;
+      const md5 = (s: string) => createHash("md5").update(s).digest("hex");
+      const expected = md5(["cb3441eb2affb3225e49a3520accc9ce", "abc", "00000001", cnonce, "auth", md5(call.method + ":" + path)].join(":"));
+      expect(auth).toContain('response="' + expected + '"');
+    }
   });
 });

@@ -62,7 +62,7 @@ A workspace owner or administrator can connect a Klipper printer through Moonrak
 Hub keeps printer connections off by default.
 Everyone in the workspace can see the printer status, active filename, and progress.
 Hub reads status every 15 seconds while the Print Queue tab is visible.
-Hub does not send print commands or change queue items.
+Status reads do not send print commands or change queue items. See section 9 for optional direct printing.
 You can still use the manual queue and Printbuddy without a connection.
 
 ### Approve a printer on the Hub server
@@ -195,3 +195,71 @@ Disconnect removes the saved credentials and leaves the imported spools in Hub.
 Tests use simulated PrusaLink, Bambu LAN, and Spoolman services.
 They cover authentication, job progress, certificate mismatches, and incomplete imports.
 These tests do not establish compatibility with physical printers or a live Spoolman installation.
+
+## 9. Start a print from Print Queue
+
+Direct printing starts off. It supports Moonraker and PrusaLink.
+Bambu LAN only reports status.
+Manual queue changes and Printbuddy handoffs never start a direct print.
+
+### Allow a printer
+
+1. On the Hub server, open the environment file.
+2. Find the printer in `ENMESH_PRINTER_ORIGINS`.
+3. Copy its workspace ID and address into `ENMESH_DISPATCH_ORIGINS`.
+
+```dotenv
+ENMESH_PRINTER_ORIGINS=ba759108-e102-4d17-9732-805ab765f9c0=https://printer.lan
+ENMESH_DISPATCH_ORIGINS=ba759108-e102-4d17-9732-805ab765f9c0=https://printer.lan
+```
+
+4. Restart the Hub API. For Docker Compose, recreate the `app` service.
+5. In Print Queue, make sure that the printer shows Direct printing enabled.
+
+Both lists must contain the same workspace and address.
+To disable direct printing, remove the pair from `ENMESH_DISPATCH_ORIGINS` and restart the API.
+This change does not stop a running print.
+
+Only a signed-in workspace owner or administrator can start a print or resolve a request.
+Hub API keys cannot perform either action.
+Use HTTPS or a trusted private network. HTTP exposes the file and credentials in transit.
+
+### Start one job
+
+Use a standalone text `.gcode` file of up to 64 MiB with a SHA-256 digest in the catalog.
+Hub does not slice models or select a file from a Model Set.
+PrusaLink needs one writable USB or local volume.
+
+1. Inspect the G-code and make sure that it matches the printer and material.
+2. Clear the build plate.
+3. Add the file to Print Queue with a quantity of one.
+4. Select Print now.
+5. Select the printer and review the address and file.
+6. To start the physical print, select Start print.
+
+Hub compares the file contents with the catalog digest.
+It uploads the file under a unique name and requests a start only after another printer status read.
+The printer can heat up and move immediately.
+Hub moves the item to Printing after the printer accepts the start.
+Mark printing and drag operations only change the queue.
+To release the printer in Hub after the job ends, mark the item done or failed.
+
+### Resolve a lost response
+
+If the printer does not acknowledge a start, Hub keeps the request open.
+Hub never retries the start automatically.
+After a Hub interruption, recovery can take two minutes.
+
+1. Inspect the printer and its job history.
+2. Select Resolve request.
+3. If the printer started the job, select Print started.
+4. If the printer did not start the job, select Did not start.
+
+Neither answer sends a printer command.
+If you cannot determine the outcome, leave the request open.
+
+### Test coverage
+
+Tests use simulated Moonraker and PrusaLink servers.
+They cover duplicate requests, unavailable printers, file changes, and lost responses.
+No physical printer participated.

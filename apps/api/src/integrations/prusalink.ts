@@ -4,7 +4,7 @@ import { readLan } from "./lan.js";
 import type { PrinterAdapter, PrinterConnection } from "./printers.js";
 
 // PrusaLink uses HTTP Digest on current firmware and X-Api-Key on older installations.
-function digest(challenge: string, username: string, password: string, path: string) {
+function digest(challenge: string, username: string, password: string, path: string, method = "GET") {
   if (!/^Digest /i.test(challenge)) return;
   const params = new Map<string, string>();
   for (const part of challenge.matchAll(/(\w+)\s*=\s*(?:"([^"\\\r\n]*)"|([\w-]+))/g)) {
@@ -17,18 +17,29 @@ function digest(challenge: string, username: string, password: string, path: str
   const hash = (value: string) => createHash(algorithm).update(value).digest("hex");
   const cnonce = randomBytes(16).toString("hex");
   const user = hash(username + ":" + realm + ":" + password);
-  const response = hash(user + ":" + nonce + ":00000001:" + cnonce + ":auth:" + hash("GET:" + path));
+  const response = hash(user + ":" + nonce + ":00000001:" + cnonce + ":auth:" + hash(method + ":" + path));
   const fields = { username, realm, nonce, uri: path, response, cnonce, ...(opaque ? { opaque } : {}) };
   return "Digest " + Object.entries(fields).map(([k, v]) => k + '="' + v + '"').join(", ")
     + ", algorithm=" + algorithm + ", qop=auth, nc=00000001";
 }
 
-async function get({ orgId, origin, username, apiKey }: PrinterConnection, path: string, signal: AbortSignal) {
+export async function prusaGet({ orgId, origin, username, apiKey }: PrinterConnection, path: string, signal: AbortSignal) {
   const reply = await readLan(orgId, origin, path, apiKey && !username ? { "X-Api-Key": apiKey } : {}, false, signal);
   if (reply.ok || !reply.challenge || !username || !apiKey) return reply;
   const authorization = digest(reply.challenge, username, apiKey, path);
   if (!authorization) return reply;
   return readLan(orgId, origin, path, { Authorization: authorization }, false, signal);
+}
+
+// Get a challenge with a safe read. Never replay an upload or start request.
+export async function prusaWriteHeaders(
+  { orgId, origin, username, apiKey }: PrinterConnection, method: "PUT" | "POST", path: string, signal: AbortSignal,
+): Promise<Record<string, string> | undefined> {
+  if (!username) return apiKey ? { "X-Api-Key": apiKey } : {};
+  const response = await readLan(orgId, origin, "/api/v1/status", {}, false, signal);
+  if (response.ok || !response.challenge || !apiKey) return;
+  const authorization = digest(response.challenge, username, apiKey, path, method);
+  if (authorization) return { Authorization: authorization };
 }
 
 const states = {
@@ -48,7 +59,7 @@ const statusSchema = z.object({
 export const prusalink: PrinterAdapter = {
   async status(connection) {
     const signal = AbortSignal.timeout(6000);
-    const reply = await get(connection, "/api/v1/status", signal);
+    const reply = await prusaGet(connection, "/api/v1/status", signal);
     if (!reply.ok) return { state: reply.state };
     const status = statusSchema.safeParse(reply.body);
     if (!status.success) return { state: "unavailable" };
@@ -59,7 +70,7 @@ export const prusalink: PrinterAdapter = {
     const current = status.data.job;
     let details = current;
     if (!current?.file) {
-      const response = await get(connection, "/api/v1/job", signal);
+      const response = await prusaGet(connection, "/api/v1/job", signal);
       const extra = response.ok && job.safeParse(response.body);
       if (extra && extra.success && (current?.id == null || extra.data.id === current.id)) details = extra.data;
     }

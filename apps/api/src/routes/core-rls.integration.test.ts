@@ -1152,6 +1152,124 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     }
   });
 
+  it("requires explicit dispatch consent, reserves both item and printer, and never retries a lost acknowledgement", async () => {
+    const original = {
+      printerOrigins: config.printerOrigins, dispatchOrigins: config.dispatchOrigins,
+      trustedProxyHeaders: config.trustedProxyHeaders, trustedProxySecret: config.trustedProxySecret,
+    };
+    const origin = "http://192.168.7.7:7125";
+    const email = "alpha-" + userAId.slice(-8) + "@example.test";
+    const call = (path: string, method = "GET", body?: object, headers: Record<string, string> = {}) =>
+      app.request("/api/v1" + path, {
+        method, body: body && JSON.stringify(body), headers: {
+          [config.trustedProxyUserHeader]: email, "Content-Type": "application/json", ...headers,
+        },
+      });
+    const post = async (path: string, body: object) => {
+      const res = await call(path, "POST", body);
+      expect(res.status).toBe(201);
+      return await res.json() as { id: string; dispatchVersion: string };
+    };
+    const bytes = Buffer.from("; simulated job\n");
+    const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+    const name = "dispatch-test.gcode";
+    const status = vi.spyOn(printerAdapters.moonraker, "status").mockResolvedValue({ state: "idle" });
+    const upload = vi.spyOn(printerAdapters.moonraker.dispatch!, "upload").mockResolvedValue("test.gcode");
+    const start = vi.spyOn(printerAdapters.moonraker.dispatch!, "start").mockResolvedValue("started");
+    try {
+      Object.assign(config, { printerOrigins: orgAId + "=" + origin, dispatchOrigins: "",
+        trustedProxyHeaders: true, trustedProxySecret: undefined });
+      const printer = await post("/printers", { name: "Local printer", kind: "moonraker", origin });
+      const dispatchPath = "/printers/" + printer.id + "/dispatch";
+      const [file] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values({
+        orgId: orgAId, storageSourceId: orgAInboxSourceId, filename: name, relativePath: name,
+        category: "gcode", format: "gcode", sha256, sizeBytes: bytes.length,
+      }).returning());
+      const add = (quantity: number) => post("/print-queue", { quantity, fileEntryId: file!.id });
+      const item = await add(1);
+      const second = await add(1);
+      const multiple = await add(2);
+      const itemPath = "/print-queue/" + item.id;
+      const read = async () => {
+        const data = await (await call("/print-queue")).json() as {
+          items: { id: string; dispatchVersion: string; dispatchSha256: string }[];
+        };
+        return data.items.find(row => row.id === item.id)!;
+      };
+      const request = { queueItemId: item.id, version: item.dispatchVersion, sha256, confirmStart: true };
+      const send = async () => call(dispatchPath, "POST", { ...request, version: (await read()).dispatchVersion });
+      expect((await read()).dispatchSha256).toBe(sha256);
+      expect((await call(dispatchPath, "POST", request)).status).toBe(403);
+      config.dispatchOrigins = config.printerOrigins;
+      expect((await call(dispatchPath, "POST", { ...request, confirmStart: false })).status).toBe(400);
+      expect((await call(dispatchPath, "POST", { ...request, filename: "untrusted.gcode" })).status).toBe(400);
+      for (const key of [orgAReadKey, orgAFullKey, orgBFullKey]) {
+        expect((await call(dispatchPath, "POST", request, { "X-API-Key": key })).status).toBe(403);
+      }
+      expect((await call(dispatchPath, "POST", request, { [config.trustedProxyUserHeader]: "beta-" + userBId.slice(-8) + "@example.test" })).status).toBe(404);
+      expect((await call(dispatchPath, "POST", { ...request, queueItemId: multiple.id, version: multiple.dispatchVersion })).status).toBe(409);
+      expect((await call(dispatchPath, "POST", { ...request, sha256: "0".repeat(64) })).status).toBe(409);
+      await fs.writeFile(path.join(orgAInboxDir, name), Buffer.alloc(bytes.length, 65));
+      expect((await send()).status).toBe(409);
+      expect(status).not.toHaveBeenCalled();
+      await fs.writeFile(path.join(orgAInboxDir, name), bytes);
+      status.mockResolvedValueOnce({ state: "printing" });
+      expect((await send()).status).toBe(409);
+      expect(upload).not.toHaveBeenCalled();
+      status.mockResolvedValueOnce({ state: "idle" }).mockResolvedValueOnce({ state: "paused" });
+      expect((await send()).status).toBe(409);
+      expect(start).not.toHaveBeenCalled();
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      start.mockImplementationOnce(async () => { await gate; throw new Error("lost acknowledgement"); });
+      const version = (await read()).dispatchVersion;
+      const pending = call(dispatchPath, "POST", { ...request, version });
+      await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+      expect((await call(dispatchPath, "POST", { ...request, version })).status).toBe(409);
+      expect((await call(dispatchPath, "POST", { ...request, queueItemId: second.id, version: second.dispatchVersion })).status).toBe(409);
+      expect((await call(itemPath, "PATCH", { status: "printing" })).status).toBe(409);
+      expect((await call(itemPath, "DELETE")).ok).toBe(false);
+      expect((await call("/printers/" + printer.id, "DELETE")).status).toBe(409);
+      const resolve = "/printers/dispatch/" + item.id + "/resolve";
+      expect((await call(resolve, "POST", { version: (await read()).dispatchVersion, outcome: "not_started" })).status).toBe(409);
+      release();
+      expect((await pending).status).toBe(502);
+      const unknown = await read();
+      expect(unknown).toMatchObject({ status: "queued", dispatchState: "unknown" });
+      expect((await send()).status).toBe(409);
+      expect(unknown).toMatchObject({ dispatchRecoverable: true });
+      const answer = { version: unknown.dispatchVersion, outcome: "not_started" };
+      expect((await call(resolve, "POST", answer, { "X-API-Key": orgAFullKey })).status).toBe(403);
+      expect((await call(resolve, "POST", answer)).status).toBe(200);
+      expect((await call(resolve, "POST", answer)).status).toBe(409);
+      expect((await call(dispatchPath, "POST", { ...request, version })).status).toBe(409);
+      expect(start).toHaveBeenCalledOnce();
+      expect((await send()).status).toBe(200);
+      expect(await read()).toMatchObject({ status: "printing", dispatchState: "started", dispatchPrinterId: printer.id });
+      expect((await send()).status).toBe(409);
+      expect(start).toHaveBeenCalledTimes(2);
+      expect((await call(itemPath, "PATCH", { status: "done" })).status).toBe(200);
+      // A process crash can leave a committed claim behind before any response.
+      await withOrgTx(orgAId, tx => tx.update(printQueueItems).set({
+        dispatchState: "sending", dispatchAt: new Date(Date.now() - 180_000), dispatchPrinterId: printer.id,
+        status: "queued",
+      }).where(and(eq(printQueueItems.orgId, orgAId), eq(printQueueItems.id, item.id))));
+      const interrupted = await read();
+      expect(interrupted).toMatchObject({ dispatchRecoverable: true });
+      expect((await call(resolve, "POST", { version: interrupted.dispatchVersion, outcome: "started" })).status).toBe(200);
+      expect(start).toHaveBeenCalledTimes(2);
+      expect((await call(itemPath, "PATCH", { status: "done" })).status).toBe(200);
+      expect((await call("/printers/" + printer.id, "DELETE")).status).toBe(200);
+      for (const row of [item, second, multiple]) await call("/print-queue/" + row.id, "DELETE");
+      await withOrgTx(orgAId, tx => tx.delete(fileEntries).where(eq(fileEntries.id, file!.id)));
+    } finally {
+      Object.assign(config, original);
+      status.mockRestore();
+      upload.mockRestore();
+      start.mockRestore();
+    }
+  });
+
   it("imports complete Spoolman snapshots by workspace and keeps local spool references", async () => {
     const original = { spoolmanOrigins: config.spoolmanOrigins, betterAuthSecret: config.betterAuthSecret };
     const origin = "http://192.168.7.9:7912";
