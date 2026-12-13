@@ -102,7 +102,16 @@ See the [architecture guide](https://enmesh.app/docs/architecture/) for storage,
 
 ## Roadmap
 
-See [available features](https://enmesh.app/docs/roadmap/) and follow [upcoming work](https://github.com/orgs/enmesh-app/projects/1) on GitHub.
+Today, [Print Queue](https://enmesh.app/docs/print-queue/) tracks batches, quantities, and job results.
+We plan to add the following features in order.
+
+1. [Hub](https://github.com/enmesh-app/enmesh/issues/103) and [Studio](https://github.com/enmesh-app/enmesh-studio/issues/34) will share the visual style of the gear above.
+2. [Build guides](https://github.com/enmesh-app/enmesh/issues/105) will work with local files and [Printables](https://github.com/enmesh-app/enmesh/issues/106) projects.
+   Each build will keep its own [part choices and revisions](https://github.com/enmesh-app/enmesh/issues/112), supplies, and progress.
+   When you [return to a build](https://github.com/enmesh-app/enmesh/issues/113), you will see what you finished, what needs review, and what to do next.
+3. [MakerWorld imports](https://github.com/enmesh-app/enmesh/issues/108) will bring projects into the same guide.
+
+See the [public roadmap](https://enmesh.app/docs/roadmap/) or track [individual issues](https://github.com/orgs/enmesh-app/projects/1) on GitHub.
 
 ## Contributing and security
 

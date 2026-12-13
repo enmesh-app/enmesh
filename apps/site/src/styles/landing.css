@@ -105,7 +105,7 @@ fieldset { display: flex; padding: 4px; gap: 3px; background: #0e1218; border-ra
 .link { width: fit-content; color: var(--accent); font-weight: 650; gap: 9px; font-size: 14px; margin-top: 22px; }
 .product .link { margin-top: auto; }
 .product:hover .link, .link:hover { text-decoration: underline; text-underline-offset: 5px; }
-.workflows, .connections, .optional { display: grid; align-items: center; gap: 9%; padding-block: clamp(72px,8vw,125px); }
+.workflows, .connections, .note { display: grid; align-items: center; gap: 9%; padding-block: clamp(72px,8vw,125px); }
 .workflows { grid-template-columns: 38% 53%; }
 h2 { font-size: clamp(34px,3.3vw,48px); letter-spacing: -.055em; font-weight: 670; line-height: 1.18; }
 h3 { font-size: 19px; letter-spacing: -.025em; font-weight: 640; }
@@ -117,11 +117,20 @@ h3 { font-size: 19px; letter-spacing: -.025em; font-weight: 640; }
 .example { overflow: hidden; }
 .example img { display: block; width: 154%; max-width: none; margin-left: -54%; border-radius: 12px; }
 .example figcaption { margin-top: 15px; font-size: 14px; color: var(--secondary); }
-.connections, .optional { grid-template-columns: 41% 50%; align-items: start; }
+.connections, .note { grid-template-columns: 41% 50%; align-items: start; }
 .connections .step:first-child { padding-top: 0; }
 .connections h2 + p { margin-top: 22px; max-width: 38ch; }
-.optional { padding-block: 72px; }
-.optional h2 { font-size: 34px; }
+.note { padding-block: 72px; }
+.note h2 { font-size: 34px; }
+.note + .note { border-top: 1px solid var(--line); }
+.planned {
+  display: block;
+  margin-bottom: 12px;
+  color: var(--accent);
+  font: 600 13px/1.5 "JetBrains Mono Variable", monospace;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
 footer { border-top: 1px solid var(--line); }
 footer .brand { font-size: 19px; }
 footer .bar { padding-block: 28px; }
@@ -132,7 +141,7 @@ footer .bar { padding-block: 28px; }
   .product img { width: 40px; height: 40px; }
   .button { padding-inline: 16px; }
   .model label { padding-inline: 11px; }
-  .workflows, .connections, .optional { gap: 6%; grid-template-columns: 44% 50%; }
+  .workflows, .connections, .note { gap: 6%; grid-template-columns: 44% 50%; }
 }
 
 @media (max-width: 800px) {
@@ -147,7 +156,7 @@ footer .bar { padding-block: 28px; }
   header .bar:has(.menu:not([hidden])) nav:not(.open) { display: none; }
   header nav.open { display: grid; grid-template-columns: 1fr 1fr; }
   header nav a { padding-block: 5px; }
-  .hero, .products, .workflows, .connections, .optional { grid-template-columns: 1fr; gap: 0; }
+  .hero, .products, .workflows, .connections, .note { grid-template-columns: 1fr; gap: 0; }
   .hero { padding: 55px 0 38px; }
   h1 { font-size: clamp(40px, 11.5vw, 68px); }
   .lead p { margin-top: 18px; font-size: 16px; }
@@ -162,8 +171,8 @@ footer .bar { padding-block: 28px; }
   .product + .product { border-left: 0; border-top: 1px solid var(--line); }
   .product h2 { font-size: 21px; gap: 12px; }
   .product p { max-width: none; margin: 14px 0 16px; }
-  .workflows, .connections, .optional { padding-block: 55px; row-gap: 32px; }
-  .optional { row-gap: 16px; }
+  .workflows, .connections, .note { padding-block: 55px; row-gap: 32px; }
+  .note { row-gap: 16px; }
   .step { padding-block: 20px; }
 }
 @media (max-width: 380px) {
