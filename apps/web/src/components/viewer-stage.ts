@@ -59,13 +59,28 @@ export function measureFrame(model: THREE.Object3D, center: THREE.Vector3) {
   model.updateMatrixWorld(true);
   model.traverse((node) => {
     if (!(node instanceof THREE.Mesh)) return;
-    const positions = node.geometry.getAttribute("position");
-    if (!positions) return;
-    for (let i = 0; i < positions.count; i++) {
-      p.fromBufferAttribute(positions, i).applyMatrix4(node.matrixWorld).sub(center);
+    const include = () => {
+      p.applyMatrix4(node.matrixWorld).sub(center);
       x = Math.max(x, Math.abs(p.dot(right)));
       y = Math.max(y, Math.abs(p.dot(vertical)));
       depth = Math.max(depth, p.dot(eye));
+    };
+    if (node instanceof THREE.InstancedMesh) {
+      // Project the aggregate box to bound the cost even for thousands of copies.
+      if (!node.boundingBox) node.computeBoundingBox();
+      const box = node.boundingBox;
+      if (!box || box.isEmpty()) return;
+      for (let i = 0; i < 8; i++) {
+        p.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
+        include();
+      }
+      return;
+    }
+    const positions = node.geometry.getAttribute("position");
+    if (!positions) return;
+    for (let i = 0; i < positions.count; i++) {
+      p.fromBufferAttribute(positions, i);
+      include();
     }
   });
   return (aspect: number, fov: number) =>
