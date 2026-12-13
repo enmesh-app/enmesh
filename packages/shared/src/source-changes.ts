@@ -5,7 +5,11 @@ export type Change = {
   key: string; before?: Evidence; after?: Evidence; version: number; action?: "accept" | "skip";
 };
 const identity = (entry: Evidence) => entry.section + ":" + entry.item.id;
-const same = (a: Evidence, b: Evidence) => JSON.stringify(a.item) === JSON.stringify(b.item);
+// Browser extraction, schema validation and JSONB can return fields in different orders.
+const content = (entry: Evidence) => JSON.stringify(entry.item, (_, v) =>
+  v && typeof v === "object" && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]])) : v);
+const same = (a: Evidence, b: Evidence) => content(a) === content(b);
 const rows = (records: SourceRecord[]) => currentSources(records).flatMap(s => s.entries);
 const byId = (records: SourceRecord[]) => new Map(rows(records).map(entry => [identity(entry), entry]));
 
@@ -13,6 +17,7 @@ const byId = (records: SourceRecord[]) => new Map(rows(records).map(entry => [id
 export function reviewSources(data: GuideData, plan: BuildPlan) {
   const initial = data.records.filter(r => r.version <= plan.baseline);
   const chosen = byId(initial);
+  const order = [...chosen.keys()];
   const source = new Map(chosen);
   const history: Change[] = [];
   const latest = new Map<string, Change>();
@@ -23,7 +28,8 @@ export function reviewSources(data: GuideData, plan: BuildPlan) {
     if (version <= plan.baseline) continue;
     coverage.set(page.section, record);
     const next = byId([record]);
-    const ids = new Set(next.keys());
+    const incoming = [...next.keys()];
+    const ids = new Set(incoming);
     if (page.coverage === "complete" || page.coverage === "empty") {
       for (const [id, entry] of source) if (entry.section === page.section) ids.add(id);
     }
@@ -40,28 +46,34 @@ export function reviewSources(data: GuideData, plan: BuildPlan) {
       if (action) history.push(change);
       latest.delete(id);
       if (action === "accept") {
-        if (after) chosen.set(id, after);
-        else chosen.delete(id);
+        if (!after) {
+          chosen.delete(id);
+          const position = order.indexOf(id);
+          if (position >= 0) order.splice(position, 1);
+        } else {
+          if (!chosen.has(id)) {
+            const anchor = incoming.slice(incoming.indexOf(id) + 1).find(key => chosen.has(key));
+            order.splice(anchor ? order.indexOf(anchor) : order.length, 0, id);
+          }
+          chosen.set(id, after);
+        }
       } else if (!action && (before || after) && !(before && after && same(before, after))) {
         latest.set(id, change);
       }
     }
   }
-  // Leave dates and section provenance on each selected item. The last empty
-  // fragment carries the coverage flag only, never a withdrawal of earlier items.
-  const grouped = new Map<number, Set<string>>();
-  for (const entry of chosen.values()) {
-    const set = grouped.get(entry.version) ?? new Set<string>();
-    set.add(entry.item.id);
-    grouped.set(entry.version, set);
-  }
+  // Keep reading order independent of capture dates. Each entry retains
+  // its own citation, even between two headings from an earlier visit.
   const records: SourceRecord[] = [];
-  for (const r of data.records) {
-    const ids = grouped.get(r.version);
-    const isLast = coverage.get(r.source.section) === r;
-    if (!ids && !isLast) continue;
-    const items = r.source.items.filter(item => ids?.has(item.id));
-    records.push({ ...r, retained: true, source: { ...r.source, items } as SourceRecord["source"] });
+  const visits = new Map(data.records.map(r => [r.version, r]));
+  for (const id of order) {
+    const entry = chosen.get(id)!;
+    const visit = visits.get(entry.version)!;
+    records.push({ ...visit, retained: true,
+      source: { ...visit.source, items: [entry.item] } as SourceRecord["source"] });
+  }
+  for (const r of coverage.values()) {
+    records.push({ ...r, retained: true, source: { ...r.source, items: [] } });
   }
   return { current: { ...data, records }, changes: [...latest.values()], history, coverage };
 }

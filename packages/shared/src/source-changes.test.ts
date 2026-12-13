@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { BuildPlanSchema } from "./build-guide.js";
+import { BuildPlanSchema, corrections } from "./build-guide.js";
 import { currentSources, type GuideData, type SourceRecord } from "./guide-source.js";
 import { impact, reviewSources } from "./source-changes.js";
 
@@ -22,7 +22,7 @@ it("accepts and skips separate revisions without changing the second build or er
   data.records.push(record(3, ["Use M4", "New insert"], "partial"));
   const next = reviewSources(data, BuildPlanSchema.parse(JSON.parse(JSON.stringify(plan))));
   expect(next.changes).toHaveLength(0);
-  expect(currentSources(next.current.records)[0]?.entries.map(e => e.item.text).sort()).toEqual(["Keep insert", "Use M4", "Use jig"]);
+  expect(currentSources(next.current.records)[0]?.entries.map(e => e.item.text)).toEqual(["Use M4", "Keep insert", "Use jig"]);
   expect(next.history.map(h => h.action)).toEqual(["accept", "skip"]);
   expect(plan.requirements[0]?.status).toBe("done");
   expect(plan.notes).toBe("keep my note");
@@ -48,4 +48,23 @@ it("follows an older citation through quantity rules and prerequisites to measur
   const result = impact(plan, reviewSources(data, plan).changes[0]!);
   expect(result.related.map(row => row.name)).toEqual(["Size", "Fit", "Rails"]);
   expect(result.measurements).toHaveLength(1);
+});
+
+it("keeps edits and insertions under the original warning heading with the right citation", () => {
+  const a = record(1, ["Warning", "Wear gloves", "Finishing"]);
+  const b = record(2, ["Warning", "Wear goggles", "Finishing"]);
+  for (const visit of [a, b]) {
+    if (visit.source.section !== "description") throw Error("Wrong section");
+    visit.source.items[0]!.kind = visit.source.items[2]!.kind = "heading";
+  }
+  if (b.source.section !== "description") throw Error("Wrong section");
+  b.source.items.splice(2, 0, { id: "added", kind: "paragraph", text: "Wear gloves" });
+  const plan = BuildPlanSchema.parse({ name: "Bench", baseline: 1, reviews: [
+    { key: "2:description:1", action: "accept" }, { key: "2:description:added", action: "accept" },
+  ] });
+  const { current } = reviewSources({ records: [a, b], files: [] }, plan);
+  expect(currentSources(current.records)[0]?.entries.map(e => [e.item.text, e.version])).toEqual([
+    ["Warning", 1], ["Wear goggles", 2], ["Wear gloves", 2], ["Finishing", 1],
+  ]);
+  expect(corrections(current).get("Unassigned")?.map(r => r.entry.item.text)).toEqual(["Warning", "Wear goggles", "Wear gloves"]);
 });
