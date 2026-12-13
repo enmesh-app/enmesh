@@ -73,7 +73,7 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite }: {
   });
   const current = data && active ? { ...data, records: data.records.filter(row => row.version <= active.plan.baseline) } : data;
   const editor = active && current ? { data: current, plan: active.plan, disabled: !canWrite || write.isPending,
-    save: (plan: BuildPlan) => write.mutate({ id: active.id, revision: active.revision, plan }) } : undefined;
+    save: (plan: BuildPlan, onSaved?: () => void) => write.mutate({ id: active.id, revision: active.revision, plan }, { onSuccess: onSaved }) } : undefined;
   return (
     <Dialog open onOpenChange={open => { if (!open && !write.isPending) onClose(); }}>
       <DialogContent className="flex max-h-[92dvh] min-w-0 flex-col gap-4 overflow-hidden p-4 sm:max-w-3xl sm:p-6">

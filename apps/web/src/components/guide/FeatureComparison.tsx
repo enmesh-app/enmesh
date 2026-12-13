@@ -78,9 +78,11 @@ export function FeatureComparison({ editor }: { editor: Editor }) {
         event.preventDefault();
         if (first.mm <= 0 || second.mm <= 0 || !first.name.trim() || !second.name.trim()) return;
         editor.save({ ...plan, measurements: [...(plan.measurements ?? []), { id: crypto.randomUUID(), first, second,
-          evidence: evidence || undefined, tolerance: tolerance && evidence ? Number(tolerance) : undefined }] });
-        a(blank); b(blank); choose(""); setTolerance(""); show(false);
+          evidence: evidence || undefined, tolerance: tolerance && evidence ? Number(tolerance) : undefined }] }, () => {
+          a(blank); b(blank); choose(""); setTolerance(""); show(false);
+        });
       }}>
+        <fieldset disabled={disabled} className="grid min-w-0 gap-3">
         <p>Pick two points on each mating feature with Measure. Select Use distance to keep the measurement. Overall size alone cannot establish fit.</p>
         <FeatureInput label="First feature" editor={editor} value={first} set={a} />
         <FeatureInput label="Second feature" editor={editor} value={second} set={b} />
@@ -91,6 +93,7 @@ export function FeatureComparison({ editor }: { editor: Editor }) {
         <p>{first.mm > 0 && second.mm > 0 ? "Second minus first · " + difference(first, second) : "Difference unknown"}</p>
         <Button type="submit" disabled={disabled || first.mm <= 0 || second.mm <= 0}>Save comparison</Button>
         <Button variant="ghost" onClick={() => show(false)}>Close</Button>
+        </fieldset>
       </form>}
   </section>;
 }

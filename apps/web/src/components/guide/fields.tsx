@@ -2,7 +2,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { BuildPlan, GuideData } from "@enmesh/shared";
 
 export type Editor = {
-  plan: BuildPlan; data: GuideData; save: (plan: BuildPlan) => void; disabled: boolean;
+  plan: BuildPlan; data: GuideData; save: (plan: BuildPlan, onSaved?: () => void) => void; disabled: boolean;
 };
 export const field = "min-w-0 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm";
 export const card = "grid min-w-0 gap-2 rounded-lg border border-border p-3 text-sm";
