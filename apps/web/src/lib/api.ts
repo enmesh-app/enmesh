@@ -1,4 +1,5 @@
 import type {
+  GuideData,
   GcodePreview,
   GcodeRevision,
   LinkGcode,
@@ -603,6 +604,7 @@ export const api = {
   },
   createModelSet: (input: CreateModelSetInput) =>
     apiFetch<ModelSetDto>("/api/v1/model-sets", { method: "POST", body: JSON.stringify(input) }),
+  guide: (id: string) => apiFetch<GuideData>(`/api/v1/model-sets/${id}/guide`),
   packRoles: (id: string, offset: number) =>
     apiFetch<PackRolePage>(`/api/v1/model-sets/${id}/pack-roles?offset=${offset}`),
   suggestPackRoles: (id: string, offset: number) =>

@@ -1,4 +1,4 @@
-import type { CaptureCandidates, CaptureSuggestions, CompleteCapture } from "@enmesh/shared";
+import type { GuideSource, CaptureCandidates, CaptureSuggestions, CompleteCapture } from "@enmesh/shared";
 import { webUrl } from "./browser.js";
 
 const CHUNK_BYTES = 2 * 1024 * 1024;
@@ -62,6 +62,14 @@ async function hubFetch(
   });
   if (!response.ok) throw new HubError(response.status);
   return response;
+}
+
+export async function saveGuideSource(connection: Connection, modelSetId: string, source: GuideSource) {
+  const response = await hubFetch(connection, "/api/v1/storage/captures/source", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ modelSetId, source }),
+  });
+  return (await response.json()) as { status: "unchanged" | "saved" };
 }
 
 export async function pair(hub: string, key: string): Promise<Connection> {

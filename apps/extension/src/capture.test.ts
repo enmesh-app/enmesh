@@ -78,3 +78,22 @@ it("keeps empty suggestions and provider failures distinct", async () => {
   expect(input("creator").value).toBe("Site staff");
   expect(request).toHaveBeenCalledTimes(2);
 });
+
+it("sends only the reviewed guide section on a return visit without a file upload", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ status: "saved" }));
+  vi.stubGlobal("fetch", request);
+  const guide = { section: "files", coverage: "partial", items: [], url: "https://www.printables.com/model/10-cap/files" };
+  vi.stubGlobal("chrome", { storage: {
+    local: { get: async () => ({ connections: [connection], ["guide|" + connection.hub + "|fixture|printables:10"]: captureId }),
+      set: async () => {} },
+    session: { get: async () => ({ [captureId]: { ...source, guide } }), remove: async () => {} },
+  }});
+  await openCapture();
+  await vi.waitFor(() => expect(input("guide-target").value).toBe(captureId));
+  expect(request).not.toHaveBeenCalled();
+  input("save-guide").click();
+  await vi.waitFor(() => expect(input("guide-status").textContent).toContain("Section saved"));
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0]?.[0]).toBe(connection.hub + "/api/v1/storage/captures/source");
+  expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toEqual({ source: guide, modelSetId: captureId });
+});

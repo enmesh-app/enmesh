@@ -67,6 +67,7 @@ import { PrintHistory } from "./components/printing/PrintHistory.js";
 import { PrintQueueView } from "./components/printing/PrintQueueView.js";
 import { QueueItemDialog, type QueueSource } from "./components/printing/QueueItemDialog.js";
 import { SliceHistory } from "./components/SliceRevisions.js";
+import { ProjectGuide } from "./components/ProjectGuide.js";
 import { PackRolesDialog } from "./components/PackRolesDialog.js";
 import { StorageModal } from "./components/StorageModal.js";
 import {
@@ -121,6 +122,7 @@ export function App() {
   const [showModelSetModal, setShowModelSetModal] = useState(false);
   const [queueSource, setQueueSource] = useState<QueueSource | null>(null);
   const [sliceTarget, setSliceTarget] = useState<{ id: string; name: string } | null>(null);
+  const [guide, setGuide] = useState<{ id: string; name: string; orgId: string }>();
   const [packTarget, setPackTarget] = useState<{ id: string; name: string } | null>(null);
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null);
@@ -1309,6 +1311,7 @@ export function App() {
                           </div>
                         )}
                         <div className="flex flex-wrap gap-2">
+                          <Button size="sm" onClick={() => setGuide({ id: ms.id, name: ms.name, orgId: me.activeOrgId })}>Build guide</Button>
                           <Button variant="outline" size="sm" onClick={() => setPackTarget({ id: ms.id, name: ms.name })}>Pack roles</Button>
                           <Button variant="outline" size="sm" onClick={() => setSliceTarget(ms)}>Slices</Button>
                           {activeOrg?.role !== "viewer" &&
@@ -1344,6 +1347,7 @@ export function App() {
         source={queueSource} onClose={() => setQueueSource(null)} />}
       {sliceTarget && <SliceHistory orgId={activeOrg?.id ?? me.activeOrgId} target={sliceTarget}
         onClose={() => setSliceTarget(null)} onOpen={(file) => { setSliceTarget(null); setSelectedFile(file); }} />}
+      {guide && guide.orgId === currentOrgId && <ProjectGuide {...guide} onClose={() => setGuide(undefined)} />}
       {packTarget && <PackRolesDialog orgId={activeOrg?.id ?? me.activeOrgId}
         id={packTarget.id} name={packTarget.name} onClose={() => setPackTarget(null)} />}
 

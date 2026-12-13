@@ -2156,6 +2156,37 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     };
   }
 
+  it("keeps guide visits in the paired workspace and rejects remixes and unsafe source links", async () => {
+    const requested = await createCaptureClient();
+    const url = "https://www.printables.com/model/10-mount";
+    const make = async (orgId: string) => (await withOrgTx(orgId, tx => tx.insert(modelSets)
+      .values({ orgId, name: "Guide fixture", sourceUrl: url + "/files", notes: "Private" })
+      .returning({ id: modelSets.id })))[0]!.id;
+    const id = await make(orgAId);
+    const foreign = await make(orgBId);
+    const source = { section: "description", coverage: "complete", url,
+      items: [{ id: "one", kind: "paragraph", text: "Two sizes." }] };
+    const save = (modelSetId: string, changes: object = {}) => requested("/api/v1/storage/captures/source", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ modelSetId, source: { ...source, ...changes } }),
+    });
+    const endpoint = "/api/v1/model-sets/" + id + "/guide";
+    const get = (key: string) => app.request(endpoint, { headers: { "X-API-Key": key } });
+    expect((await save(foreign)).status).toBe(404);
+    expect((await save(id, { url: "https://www.printables.com/model/11-remix" })).status).toBe(404);
+    expect((await save(id, { url: url + "?token=private" })).status).toBe(400);
+    expect((await save(id, { items: [{ ...source.items[0], links: [{ label: "unsafe", url: "javascript:test" }] }] })).status).toBe(400);
+    expect((await save(id, { notes: "overwrite" })).status).toBe(400);
+    expect((await Promise.all([save(id), save(id)])).map(r => r.status).sort()).toEqual([200, 201]);
+    expect((await save(id, { section: "replies", coverage: "unavailable", items: [] })).status).toBe(201);
+    expect((await save(id)).status).toBe(200);
+    expect((await requested(endpoint)).status).toBe(403);
+    expect((await get(orgBFullKey)).status).toBe(404);
+    expect(await (await get(orgAReadKey)).json()).toMatchObject({ files: [], records: [
+      { version: 1, source }, { version: 2, source: { section: "replies", coverage: "unavailable" } },
+    ] });
+  });
+
   it("requires workspace AI consent before sending Capture candidates", async () => {
     const requested = await createCaptureClient();
     const suggest = () => requested("/api/v1/storage/captures/suggestions", {

@@ -1,0 +1,82 @@
+import { z } from "zod";
+
+// The ID, not the slug or active tab, identifies the project.
+export function projectKey(input?: string | null) {
+  if (!input) return;
+  try {
+    const url = new URL(input);
+    if (url.protocol !== "https:" || url.username || url.password || url.port) return;
+    if (/^(www\.)?printables\.com$/.test(url.hostname)) {
+      const id = url.pathname.match(/^\/(?:[a-z]{2}\/)?model\/(\d+)(?=-|\/|$)/)?.[1];
+      if (id) return "printables:" + id;
+    }
+  } catch { /* The source can be absent or a local file. */ }
+}
+
+const text = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\0]*$/u);
+const link = text(2048).refine(value => {
+  try {
+    const url = new URL(value);
+    return /^https?:$/.test(url.protocol) && !url.username && !url.password &&
+      !url.search && !url.hash && url.href === value;
+  } catch { return false; }
+});
+const common = {
+  id: text(600),
+  text: text(4000),
+  date: text(100).optional(),
+  url: link.optional(),
+};
+const block = z.strictObject({
+  ...common,
+  kind: z.enum(["heading", "paragraph", "bullet", "number", "row"]),
+  depth: z.int().min(0).max(20).optional(),
+  links: z.array(z.strictObject({ label: text(250), url: link })).max(16).optional(),
+});
+const reply = z.strictObject({
+  ...common,
+  kind: z.literal("reply"),
+  reviewContext: z.boolean(),
+  question: text(500).optional(),
+}).refine(value => !value.question || value.reviewContext);
+const file = z.strictObject({
+  ...common,
+  kind: z.enum(["file", "folder"]),
+  folder: text(500).optional(),
+  format: text(32).optional(),
+});
+const page = {
+  url: link,
+  coverage: z.enum(["unavailable", "partial", "empty", "complete"]),
+};
+export const GuideSourceSchema = z.discriminatedUnion("section", [
+  z.strictObject({ ...page, section: z.literal("description"), items: z.array(block).max(1500) }),
+  z.strictObject({ ...page, section: z.literal("files"), items: z.array(file).max(1500) }),
+  z.strictObject({ ...page, section: z.literal("replies"), items: z.array(reply).max(500) }),
+]).refine(source => {
+  const key = projectKey(source.url);
+  return !!key && source.items.every(item => !item.url || projectKey(item.url) === key)
+    && new Set(source.items.map(item => item.id)).size === source.items.length
+    && (source.coverage === "partial" || (source.coverage === "complete") === !!source.items.length);
+});
+export const CaptureSourceSchema = z.strictObject({ modelSetId: z.uuid(), source: GuideSourceSchema });
+export type GuideSource = z.infer<typeof GuideSourceSchema>;
+export type SourceItem = GuideSource["items"][number];
+export type SourceRecord = { version: number; capturedAt: string; source: GuideSource };
+export type GuideFile = { id: string; filename: string; format: string; path: string | null; sha256: string | null };
+export type GuideData = { records: SourceRecord[]; files: GuideFile[] };
+export type Evidence = { item: SourceItem; version: number; capturedAt: string; url: string; section: GuideSource["section"] };
+
+export function currentSources(records: SourceRecord[]) {
+  return (["description", "files", "replies"] as const).map(section => {
+    const seen = new Map<string, Evidence>();
+    let coverage: GuideSource["coverage"] | undefined;
+    for (const { source, version, capturedAt } of records) {
+      if (source.section !== section) continue;
+      coverage = source.coverage;
+      if (coverage === "complete" || coverage === "empty") seen.clear();
+      for (const item of source.items) seen.set(item.id, { item, version, capturedAt, url: source.url, section });
+    }
+    return { section, coverage, entries: [...seen.values()] };
+  });
+}
