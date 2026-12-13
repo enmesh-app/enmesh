@@ -1042,6 +1042,8 @@ export function App() {
                     return (
                       <div
                         key={virtualRow.key}
+                        data-index={virtualRow.index}
+                        ref={rowVirtualizer.measureElement}
                         style={{
                           position: "absolute",
                           top: 0,
@@ -1188,21 +1190,23 @@ export function App() {
                                   })()}
                                 </div>
 
-                                <div className="p-3 flex flex-col gap-1">
+                                <div className="w-full min-w-0 p-3 flex flex-col gap-1">
                                   <p className="text-xs font-medium truncate text-foreground">
                                     {item.filename}
                                   </p>
                                   <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono tabular-nums">
                                     <span className="truncate">
-                                      {item.dimensionsMm
-                                        ? `${Math.round(item.dimensionsMm.x)}×${Math.round(item.dimensionsMm.y)}×${Math.round(item.dimensionsMm.z)} mm`
-                                        : item.category === "archive"
-                                          ? `${item.extractedMetaJson.archiveMemberCount ?? "?"} entries`
-                                          : item.category === "document"
-                                            ? "Document"
-                                            : item.category === "media"
-                                              ? "Media"
-                                              : "Indexing…"}
+                                      {item.extractedMetaJson.gcode && item.extractedMetaJson.gcode.sha256 === item.sha256
+                                        ? `${item.extractedMetaJson.gcode.layerCount} layers`
+                                        : item.dimensionsMm
+                                          ? `${Math.round(item.dimensionsMm.x)}×${Math.round(item.dimensionsMm.y)}×${Math.round(item.dimensionsMm.z)} mm`
+                                          : item.category === "archive"
+                                            ? `${item.extractedMetaJson.archiveMemberCount ?? "?"} entries`
+                                            : item.category === "document"
+                                              ? "Document"
+                                              : item.category === "media"
+                                                ? "Media"
+                                                : "Indexing…"}
                                     </span>
                                     <span className="shrink-0 ml-2">
                                       {item.sizeBytes < 1024
