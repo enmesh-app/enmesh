@@ -27,6 +27,9 @@ use crate::queue::{claim_next_job, complete_job, fail_job};
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("convert-3mf")) {
+        return geometry::convert::run(std::env::args_os().skip(2).collect());
+    }
     let _ = dotenvy::dotenv();
     tracing_subscriber::fmt()
         .with_env_filter(
