@@ -17,7 +17,12 @@ export function readPrintables(expected: string): GuideSource | undefined {
     try {
       const href = new URL(raw, url);
       if (!/^https?:$/.test(href.protocol) || href.username || href.password) return;
-      const result = href.origin + href.pathname;
+      let result = href.origin + href.pathname;
+      if (href.protocol === "https:" && /^(?:(?:www|m)\.)?youtube\.com$/.test(href.host) && href.pathname === "/watch") {
+        const video = href.searchParams.get("v");
+        if (!video || !/^[A-Za-z0-9_-]{11}$/.test(video)) return;
+        result += "?v=" + video;
+      }
       if (result.length <= 2048) return result;
     } catch { /* Unusable link. */ }
   };

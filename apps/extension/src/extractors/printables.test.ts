@@ -26,6 +26,18 @@ it("preserves source order, nested lists, dates and safe links without browser c
   expect(readPrintables(page.url + "/files")).toBeUndefined();
 });
 
+it("preserves tutorial IDs only on a known video host and drops access tokens", () => {
+  const page = read("", `<div class="match-editor-width"><div class="user-inserted"><p>
+    <a href="https://www.youtube.com/watch?v=Aaa1234_9-b&amp;token=private#secret">Lesson</a>
+    <a href="https://other.test/watch?v=Aaa1234_9-b">Other</a>
+    </p></div></div>`);
+  expect(page.items[0]).toMatchObject({ links: [
+    { label: "Lesson", url: "https://www.youtube.com/watch?v=Aaa1234_9-b" },
+    { label: "Other", url: "https://other.test/watch" },
+  ] });
+  expect(GuideSourceSchema.safeParse({ ...page, url: "https://www.youtube.com/watch?v=Aaa1234_9-b" }).success).toBe(false);
+});
+
 it("lists 68 files only after both folders open and ignores mobile duplicates", () => {
   const files = (n: number) => Array.from({length:n}, (_,i) => `<div class="download-item">
     <h5><div class="shrink">size-${i}-v1.1</div><span class="badge${i ? " format-color" : ""}">${i ? "3mf" : "stl"}</span></h5>

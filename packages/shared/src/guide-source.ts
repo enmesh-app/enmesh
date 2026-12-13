@@ -14,13 +14,15 @@ export function projectKey(input?: string | null) {
 }
 
 const text = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\0]*$/u);
-const link = text(2048).refine(value => {
+const safeLink = (value: string, tutorial = false) => {
   try {
     const url = new URL(value);
+    const video = tutorial && /^https:\/\/(?:(?:www|m)\.)?youtube\.com\/watch\?v=[\w-]{11}$/.test(value);
     return /^https?:$/.test(url.protocol) && !url.username && !url.password &&
-      !url.search && !url.hash && url.href === value;
+      (!url.search || video) && !url.hash && url.href === value;
   } catch { return false; }
-});
+};
+const link = text(2048).refine(value => safeLink(value));
 const common = {
   id: text(600),
   text: text(4000),
@@ -31,7 +33,7 @@ const block = z.strictObject({
   ...common,
   kind: z.enum(["heading", "paragraph", "bullet", "number", "row"]),
   depth: z.int().min(0).max(20).optional(),
-  links: z.array(z.strictObject({ label: text(250), url: link })).max(16).optional(),
+  links: z.array(z.strictObject({ label: text(250), url: text(2048).refine(value => safeLink(value, true)) })).max(16).optional(),
 });
 const reply = z.strictObject({
   ...common,
