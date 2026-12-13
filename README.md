@@ -25,7 +25,7 @@ Enmesh keeps the parts, source links, creator details, and print history togethe
 | --- | --- | --- |
 | [Hub](apps/web/) | Search your library, inspect models, compare duplicates, and manage the print queue. | [Run Hub](#quick-start) |
 | [Capture](apps/extension/) | Save a model or archive from your browser with its source, cover, and creator. | [Install the extension](https://enmesh.app/docs/capture/) |
-| [Studio](https://github.com/enmesh-app/enmesh-studio) | Sketch and revise parts without AI, inspect assemblies, and slice a body or plate with OrcaSlicer. | [Set up Studio](https://enmesh.app/docs/studio/) |
+| [Studio](https://github.com/enmesh-app/enmesh-studio) | Sketch and revise parts without AI, inspect assemblies, and prepare a body or plate for your slicer. | [Set up Studio](https://enmesh.app/docs/studio/) |
 
 Hub and Studio can run independently.
 Capture saves to a Hub workspace.
@@ -56,6 +56,17 @@ docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
 Open [Hub on this computer](http://localhost:3000/) and create your first workspace.
 If you mounted a library, attach `/library` in the setup wizard.
 You can also upload the [sample STL](docs/assets/enmesh-gear.stl?raw=true) to the Managed Inbox.
+
+## Choose a slicer
+
+Studio runs OrcaSlicer or PrusaSlicer locally.
+We recommend OrcaSlicer for its preset browser.
+You can also export STL for Bambu Studio, Cura or another desktop slicer without installing a slicer on the server.
+
+[Compare slicer support](https://enmesh.app/docs/print-queue/#slicer-compatibility) for Hub desktop links, Studio profiles and 3MF conversion.
+To [review desktop G-code](https://enmesh.app/docs/studio/design-workspace/#use-a-desktop-slicer), open the saved revision and link the text file.
+Studio records the manual link and the file hash.
+Review never starts a print.
 
 ## Try a project
 

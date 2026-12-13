@@ -28,8 +28,42 @@ Select Requeue to try a job again.
 [Preview the layers](/docs/storage-and-archives/#preview-a-slice) of a G-code file before you print.
 Link the slice to the source file in a Model Set to keep a history of your revisions.
 
-[Studio](/docs/studio/design/#slice-an-assembly) can slice one body or the entire plate with OrcaSlicer.
-For desktop slicers, use the [Hub handoff](/docs/integrations/#2-desktop-slicer-handoffs).
+## Slicer compatibility
+
+Start with the slicer you already use.
+For a built-in preset browser, we recommend OrcaSlicer.
+Hub and Studio both work without it.
+
+| Slicer | Run on the Studio server | Open from Hub | Convert 3MF to this format |
+| --- | --- | --- | --- |
+| OrcaSlicer | Browser or server profile | Desktop link | Yes |
+| PrusaSlicer | Server profile | Desktop link | Yes |
+| Bambu Studio | File exchange | Desktop link | Yes |
+| UltiMaker Cura | File exchange | Desktop link | No |
+| Anycubic Slicer Next or another STL slicer | File exchange | Download | No |
+
+### Slice in Studio
+
+[Configure a local slicer](/docs/studio/configuration/#local-slicers) and select a profile under Prepare slice.
+Studio copies the profile for each job.
+We tested OrcaSlicer 2.5.3 and PrusaSlicer 3.0.0-alpha11 with JSON profiles.
+These tests cover file generation and review only.
+
+### Use your desktop slicer
+
+[Hub desktop links](/docs/integrations/#2-desktop-slicer-handoffs) need an application that handles the link on your computer.
+You can always download a local library file and open it yourself.
+A desktop link does not run the slicer on the server.
+
+In Studio, [export one body or the whole plate](/docs/studio/design/#slice-an-assembly) as STL.
+For a saved revision, you can also download STEP.
+Choose a format that your slicer accepts.
+
+To [review a desktop slice](/docs/studio/design-workspace/#use-a-desktop-slicer), export plain text G-code and open the same saved revision.
+Studio records a manual link and the file hash.
+You must make sure that the file matches the revision and printer.
+Binary G-code and archives cannot enter this review.
+No step starts a print.
 
 ## Move a 3MF project between slicers
 

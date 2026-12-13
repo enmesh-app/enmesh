@@ -20,7 +20,7 @@ const tools = [
     id: "studio",
     name: "Studio",
     href: "/docs/studio/",
-    description: "Sketch a part without AI, change its dimensions, and review a slice. Import assemblies to measure each body.",
+    description: "Sketch a part without AI, measure an assembly, and review G-code from your favorite slicer.",
     action: "Start with Studio",
   },
 ];
@@ -43,7 +43,7 @@ const workflows = [
     copy: "Set quantities, export a checklist, and record which jobs succeeded or need another run." },
 ];
 const integrations = [
-  { label: "Slicers", text: "Convert 3MF projects for OrcaSlicer, Bambu Studio, or PrusaSlicer. You can also open models in Cura.", href: "/docs/print-queue/#move-a-3mf-project-between-slicers" },
+  { label: "Slicers", text: "Run OrcaSlicer or PrusaSlicer in Studio, or take an STL to Bambu Studio, Cura, or another desktop slicer.", href: "/docs/print-queue/#slicer-compatibility" },
   { label: "Printers", text: "See status from Moonraker, PrusaLink, and Bambu LAN. Direct printing is opt-in for Moonraker and PrusaLink.", href: "/docs/integrations/#6-read-moonraker-status-in-print-queue" },
   { label: "Materials and jobs", text: "Import spool inventory from Spoolman. Send G-code to Printbuddy for review without starting a print.", href: "/docs/integrations/" },
   { label: "External clients", text: "Give an MCP client read access to your Hub catalog or connect it to Studio to build and inspect parts.", href: "/docs/suite/#connect-an-mcp-client" },

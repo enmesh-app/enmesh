@@ -35,7 +35,7 @@ const STUDIO_PAGES = [
     slug: "configuration",
     title: "Configuration & Deployment",
     description:
-      "Server CLI flags, OrcaSlicer JSON preset catalogs, reverse-proxy networking, OIDC sign-in roles, CAD assistant settings, and review reports.",
+      "Start Studio with file exchange or configure local OrcaSlicer and PrusaSlicer profiles, sign-in and the optional assistant.",
   },
   {
     source: "docs/integrations.md",
@@ -70,7 +70,7 @@ const STUDIO_PAGES = [
     slug: "design",
     title: "Studio Design & Slicing Model",
     description:
-      "Core design of Enmesh Studio's profile scope, slicing pipeline, and auditable job review reports.",
+      "Compare local slicer profiles, assembly export and desktop G-code review.",
   },
   {
     source: "desktop/README.md",

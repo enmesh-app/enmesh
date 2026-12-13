@@ -68,7 +68,8 @@ The live views depend on the model, camera, and slice.
 ### Design and slicing
 
 - [Import a design](/docs/studio/) or use an optional CAD assistant.
-- Inspect an assembly and slice a body or plate with OrcaSlicer.
+- [Choose a slicer](https://github.com/enmesh-app/enmesh-studio/issues/50) for a body or plate. [Compare local slicing and file exchange](/docs/print-queue/#slicer-compatibility).
+- [Review desktop G-code](/docs/studio/design-workspace/#use-a-desktop-slicer) against a saved revision.
 - Save Studio revisions to Hub and [preview G-code layers](/docs/storage-and-archives/#preview-a-slice).
 - [Convert 3MF projects](/docs/print-queue/#move-a-3mf-project-between-slicers) between slicers.
 - [Connect external MCP clients](/docs/suite/#connect-an-mcp-client) to read Hub data or build parts in Studio.
