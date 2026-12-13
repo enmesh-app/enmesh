@@ -10,13 +10,14 @@ homepage.workspace = true
 anyhow = "1.0"
 async-trait = "0.1"
 base64 = "0.22"
+crc32fast = "1"
 chrono = { version = "0.4", features = ["serde"] }
 dotenvy = "0.15"
 fbxcel-dom = "0.0.10"
 flate2 = "1.1"
 hex = "0.4"
 hmac = "0.12"
-image = { version = "0.25", default-features = false, features = ["png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg", "qoi"] }
 quick-xml = "0.37"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 serde = { version = "1.0", features = ["derive"] }

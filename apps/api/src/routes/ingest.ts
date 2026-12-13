@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { linkStudioSlices } from "./gcode-revisions.js";
 import { Hono } from "hono";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
@@ -621,6 +622,8 @@ export function createIngestRoutes(): Hono<{ Variables: AppVariables }> {
             jobId,
           });
         }
+
+        await linkStudioSlices(tx, orgId, targetModelSet.id, fileSummaries);
 
         for (const rawTag of metadata.tags) {
           const normalized = rawTag.trim().toLowerCase();

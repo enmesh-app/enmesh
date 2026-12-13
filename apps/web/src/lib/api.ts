@@ -1,4 +1,7 @@
 import type {
+  GcodePreview,
+  GcodeRevision,
+  LinkGcode,
   CreatePrintQueueItem,
   CreatePrintRun,
   FilamentInput,
@@ -552,6 +555,14 @@ export const api = {
       body: JSON.stringify(options),
     }),
 
+  gcodePreview: (id: string, sha256: string) =>
+    apiFetch<GcodePreview>(`/api/v1/files/${id}/gcode-preview?sha256=${sha256}`),
+  getModelSet: (id: string) =>
+    apiFetch<{ files: FileEntryDto[]; gcodeRevisions: GcodeRevision[] }>(`/api/v1/model-sets/${id}`),
+  linkGcode: (id: string, input: LinkGcode) =>
+    apiFetch<GcodeRevision>(`/api/v1/model-sets/${id}/gcode-revisions`, {
+      method: "POST", body: JSON.stringify(input),
+    }),
   listModelSets: (params: { q?: string; rights?: string; modelSetId?: string | null }) => {
     const sp = new URLSearchParams();
     if (params.q) sp.set("q", params.q);

@@ -1,3 +1,5 @@
+import { LayerPreview } from "./LayerPreview.js";
+import { SliceLink } from "./SliceRevisions.js";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -7,6 +9,7 @@ import {
   findLicenseDefinition,
   getUsageRightsOption,
   is3DViewableFormat,
+  isGcodeFile,
   type PrintbuddyHandoffResponse,
   type SlicerId,
   type UsageRightsStatus,
@@ -93,6 +96,11 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
 
   const detailQuery = useQuery({
     queryKey: ["file-detail", file.id],
+    refetchInterval: ({ state }) => {
+      const current = state.data?.entry ?? file;
+      return isGcodeFile(current) && current.extractedMetaJson.gcode?.sha256 !== current.sha256
+        && state.dataUpdateCount < 12 ? 3000 : false;
+    },
     queryFn: () => api.getFile(file.id),
   });
 
@@ -141,7 +149,8 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
   });
 
   const downloadUrl = api.fileDownloadUrl(entry.id);
-  const hasPreview = is3DViewableFormat(entry.format) || Boolean(entry.extractedMetaJson.webDerivativeKey);
+  const isGcodeAsset = isGcodeFile(entry);
+  const hasPreview = !isGcodeAsset && (is3DViewableFormat(entry.format) || Boolean(entry.extractedMetaJson.webDerivativeKey));
   const screenshots = useQuery({
     queryKey: ["screenshots", entry.id], queryFn: () => api.listScreenshots(entry.id),
     enabled: hasPreview,
@@ -155,8 +164,6 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
   });
   const isTextDocument = entry.format === "md" || entry.format === "txt";
   const isImageAsset = ["png", "jpg", "jpeg", "webp"].includes(entry.format);
-  const isGcodeAsset =
-    entry.category === "gcode" || entry.filename.toLowerCase().endsWith(".gcode.3mf");
   const canSendToPrintbuddy = is3DViewableFormat(entry.format) || isGcodeAsset;
 
   const [printbuddyResult, setPrintbuddyResult] = useState<PrintbuddyHandoffResponse | null>(null);
@@ -270,7 +277,9 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
 
         {/* Scrollable Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-5 flex flex-col gap-5">
-          {hasPreview ? (
+          {isGcodeAsset ? (
+            <LayerPreview key={entry.id + entry.sha256} file={entry} />
+          ) : hasPreview ? (
             <>
             <ThreeViewer
               measurementUnit={unit}
@@ -343,6 +352,8 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
             </div>
           )}
 
+          {isGcodeAsset && canWrite && entry.sha256 && <SliceLink key={entry.id + entry.sha256} file={entry} />}
+
           {/* Action Bar: Download + Primary Slicer + Slicer DropdownMenu */}
           <div className="flex flex-wrap items-center gap-2">
             <a href={downloadUrl} download={entry.filename}>
@@ -352,7 +363,7 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
               </Button>
             </a>
 
-            {is3DViewableFormat(entry.format) && (
+            {!isGcodeAsset && is3DViewableFormat(entry.format) && (
               <div className="inline-flex items-center">
                 <Button
                   type="button"
@@ -433,7 +444,7 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
           </div>
 
           {/* Geometry Metrics */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {!isGcodeAsset && <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="rounded-lg border border-border bg-background/60 p-3">
               <p className="text-[11px] text-muted-foreground">Dimensions ({unit})</p>
               <p className="mt-1 text-sm font-mono font-medium text-foreground tabular-nums">
@@ -460,7 +471,7 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
                 {meta.slicerName ?? entry.format.toUpperCase()}
               </p>
             </div>
-          </div>
+          </div>}
 
           <section className="space-y-2 rounded-xl border border-border bg-background/50 p-4">
             {canWrite && onQueue && <Button variant="outline" size="sm" onClick={() => onQueue(entry)}>Add to queue</Button>}
@@ -468,7 +479,7 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
           </section>
 
           {/* Multi-Plate 3MF Breakdown */}
-          {meta.plates && meta.plates.length > 0 && (
+          {!isGcodeAsset && meta.plates && meta.plates.length > 0 && (
             <div className="rounded-xl border border-border bg-background/50 p-4 flex flex-col gap-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
                 <Layers className="size-4 text-primary" aria-hidden="true" />

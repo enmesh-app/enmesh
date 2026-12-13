@@ -13,6 +13,7 @@ import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middl
 import {
   creators,
   fileEntries,
+  gcodeRevisions,
   modelSetItems,
   modelSetTags,
   modelSets,
@@ -22,12 +23,14 @@ import {
 import { z } from "zod";
 import { createDerivativesDriver } from "../storage/index.js";
 import { printStatsByModelSet, recordPrintRun } from "./print-history.js";
+import { revisionRoutes } from "./gcode-revisions.js";
 import { packRoleRoutes } from "./pack-roles.js";
 
 export const modelSetRoutes = new Hono<{ Variables: AppVariables }>();
 
 modelSetRoutes.use("*", requireAuth);
 modelSetRoutes.route("/", packRoleRoutes);
+modelSetRoutes.route("/", revisionRoutes);
 
 modelSetRoutes.get("/", async (c) => {
   const { orgId } = c.get("principal");
@@ -294,7 +297,7 @@ modelSetRoutes.get("/:id", async (c) => {
       })
       .from(modelSetItems)
       .innerJoin(fileEntries, eq(modelSetItems.fileEntryId, fileEntries.id))
-      .where(and(eq(modelSetItems.modelSetId, id), availableBytes()))
+      .where(and(eq(modelSetItems.modelSetId, id), eq(fileEntries.orgId, orgId), availableBytes()))
       .orderBy(modelSetItems.sortOrder);
 
     const tagRows = await tx
@@ -313,8 +316,12 @@ modelSetRoutes.get("/:id", async (c) => {
         )[0] ?? null
       : null;
 
+    const revisions = await tx.select().from(gcodeRevisions)
+      .where(and(eq(gcodeRevisions.orgId, orgId), eq(gcodeRevisions.modelSetId, id)))
+      .orderBy(desc(gcodeRevisions.version));
     return {
       ...setRow,
+      gcodeRevisions: revisions,
       creator,
       tags: tagRows,
       files: files.map((f) => ({ ...f.file, role: f.role, sortOrder: f.sortOrder })),

@@ -452,6 +452,20 @@ export const tusUploads = pgTable(
   (t) => [index("tus_uploads_org_idx").on(t.orgId)],
 );
 
+export const gcodeRevisions = pgTable("gcode_revisions", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  modelSetId: uuid("model_set_id").notNull().references(() => modelSets.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  fileEntryId: uuid("file_entry_id").notNull().references(() => fileEntries.id, { onDelete: "cascade" }),
+  sourceFileEntryId: uuid("source_file_entry_id").notNull().references(() => fileEntries.id, { onDelete: "cascade" }),
+  sha256: text("sha256").notNull(),
+  sourceSha256: text("source_sha256").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.orgId, t.modelSetId, t.version] }),
+  uniqueIndex("gcode_revision_link").on(t.orgId, t.modelSetId, t.fileEntryId, t.sourceFileEntryId, t.sha256, t.sourceSha256),
+]);
+
 export const modelSetItems = pgTable(
   "model_set_items",
   {

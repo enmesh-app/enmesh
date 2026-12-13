@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UserPreferencesSchema } from "@enmesh/shared";
@@ -225,11 +225,9 @@ vi.mock("./lib/api.js", async () => {
 });
 
 import { App } from "./App.js";
+import { subscribeLiveEvents } from "./lib/api.js";
 
-function renderApp() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+function renderApp(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <App />
@@ -252,6 +250,20 @@ describe("App catalog search and three-part rights badges", () => {
       });
       return { items: filtered, total: filtered.length };
     });
+  });
+
+  it("refreshes the matching slice after processing finishes without a thumbnail", async () => {
+    const client = new QueryClient();
+    const key = ["file-detail", "slice"];
+    client.setQueryData(key, { entry: { id: "slice" } });
+    client.setQueryData(["file-detail", "other"], {});
+    vi.mocked(subscribeLiveEvents).mockClear();
+    renderApp(client);
+    await waitFor(() => expect(subscribeLiveEvents).toHaveBeenCalled());
+    const emit = vi.mocked(subscribeLiveEvents).mock.calls.at(-1)![0];
+    act(() => emit({ type: "job.completed", orgId: defaultOrgId, fileEntryId: "slice", timestamp: new Date().toISOString() }));
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(["file-detail", "other"])?.isInvalidated).toBe(false);
   });
 
   it("opens a captured Model Set after selecting its workspace", async () => {

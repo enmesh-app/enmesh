@@ -1,4 +1,6 @@
 mod archive;
+mod bgcode;
+mod gcode;
 mod config;
 mod dedup;
 mod formats;

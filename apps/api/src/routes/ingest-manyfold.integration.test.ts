@@ -292,12 +292,37 @@ describe.skipIf(!dbAvailable)("Studio ingest & Manyfold v0 PostgreSQL/RLS integr
     const createdBody = (await createRes.json()) as {
       replayed: boolean;
       modelSetId: string;
-      files: Array<{ filename: string; role: string; relativePath: string; jobId: string | null }>;
+      files: Array<{ fileEntryId: string; sha256: string; filename: string; role: string; relativePath: string; jobId: string | null }>;
       jobIds: string[];
     };
     expect(createdBody.replayed).toBe(false);
     expect(createdBody.files).toHaveLength(5);
-    expect(createdBody.jobIds).toHaveLength(3); // .sc, .step, .stl
+    expect(createdBody.jobIds).toHaveLength(4); // .sc, .step, .stl, .gcode
+
+    const slice = createdBody.files.find((f) => f.filename === "plate.gcode")!;
+    const source = createdBody.files.find((f) => f.filename === "model.stl")!;
+    const setPath = `/api/v1/model-sets/${createdBody.modelSetId}`;
+    const history = async () => {
+      const res = await app.request(setPath, { headers: { "X-API-Key": orgAReadKey } });
+      expect(res.status).toBe(200);
+      return (await res.json() as { gcodeRevisions: unknown[] }).gcodeRevisions;
+    };
+    const link = {
+      fileEntryId: slice.fileEntryId, sourceFileEntryId: source.fileEntryId,
+      sha256: crypto.createHash("sha256").update(gcodeBytes).digest("hex"),
+      sourceSha256: crypto.createHash("sha256").update(stlBytes).digest("hex"),
+    };
+    const save = (key: string, data = link) => app.request(`${setPath}/gcode-revisions`, {
+      method: "POST", headers: { "X-API-Key": key, "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    expect(await history()).toEqual([expect.objectContaining({ ...link, version: 1 })]);
+    expect((await save(orgAReadKey)).status).toBe(403);
+    expect((await save(orgBKey)).status).toBe(404);
+    expect((await save(orgAReadWriteKey, { ...link, sourceSha256: "0".repeat(64) })).status).toBe(409);
+    expect((await save(orgAReadWriteKey, { ...link, sourceFileEntryId: slice.fileEntryId })).status).toBe(404);
+    expect((await save(orgAReadWriteKey)).status).toBe(200);
+    expect(await history()).toHaveLength(1);
 
     // Files stored in local_rw Managed Inbox, never in local_ro
     for (const file of createdBody.files) {
@@ -377,6 +402,14 @@ describe.skipIf(!dbAvailable)("Studio ingest & Manyfold v0 PostgreSQL/RLS integr
     expect(rev2Body.modelSetId).toBe(createdBody.modelSetId);
     expect(rev2Body.parentRevisionId).toBe("rev-1");
     expect(rev2Body.files).toHaveLength(2);
+    const step = createdBody.files.find((f) => f.filename.endsWith(".step"))!;
+    const next = { ...link, sourceFileEntryId: step.fileEntryId, sourceSha256: step.sha256 };
+    const saves = await Promise.all([save(orgAReadWriteKey, next), save(orgAReadWriteKey, next)]);
+    expect(saves.map((res) => res.status)).toEqual([200, 200]);
+    expect(await history()).toEqual([
+      expect.objectContaining({ ...next, version: 2 }),
+      expect.objectContaining({ ...link, version: 1 }),
+    ]);
 
     // 8. RLS tenant isolation: orgB cannot see orgA Model Set, and orgB can reuse same projectId/revisionId
     const crossRead = await app.request(`/api/v1/model-sets/${createdBody.modelSetId}`, {

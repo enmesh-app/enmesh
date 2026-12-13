@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { UserPreferencesSchema } from "@enmesh/shared";
@@ -32,6 +32,8 @@ vi.mock("../lib/api.js", async () => {
     ...actual,
     api: {
       getFile: vi.fn(),
+      gcodePreview: vi.fn(),
+      listModelSets: vi.fn(),
       reviewLicense: vi.fn(),
       listScreenshots: vi.fn().mockResolvedValue({ items: [] }),
       updateFile: (...args: unknown[]) => updateFileMock(...args),
@@ -70,6 +72,41 @@ const SAMPLE_FILE: FileEntryDto = {
   commercialPrintsAllowed: true,
   createdAt: "2026-12-01T00:00:00.000Z",
 };
+
+describe("FileDetailDrawer layer preview", () => {
+  it("opens a sliced 3MF as layers and keeps revision controls out of the viewer role", async () => {
+    const sha256 = "a".repeat(64);
+    const file = {
+      ...SAMPLE_FILE, sha256, filename: "bracket.gcode.3mf", format: "3mf",
+      extractedMetaJson: { gcode: { sha256, layerCount: 2, plates: [{}] } },
+    };
+    vi.mocked(api.getFile).mockResolvedValue({ entry: file, children: [], licenseDocuments: [] });
+    vi.mocked(api.gcodePreview).mockResolvedValue({
+      simplified: false,
+      plates: [{ name: "Plate 1", info: { material: "PLA" }, layers: [
+        { z: 0.2, lines: [[1, 1, 2, 2]] }, { z: 0.4, lines: [[1, 1, 3, 3]] },
+      ] }],
+    });
+    const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    try {
+      render(<QueryClientProvider client={new QueryClient()}>
+        <FileDetailDrawer file={file} preferences={UserPreferencesSchema.parse({})} canWrite={false}
+          onClose={vi.fn()} onSelectChild={vi.fn()} onNotify={vi.fn()} />
+      </QueryClientProvider>);
+      const slider = await screen.findByRole("slider", { name: /Layer 2 of 2/ });
+      expect(api.gcodePreview).toHaveBeenCalledWith(file.id, sha256);
+      expect(screen.queryByTestId("three-viewer-stub")).toBeNull();
+      expect(screen.queryByText("Link to a Model Set")).toBeNull();
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "2D" }));
+      expect(screen.getByLabelText("2D layer")).toBeInTheDocument();
+      fireEvent.change(slider, { target: { value: "1" } });
+      expect(screen.getByText(/Layer 1 of 2 · Z 0.2 mm/)).toBeInTheDocument();
+    } finally {
+      context.mockRestore();
+    }
+  });
+});
 
 describe("FileDetailDrawer rights & licensing UI", () => {
   it("renders separate usageRights, rightsHolder, and licenseSpdx fields and saves updates cleanly", async () => {

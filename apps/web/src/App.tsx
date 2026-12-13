@@ -66,6 +66,7 @@ import { FilamentLibrary } from "./components/printing/FilamentLibrary.js";
 import { PrintHistory } from "./components/printing/PrintHistory.js";
 import { PrintQueueView } from "./components/printing/PrintQueueView.js";
 import { QueueItemDialog, type QueueSource } from "./components/printing/QueueItemDialog.js";
+import { SliceHistory } from "./components/SliceRevisions.js";
 import { PackRolesDialog } from "./components/PackRolesDialog.js";
 import { StorageModal } from "./components/StorageModal.js";
 import {
@@ -119,6 +120,7 @@ export function App() {
   const [showStorageModal, setShowStorageModal] = useState(false);
   const [showModelSetModal, setShowModelSetModal] = useState(false);
   const [queueSource, setQueueSource] = useState<QueueSource | null>(null);
+  const [sliceTarget, setSliceTarget] = useState<{ id: string; name: string } | null>(null);
   const [packTarget, setPackTarget] = useState<{ id: string; name: string } | null>(null);
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null);
@@ -206,6 +208,9 @@ export function App() {
     const unsubscribe = subscribeLiveEvents((evt) => {
       setLastEvent(evt);
       if (evt.type === "thumbnail.ready" || evt.type === "job.completed") {
+        if (evt.fileEntryId) {
+          void queryClient.invalidateQueries({ queryKey: ["file-detail", evt.fileEntryId] });
+        }
         void queryClient.invalidateQueries({ queryKey: ["files"] });
         void queryClient.invalidateQueries({ queryKey: ["jobs"] });
         void queryClient.invalidateQueries({ queryKey: ["storage-sources"] });
@@ -344,6 +349,7 @@ export function App() {
     setArchiveTrail([]);
     setFocusedModelSetId(null);
     setQueueSource(null);
+    setSliceTarget(null);
     setPackTarget(null);
     setSelectedFile(null);
     setActiveStorageId(null);
@@ -1036,6 +1042,8 @@ export function App() {
                     return (
                       <div
                         key={virtualRow.key}
+                        data-index={virtualRow.index}
+                        ref={rowVirtualizer.measureElement}
                         style={{
                           position: "absolute",
                           top: 0,
@@ -1182,21 +1190,23 @@ export function App() {
                                   })()}
                                 </div>
 
-                                <div className="p-3 flex flex-col gap-1">
+                                <div className="w-full min-w-0 p-3 flex flex-col gap-1">
                                   <p className="text-xs font-medium truncate text-foreground">
                                     {item.filename}
                                   </p>
                                   <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono tabular-nums">
                                     <span className="truncate">
-                                      {item.dimensionsMm
-                                        ? `${Math.round(item.dimensionsMm.x)}×${Math.round(item.dimensionsMm.y)}×${Math.round(item.dimensionsMm.z)} mm`
-                                        : item.category === "archive"
-                                          ? `${item.extractedMetaJson.archiveMemberCount ?? "?"} entries`
-                                          : item.category === "document"
-                                            ? "Document"
-                                            : item.category === "media"
-                                              ? "Media"
-                                              : "Indexing…"}
+                                      {item.extractedMetaJson.gcode && item.extractedMetaJson.gcode.sha256 === item.sha256
+                                        ? `${item.extractedMetaJson.gcode.layerCount} layers`
+                                        : item.dimensionsMm
+                                          ? `${Math.round(item.dimensionsMm.x)}×${Math.round(item.dimensionsMm.y)}×${Math.round(item.dimensionsMm.z)} mm`
+                                          : item.category === "archive"
+                                            ? `${item.extractedMetaJson.archiveMemberCount ?? "?"} entries`
+                                            : item.category === "document"
+                                              ? "Document"
+                                              : item.category === "media"
+                                                ? "Media"
+                                                : "Indexing…"}
                                     </span>
                                     <span className="shrink-0 ml-2">
                                       {item.sizeBytes < 1024
@@ -1300,6 +1310,7 @@ export function App() {
                         )}
                         <div className="flex flex-wrap gap-2">
                           <Button variant="outline" size="sm" onClick={() => setPackTarget({ id: ms.id, name: ms.name })}>Pack roles</Button>
+                          <Button variant="outline" size="sm" onClick={() => setSliceTarget(ms)}>Slices</Button>
                           {activeOrg?.role !== "viewer" &&
                             <Button variant="outline" size="sm"
                               onClick={() => setQueueSource({ modelSetId: ms.id, name: ms.name })}>Add to queue</Button>}
@@ -1331,6 +1342,8 @@ export function App() {
       )}
       {queueSource && <QueueItemDialog orgId={activeOrg?.id ?? me.activeOrgId}
         source={queueSource} onClose={() => setQueueSource(null)} />}
+      {sliceTarget && <SliceHistory orgId={activeOrg?.id ?? me.activeOrgId} target={sliceTarget}
+        onClose={() => setSliceTarget(null)} onOpen={(file) => { setSliceTarget(null); setSelectedFile(file); }} />}
       {packTarget && <PackRolesDialog orgId={activeOrg?.id ?? me.activeOrgId}
         id={packTarget.id} name={packTarget.name} onClose={() => setPackTarget(null)} />}
 

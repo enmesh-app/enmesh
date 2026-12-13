@@ -53,3 +53,35 @@ Review scanned pages and password-protected PDFs manually. Hub only reads the te
 The Hub container includes Poppler. For a local installation, install Poppler with `pdftotext`. On Linux, also install `prlimit` from `util-linux`.
 
 Compare each suggestion with the original terms. If terms conflict, keep rights unverified until you resolve the conflict. Make sure that the grant covers commercial use before you select **Save Rights**. Jev never changes saved rights. You can edit rights without Jev.
+
+## Preview a slice
+
+Open a `.gcode`, `.bgcode`, or `.gcode.3mf` file in the catalog.
+If the file contains several plates, select a plate.
+Move the slider to a layer.
+Select **2D** to see the paths on that layer.
+Select **3D** to see the layers below it as well.
+Drag the preview to rotate it.
+
+If the slicer supplies print time, filament use, and temperatures, Hub shows them.
+Hub reads extrusion paths without sending commands to a printer.
+The preview draws arcs as straight lines.
+For large files, Hub samples the paths to keep the preview at or below 200,000 segments.
+Hub limits each preview to 128 MiB of input, 128 MiB of decoded data, 32 plates, and 20,000 layers.
+
+## Save a slice revision
+
+A revision links a slice to its source geometry.
+Hub records the SHA-256 hash of each file.
+If a file changes, the history keeps these hashes.
+To keep both versions available, save each slice in a separate file.
+
+1. Open the slice in the catalog.
+2. Select **Link to a Model Set**.
+3. Choose the Model Set and the source file.
+4. Select **Save revision**.
+5. In **Virtual Model Sets**, select **Slices** to see the history.
+
+For a Studio import, Hub links the slice to the only mesh in the bundle.
+If the bundle has no mesh, Hub uses the only CAD file.
+If several files qualify, select the source in the catalog.

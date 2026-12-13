@@ -144,3 +144,11 @@ export function getFormatBadge(format: string): FormatBadgeMeta {
     filterQuery: `format:${normalized}`,
   };
 }
+
+export function isGcodeFile(file: { format: string; filename: string }): boolean {
+  return file.format === "gcode" || file.format === "bgcode" || file.filename.toLowerCase().endsWith(".gcode.3mf");
+}
+
+export function isSliceSource(file: { format: string; filename: string; category: string }): boolean {
+  return (file.category === "mesh" || file.category === "cad") && !isGcodeFile(file);
+}
