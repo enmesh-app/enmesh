@@ -32,7 +32,7 @@ function SourceRow({ entry }: { entry: Evidence }) {
   );
 }
 
-const labels = { description: "Description", files: "Listed on site", replies: "Designer replies" };
+const labels = { profiles: "Print profiles", description: "Description", files: "Listed on site", replies: "Designer replies" };
 export function SourceLibrary({ data }: { data: GuideData }) {
   return (
     <div className="grid min-w-0 gap-2 text-sm">

@@ -1,5 +1,6 @@
 import { browser, webUrl, type SourcePage } from "./browser.js";
 import { projectKey, GuideSourceSchema } from "@enmesh/shared";
+import { readMakerWorld } from "./extractors/makerworld.js";
 import { readPrintables } from "./extractors/printables.js";
 import { extractPage } from "./extractors/page.js";
 import { selectorsForPage } from "./extractors/sites.js";
@@ -20,15 +21,20 @@ browser.action.onClicked.addListener(async (tab) => {
       } catch {
         // A restricted tab can still open Capture. The user can select a local file.
       }
-      if (projectKey(tab.url)?.startsWith("printables:")) {
+      const project = projectKey(tab.url);
+      if (project) {
         try {
-          const [page] = await browser.scripting.executeScript({
-            target: { tabId: tab.id }, func: readPrintables, args: [tab.url],
+          const target = { tabId: tab.id };
+          const pages = project.startsWith("makerworld:")
+            ? (await browser.scripting.executeScript({ target, func: readMakerWorld, args: [tab.url] }))[0]?.result ?? []
+            : [(await browser.scripting.executeScript({ target, func: readPrintables, args: [tab.url] }))[0]?.result];
+          const valid = pages.flatMap(page => {
+            const result = GuideSourceSchema.safeParse(page);
+            return result.success && projectKey(result.data.url) === project &&
+              new TextEncoder().encode(JSON.stringify(result.data)).length < 510 * 1024 ? [result.data] : [];
           });
-          const guide = GuideSourceSchema.safeParse(page?.result);
-          if (guide.success && new TextEncoder().encode(JSON.stringify(guide.data)).length < 510 * 1024) {
-            source.guide = guide.data;
-          }
+          if (valid.length > 1) source.sections = valid;
+          else source.guide = valid[0];
         } catch {
           // A page change or unsupported layout must not prevent file capture.
         }
@@ -40,6 +46,7 @@ browser.action.onClicked.addListener(async (tab) => {
     await browser.storage.session.set({ [id]: source });
   } catch {
     delete source.guide;
+    delete source.sections;
     await browser.storage.session.set({ [id]: source });
   }
   await browser.tabs.create({ url: browser.runtime.getURL(`popup.html#${id}`) });

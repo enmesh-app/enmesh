@@ -9,6 +9,7 @@ interface ExtensionStorage {
 
 export interface SourcePage {
   guide?: GuideSource;
+  sections?: GuideSource[];
   title?: string;
   url?: string;
   creator?: string;

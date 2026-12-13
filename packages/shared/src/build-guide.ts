@@ -114,7 +114,7 @@ export function corrections(data: GuideData, plan?: BuildPlan) {
     let section = false;
     for (const entry of entries) {
       const { item } = entry;
-      if (item.kind === "file" || item.kind === "folder") continue;
+      if (item.kind === "profile" || item.kind === "file" || item.kind === "folder") continue;
       if (item.kind === "heading") section = notice.test(item.text);
       if (item.kind === "reply") {
         if (thanks.test(item.text) || item.reviewContext) continue;

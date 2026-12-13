@@ -2187,6 +2187,23 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     ] });
   });
 
+  it("keeps MakerWorld profiles under one project and ignores identical guide visits", async () => {
+    const request = await createCaptureClient();
+    const url = "https://makerworld.com/en/models/10-storage";
+    const [set] = await withOrgTx(orgAId, tx => tx.insert(modelSets)
+      .values({ orgId: orgAId, name: "Storage", sourceUrl: url + "#profileId-2" }).returning());
+    const save = (sourceUrl: string, plateCount: number) => request("/api/v1/storage/captures/source", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ modelSetId: set!.id, source: { url: sourceUrl, section: "profiles", coverage: "partial",
+        items: [{ id: "profile:2", profileId: "2", kind: "profile", text: "Draft", authorRole: "contributor", plateCount }] } }),
+    });
+    expect((await save(url, 1)).status).toBe(201);
+    expect((await save(url, 1)).status).toBe(200);
+    expect((await save(url, 2)).status).toBe(201);
+    expect((await save("https://makerworld.com/en/models/101-storage", 2)).status).toBe(404);
+    expect((await save("https://www.printables.com/model/10-storage", 2)).status).toBe(400);
+  });
+
   it("keeps each named build guide independent and rejects stale updates", async () => {
     const [set] = await withOrgTx(orgAId, tx => tx.insert(modelSets)
       .values({ orgId: orgAId, name: "Local guide" }).returning());

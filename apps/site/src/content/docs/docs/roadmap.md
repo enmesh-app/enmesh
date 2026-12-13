@@ -1,50 +1,37 @@
 ---
 title: Public roadmap
-description: See what Enmesh supports today and what we plan for model views, part selection, and builds you can resume.
+description: See what you can use on the main branches and which hardware test remains open.
 ---
 
 The [Enmesh Suite Roadmap](https://github.com/orgs/enmesh-app/projects/1) tracks issues across Hub, Capture, and Studio.
 
-## Planned features
+## Available on the main branches
 
-Today, [Print Queue](/docs/print-queue/) tracks batches and job results.
-The following work is still on the roadmap.
+### Resume a build
 
-### First, consistent views in Hub and Studio
-
-The [sample gear](https://github.com/enmesh-app/enmesh/blob/main/docs/assets/enmesh-gear.stl) on the homepage shows the visual style we plan for both apps.
-[Hub](https://github.com/enmesh-app/enmesh/issues/103) will use it for the live viewer, thumbnails, and layer previews.
-[Studio](https://github.com/enmesh-app/enmesh-studio/issues/34) will use the same framing and measurement labels for parts and assemblies.
-
-### Next, a guide for each build
-
-The [planned guide](https://github.com/enmesh-app/enmesh/issues/105) will support [several named builds](https://github.com/enmesh-app/enmesh/issues/109) of one project.
-Each build will keep its own choices and progress.
-The guide will work with local files and without AI.
-
-- [Capture](https://github.com/enmesh-app/enmesh/issues/106) will save the project description and designer replies from Printables.
-  Hub will link [each correction](https://github.com/enmesh-app/enmesh/issues/107) to its source and flag unclear revisions.
-- The guide will show how [choosing a variant](https://github.com/enmesh-app/enmesh/issues/112) affects other parts, quantities, supplies, and steps.
-  When possible, it will show which measurements support a match and where fit remains uncertain.
-- You will choose [which parts to queue](https://github.com/enmesh-app/enmesh/issues/110) and record partial successes or retries.
-  You will decide [which source changes to accept](https://github.com/enmesh-app/enmesh/issues/111) without losing your notes or progress.
-
-#### Return after a month away
+Start a [build guide](/docs/capture/#plan-a-build) with local files, Printables, or MakerWorld.
+Each [named build](https://github.com/enmesh-app/enmesh/issues/109) keeps its own choices and progress.
+The guide works without AI or a printer connection.
 
 Suppose you finished nine plates and started the tenth before you took a break.
-If Hub lacks the result when you [return to the build](https://github.com/enmesh-app/enmesh/issues/113), it will ask what happened to plate 10.
-It will show the nine completed plates and your next action.
-One click will reveal your earlier choices and the reasons you recorded.
-You can also see where you put the parts and what you still need to buy.
-Opening the guide will never start a printer.
+If Hub lacks the result when you [return to the build](/docs/capture/#resume-a-build), it asks what happened to plate 10.
+You can see the nine completed plates and your next action.
+Select All decisions to see your choices and the reasons you recorded.
+Open Inventory and notes to find parts and see what you still need to buy.
+Opening the guide never starts a printer.
 
-### Then, MakerWorld imports
+- [Capture](/docs/capture/) saves the description and designer replies that the page shows.
+  It keeps MakerWorld print profiles separate from part revisions.
+- Hub links [corrections](https://github.com/enmesh-app/enmesh/issues/107) to their sources and flags unclear revisions.
+  You decide [which changes to accept](/docs/capture/#review-changes-to-a-project) for each build.
+- [Record choices and measurements](/docs/capture/#choices) and review the effects on parts, quantities, and steps.
+- [Queue selected work](/docs/print-queue/) and record usable parts from each attempt.
 
-Capture will import [MakerWorld projects](https://github.com/enmesh-app/enmesh/issues/108) into the same guide in Hub.
-Capture will distinguish the model designer from the author of a print profile.
-Your build notes will stay in Enmesh.
+### Model views
 
-## Available on the main branches
+Open the [sample gear](https://github.com/enmesh-app/enmesh/blob/main/docs/assets/enmesh-gear.stl) in Hub to compare it with the homepage images.
+[Hub](https://github.com/enmesh-app/enmesh/issues/103) and [Studio](https://github.com/enmesh-app/enmesh-studio/issues/34) share the same colors and framing.
+The live views depend on the model, camera, and slice.
 
 ### Library and model review
 

@@ -29,7 +29,7 @@ const attempts = Array.from({ length:20 }, (_,i) => ({
   createdAt: date, updatedAt: new Date(Date.parse(date) + (20 + i) * 1000).toISOString(),
 }));
 try {
-  for (const url of ["https://www.printables.com/model/123-panels"]) {
+  for (const url of ["https://www.printables.com/model/123-panels", "https://makerworld.com/en/models/123-panels"]) {
     const data = structuredClone({ attempts, files: [{ id: fileId, filename: "panels.stl", format: "stl" }],
       builds: [one, two], records: [1, 2].map(version => ({ version, capturedAt: date, source: {
         url, section: "description", coverage: version === 2 ? "partial" : "complete",
@@ -101,5 +101,37 @@ try {
     console.log("Month-away release test passed", new URL(url).hostname);
     await page.close();
   }
+  // A local project needs neither source evidence nor a questionnaire.
+  const simple = await browser.newPage({ viewport: { width: 360, height: 740 } });
+  simple.setDefaultTimeout(5000);
+  simple.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+  simple.on("pageerror", e => errors.push(e.message));
+  simple.on("requestfailed", r => errors.push(r.url()));
+  const local = { files: [{ id: fileId, filename: "foot.stl", format: "stl" }], records: [], attempts: [],
+    builds: [{ ...one, plan: { ...plan, name: "Local fix", decisions: [], next: "", notes: "", requirements: [
+      { ...required(), id: part, kind: "part", fileId, name: "Foot" },
+      { ...required(), kind: "step", name: "Polish", optional: true, status: "skip" },
+      { ...required(), kind: "step", name: "Install", prerequisites: [part] },
+    ] } }] };
+  await simple.route("**/api/**", route => {
+    const req = route.request();
+    if (req.method() === "GET" && req.url().endsWith("/guide")) return route.fulfill({ json: local });
+    if (req.method() !== "PUT" || !req.url().endsWith("/builds")) throw Error(req.url());
+    const input = req.postDataJSON();
+    local.builds[0] = { ...input, revision: input.revision + 1, updatedAt: current.toISOString() };
+    return route.fulfill({ json: local.builds[0] });
+  });
+  await simple.goto(fixture);
+  await simple.getByRole("button", { name: "Mark on hand" }).click();
+  await simple.getByRole("button", { name: "Continue with Install" }).waitFor();
+  await simple.getByRole("button", { name: "Complete step" }).click();
+  await simple.getByRole("button", { name: "Review finished work" }).waitFor();
+  await simple.reload();
+  await simple.getByRole("button", { name: "Review finished work" }).waitFor();
+  assert.equal(local.builds[0].plan.requirements[1].status, "skip");
+  assert.equal(local.builds[0].plan.decisions.length, 0);
+  assert.equal(local.attempts.length, 0);
+  console.log("Local file, no questions or plates, skipped optional step and completion passed");
+  await simple.close();
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }

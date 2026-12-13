@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 const errors = [];
-const url = "https://www.printables.com/model/123-fixture";
+const url = process.env.GUIDE_SOURCE || "https://www.printables.com/model/123-fixture";
 const files = ["Front_panelV16.stl", "FrontPanelV16.3mf", "ATX_Front_Panel_v16.f3d",
   "ATX_Chassis_v13.stl", "ATX_Chassis_v13.3mf", "ATX_Chassis_v13.f3d"];
 const records = [
@@ -11,9 +11,9 @@ const records = [
     { id: "b", kind: "paragraph", text: "Update 10/25/21 - More space for the latch." },
     { id: "c", kind: "paragraph", text: "Warning: use the short screws on the front panel." },
   ] },
-  { url: url + "/files", section: "files", coverage: "complete", items: files.map(text =>
+  { url: url.includes("makerworld.com") ? url : url + "/files", section: "files", coverage: "complete", items: files.map(text =>
     ({ kind: "file", text, id: text, format: text.split(".").pop() })) },
-  { url: url + "/comments", section: "replies", coverage: "partial", items: [
+  { url: url.includes("makerworld.com") ? url : url + "/comments", section: "replies", coverage: "partial", items: [
     { id: "r", kind: "reply", text: "Yes.", reviewContext: true, question: "Use the spare plate?" },
   ] },
 ].map((source, index) => ({ version: index + 1, capturedAt: "2026-12-01T12:00:00Z", source }));
@@ -25,6 +25,11 @@ try {
     page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
     page.on("requestfailed", r => errors.push(r.url()));
     page.on("response", r => { if (r.status() >= 400) errors.push(r.url()); });
+    const profiles = { version: 4, capturedAt: "2026-12-01T12:00:00Z", source: {
+      url, section: "profiles", coverage: "partial", items: [
+        { kind: "profile", text: "Fix v11", authorRole: "contributor", id: "test", plateCount: 3 },
+      ],
+    } };
     const builds = [];
     const attempts = [];
     const queue = [];
@@ -62,7 +67,7 @@ try {
       return route.fulfill({ json: saved });
     });
     await page.route("**/api/v1/model-sets/*/guide", route => route.fulfill({ json: {
-      records, builds, attempts, files: Array.from({ length: 152 }, (_, i) => ({
+      records: url.includes("makerworld.com") ? [...records, profiles] : records, builds, attempts, files: Array.from({ length: 152 }, (_, i) => ({
         id: "abbc7fb6-de59-4112-9428-" + String(i).padStart(12, "0"),
         filename: i === 151 ? files[0] : "part_" + i + ".stl", format: "stl", sha256: "hash" + i,
       })),
@@ -163,6 +168,11 @@ try {
     await page.keyboard.press("Enter");
     await dialog.getByText(/Question for context only/).waitFor();
     await dialog.getByText("Listed on site · 6").click();
+    if (url.includes("makerworld.com")) {
+      await dialog.getByText("Print profiles · 1").click();
+      await dialog.getByText("Print profile · Another maker").waitFor();
+      await dialog.getByText("3 plates", { exact: true }).waitFor();
+    }
     await dialog.getByText("Available in Hub · 152").click();
     assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth &&
       [...el.querySelectorAll("details")].every(e => e.scrollWidth <= e.clientWidth + 1)));

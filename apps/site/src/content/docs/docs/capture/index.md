@@ -107,6 +107,25 @@ A group can contain several formats for the same part.
 Use Remove match to undo your decision.
 Each build keeps its own matches and a copy of the source history.
 
+## Save a MakerWorld section
+
+Open the project and expand Print Files and the replies that you need.
+Select the Capture icon.
+Under Build guide, select the description, profiles, or replies.
+Review each section.
+Save each section to the same Model Set.
+
+A print profile describes how a maker prepared the print.
+Capture lists the profile title and author role.
+If the page shows a plate count, Capture includes it.
+A profile change does not change the revision of a part.
+Hub keeps advice from another maker out of the designer corrections.
+
+If Capture cannot identify the designer, it marks replies as unavailable.
+The page can show only part of a thread.
+When you save more replies, Hub keeps your progress.
+Capture does not post to either site.
+
 ## Plan a build
 
 You can also start with a Model Set of local files.
