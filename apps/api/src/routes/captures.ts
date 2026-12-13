@@ -10,6 +10,7 @@ import {
   isCommercialAllowed,
 } from "@enmesh/shared";
 import { selectCaptureCandidates } from "../ai/capture-selection.js";
+import { workspaceAiEnabled } from "../ai/workspace-consent.js";
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
 import { config } from "../config.js";
 import {
@@ -37,6 +38,11 @@ captureRoutes.post("/captures/suggestions", requireAuth, bodyLimit({ maxSize: 16
   }
   const parsed = CaptureCandidatesSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "Invalid Capture candidates." }, 400);
+  const { orgId } = principal;
+  if (!config.typesafe.captureSelectionEnabled || !config.typesafe.apiKey ||
+      !await withOrgTx(orgId, tx => workspaceAiEnabled(tx, orgId))) {
+    return c.json({ enabled: false });
+  }
   try {
     return c.json(await selectCaptureCandidates(config.typesafe, parsed.data));
   } catch {

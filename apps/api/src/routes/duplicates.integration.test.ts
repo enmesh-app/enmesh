@@ -715,6 +715,32 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
     }
   });
 
+  it("requires workspace AI consent before sending duplicate metadata", async () => {
+    const { orgId, token } = await createWorkspace("triage");
+    const { groupId } = await seedReview("/tmp/triage-fixture", "local_ro", orgId);
+    const triage = () => app.request(`/api/v1/duplicates/${groupId}/triage`, {
+      method: "POST", headers: { "X-API-Key": token },
+    });
+    const previous = { ...config.typesafe };
+    const provider = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 503 }));
+    try {
+      Object.assign(config.typesafe, { apiKey: "fixture", baseUrl: "https://fixture.invalid" });
+      for (const aiEnabled of [undefined, true, false]) {
+        if (aiEnabled !== undefined) {
+          await withOrgTx(orgId, tx => tx.insert(workspaceSettings).values({ orgId, settingsJson: { aiEnabled } })
+            .onConflictDoUpdate({ target: workspaceSettings.orgId, set: { settingsJson: { aiEnabled } } }));
+        }
+        provider.mockClear();
+        const response = await triage();
+        expect(provider).toHaveBeenCalledTimes(aiEnabled ? 1 : 0);
+        expect(response.status).toBe(aiEnabled ? 502 : 403);
+      }
+    } finally {
+      provider.mockRestore();
+      Object.assign(config.typesafe, previous);
+    }
+  });
+
   function resolveGroup(groupId: string, input: object, token = tokenA) {
     return app.request(`/api/v1/duplicates/${groupId}/resolve`, {
       method: "POST", headers: { "X-API-Key": token, "Content-Type": "application/json" },

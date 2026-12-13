@@ -5,6 +5,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { DuplicateThumbnailPairSchema, type DuplicateThumbnailPair, type DuplicateThumbnailMatch } from "@enmesh/shared";
 import { isRenderedThumbnail, matchDuplicateThumbnails, readMatchingThumbnail } from "../ai/duplicate-thumbnail-matching.js";
+import { workspaceAiEnabled } from "../ai/workspace-consent.js";
 import {
   TypeSafeApiError,
   triageDuplicatePair,
@@ -849,6 +850,7 @@ duplicateRoutes.post("/:groupId/triage", async (c) => {
   }
 
   const groupData = await withOrgTx(orgId, async (tx) => {
+    if (!await workspaceAiEnabled(tx, orgId)) return "disabled";
     const [group] = await tx
       .select()
       .from(duplicateGroups)
@@ -897,6 +899,7 @@ duplicateRoutes.post("/:groupId/triage", async (c) => {
     return { group, items, geometryCosineSimilarity };
   });
 
+  if (groupData === "disabled") return c.json({ error: "Workspace AI is off." }, 403);
   if (!groupData || groupData.items.length < 2) {
     return c.json({ error: "Duplicate group needs at least 2 files for triage" }, 404);
   }
