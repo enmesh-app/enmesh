@@ -6,6 +6,9 @@ import { Hono } from "hono";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   CreateSlicerTokenSchema,
+  PrepareProjectSchema,
+  ProjectSlicerSchema,
+  type PreparedProject,
   SearchQueryASTSchema,
   PrintbuddyHandoffRequestSchema,
   UsageRightsStatusSchema,
@@ -50,6 +53,7 @@ import {
   createStorageDriver,
   openArchiveMemberFromBuffer,
 } from "../storage/index.js";
+import { prepareProject, ProjectError } from "../storage/slicer-project.js";
 import { MAX_STL_BYTES, StlConversionError, convertStlTo3mf } from "../storage/stl-to-3mf.js";
 import { resolvePublicOrigin } from "./ingest-helpers.js";
 
@@ -80,7 +84,7 @@ function signSlicerToken(
 function parseAndVerifySlicerToken(
   rawToken: string,
   fileEntryId: string,
-): { orgId: string; requestedFormat: "3mf" | null } | null {
+): { orgId: string; requestedFormat: string | null } | null {
   const parts = rawToken.split(".");
   if (parts.length !== 4 || !parts[0] || !parts[1] || !parts[2] || !parts[3]) {
     return null;
@@ -89,10 +93,11 @@ function parseAndVerifySlicerToken(
   if (!UuidSchema.safeParse(orgId).success) {
     return null;
   }
-  if (formatCode !== "3mf" && formatCode !== "orig") {
+  const project = /^p1-(orcaslicer|bambustudio|prusaslicer)-[a-f0-9]{64}-[a-f0-9]{64}$/.test(formatCode);
+  if (!project && formatCode !== "3mf" && formatCode !== "orig") {
     return null;
   }
-  const requestedFormat = formatCode === "3mf" ? "3mf" : null;
+  const requestedFormat = formatCode === "orig" ? null : formatCode;
   const expectedSig = signSlicerToken(orgId, fileEntryId, requestedFormat, nonce);
   const a = Buffer.from(providedSig, "utf8");
   const b = Buffer.from(expectedSig, "utf8");
@@ -167,7 +172,7 @@ filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
             .returning()
         )[0];
 
-    if (!tokenRow) return null;
+    if (!tokenRow || tokenRow.requestedFormat !== verified.requestedFormat) return null;
 
     const [entry] = await tx
       .select()
@@ -196,6 +201,7 @@ filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
   }
 
   const { tokenRow, entry, source } = resolved;
+  const project = verified.requestedFormat?.startsWith("p1-") ? verified.requestedFormat : null;
   const queryFormat = c.req.query("format")?.toLowerCase();
   const wants3mf =
     (tokenRow.requestedFormat === "3mf" || queryFormat === "3mf") && entry.format === "stl";
@@ -207,7 +213,7 @@ filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
     return new Response(null, {
       status: 200,
       headers: {
-        "Content-Type": wants3mf ? "model/3mf" : "application/octet-stream",
+        "Content-Type": wants3mf || project ? "model/3mf" : "application/octet-stream",
         "Content-Disposition": `attachment; filename="${encodeURIComponent(safeName)}"`,
         "Cache-Control": "no-store",
       },
@@ -216,6 +222,21 @@ filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
 
   const driver = createStorageDriver(source);
   try {
+    if (project) {
+      if (entry.format !== "3mf" || isGcodeFile(entry) || entry.category === "archive") {
+        return c.json({ error: "The project changed. Prepare it again." }, 409);
+      }
+      const target = ProjectSlicerSchema.parse(project.split("-")[1]);
+      const { bytes } = await prepareProject(driver, entry, target, project);
+      return new Response(new Uint8Array(bytes), {
+        headers: {
+          "Content-Type": "model/3mf",
+          "Content-Length": String(bytes.length),
+          "Content-Disposition": 'attachment; filename="' + safeName + '"',
+          "Cache-Control": "no-store",
+        },
+      });
+    }
     let nodeStream: Readable;
     if (entry.parentArchiveId && entry.innerPath) {
       const archiveBytes = await driver.readBytes(entry.relativePath);
@@ -260,6 +281,7 @@ filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
       },
     });
   } catch (err) {
+    if (err instanceof ProjectError) return c.json({ error: err.message }, err.status);
     if (err instanceof StlConversionError) {
       return c.json({ error: err.message }, 422);
     }
@@ -682,6 +704,54 @@ fileRoutes.get("/:id/derivative", async (c) => {
     });
   } catch {
     return c.json({ error: "Web 3D derivative file missing on disk" }, 404);
+  }
+});
+
+// A desktop protocol can consume its link even if the browser cannot tell whether the
+// application opened. Give the download fallback a separate, single-use capability.
+fileRoutes.post("/:id/prepare-3mf", async (c) => {
+  const principal = c.get("principal");
+  if (principal.authMethod === "api_key" && !hasRequiredScopes(principal, ["read"])) {
+    return c.json({ error: "A read key is required." }, 403);
+  }
+  const { orgId, userId } = principal;
+  const id = UuidSchema.safeParse(c.req.param("id"));
+  const input = PrepareProjectSchema.safeParse(await c.req.json().catch(() => null));
+  if (!id.success || !input.success) return c.json({ error: "Choose a 3MF file and slicer." }, 400);
+  const target = input.data.slicer;
+  const [row] = await withOrgTx(orgId, (tx) =>
+    tx.select({ entry: fileEntries, source: storageSources }).from(fileEntries)
+      .innerJoin(storageSources, and(eq(storageSources.orgId, orgId), eq(storageSources.id, fileEntries.storageSourceId)))
+      .where(and(eq(fileEntries.id, id.data), eq(fileEntries.orgId, orgId), availableBytes())).limit(1));
+  if (!row) return c.json({ error: "File entry not found" }, 404);
+  const { entry, source } = row;
+  if (entry.format !== "3mf" || entry.category === "archive" || isGcodeFile(entry)) {
+    return c.json({ error: "Choose a model 3MF before slicing." }, 422);
+  }
+  try {
+    const { bytes, report, format, cached } = await prepareProject(createStorageDriver(source), entry, target);
+    const filename = (report.original ? path.basename(entry.filename) : replaceExtension(entry.filename, "-" + target + ".3mf"))
+      .replace(/[^\w.\- ()+]/g, "_");
+    const expiresAt = new Date(Date.now() + 300_000);
+    const links = [0, 1].map(() => {
+      const nonce = crypto.randomBytes(24).toString("base64url");
+      const token = [orgId, format, nonce, signSlicerToken(orgId, entry.id, format, nonce)].join(".");
+      return {
+        path: "/api/v1/files/" + entry.id + "/dl/" + token + "/" + encodeURIComponent(filename),
+        tokenHash: crypto.createHash("sha256").update(token).digest("hex"),
+      };
+    });
+    await withOrgTx(orgId, (tx) => tx.insert(slicerDownloadTokens).values(links.map(({ tokenHash }) => ({
+      orgId, userId, fileEntryId: entry.id, tokenHash, requestedFormat: format, expiresAt,
+    }))));
+    c.header("Cache-Control", "no-store");
+    return c.json({
+      target, filename, cached, report, sizeBytes: bytes.length, expiresAt: expiresAt.toISOString(),
+      downloadPath: links[0]!.path, slicerUri: buildSlicerUri(target, resolvePublicOrigin(c) + links[1]!.path),
+    } satisfies PreparedProject, 201);
+  } catch (error) {
+    if (error instanceof ProjectError) return c.json({ error: error.message }, error.status);
+    throw error;
   }
 });
 

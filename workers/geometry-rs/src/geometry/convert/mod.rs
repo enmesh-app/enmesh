@@ -3,6 +3,7 @@ mod metadata;
 mod model;
 mod output;
 mod paint;
+mod review;
 
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
@@ -163,15 +164,20 @@ pub fn convert(bytes: &[u8], target: Target) -> Result<(Vec<u8>, Vec<String>)> {
     let files = unpack(bytes)?;
     let mut project = model::read(&files)?;
     metadata::apply(&files, &mut project)?;
-    let output = output::write(&project, target)?;
+    let output = write_project(&mut project, target)?;
+    Ok((output, project.warnings))
+}
+
+fn write_project(project: &mut Project, target: Target) -> Result<Vec<u8>> {
+    let output = output::write(project, target)?;
     if target == Target::Prusa {
-        project.warnings.push("Enmesh writes PrusaSlicer 2 volume metadata. PrusaSlicer 3 can import only the geometry and discard slots or paint. Review the result before slicing.".into());
+        project.warnings.push("PrusaSlicer 3 can discard slots or paint from PrusaSlicer 2 files. Review the colors and materials.".into());
     }
     if target == Target::Prusa && project.plates.len() > 1 {
         project.warnings.push("PrusaSlicer uses build positions. Enmesh stores plate names and membership in Metadata/Enmesh_plates.json. Review bed boundaries.".into());
     }
-    project.warnings.push("Select printer and material presets in the target slicer. Conversion omits machine settings, toolpaths, thumbnails and unsupported vendor extensions.".into());
-    Ok((output, project.warnings))
+    project.warnings.push("Select printer and material presets in the target slicer. Review placement before slicing.".into());
+    Ok(output)
 }
 
 pub fn run(args: Vec<OsString>) -> Result<()> {
@@ -179,13 +185,17 @@ pub fn run(args: Vec<OsString>) -> Result<()> {
         println!("{USAGE}");
         return Ok(());
     }
-    ensure!(args.len() == 4 && args[0] == "--to", "{USAGE}");
+    let pipe = args.len() == 3 && args[2] == "--pipe";
+    ensure!((pipe || args.len() == 4) && args[0] == "--to", "{USAGE}");
     let target = match args[1].to_str() {
         Some("bambu") => Target::Bambu,
         Some("orca") => Target::Orca,
         Some("prusa") => Target::Prusa,
         _ => bail!("{USAGE}"),
     };
+    if pipe {
+        return review::pipe(target);
+    }
     let input = Path::new(&args[2]);
     let output = Path::new(&args[3]);
     ensure!(

@@ -73,7 +73,7 @@ Review never starts a print.
 1. [Connect a folder, NAS share, or bucket](https://enmesh.app/docs/storage-and-archives/). Browse model packs without extracting them.
 2. [Search your catalog](https://enmesh.app/docs/search-syntax/) with a query such as `format:3mf is:multiplate`.
 3. Open a model to inspect its dimensions and plates. Review the [usage rights, rights holder, and license](https://enmesh.app/docs/rights-and-licensing/).
-4. Open the file in a desktop slicer or [convert a 3MF project](workers/geometry-rs/README.md#convert-a-3mf-project) for another slicer.
+4. [Prepare a 3MF in Hub](https://enmesh.app/docs/print-queue/#move-a-3mf-project-between-slicers). Review the copy and open it in your slicer.
 5. [Review the G-code](https://enmesh.app/docs/storage-and-archives/#preview-a-slice) and link the slice to its source.
 6. [Plan a batch](https://enmesh.app/docs/print-queue/) and export a checklist.
 

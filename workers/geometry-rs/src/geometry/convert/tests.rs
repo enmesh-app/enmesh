@@ -318,3 +318,25 @@ fn mirrored_nested_paint_preserves_regions_and_rejects_incomplete_trees() {
         assert!(paint::mirror(invalid).is_err());
     }
 }
+
+#[test]
+fn review_keeps_native_bytes_and_reports_converted_project() {
+    for (orca, target, source) in [(true, Target::Orca, "orcaslicer"), (false, Target::Bambu, "bambustudio")] {
+        let input = vendor(orca, CONFIG);
+        let (bytes, native) = review::prepare(&input, target).unwrap();
+        assert_eq!(bytes, input);
+        let data = serde_json::to_value(native).unwrap();
+        assert_eq!(data["original"], true);
+        assert_eq!(data["source"], source);
+        let (converted, report) = review::prepare(&input, Target::Prusa).unwrap();
+        let report = serde_json::to_value(report).unwrap();
+        assert_eq!(report["original"], false);
+        assert_eq!(report["instances"], 2);
+        assert_eq!(report["plates"], 2);
+        assert_eq!(report["filamentSlots"], 2);
+        assert_eq!(report["paintedFaces"], 2);
+        assert!(report["warnings"].as_array().unwrap().len() >= 3);
+        assert_eq!(read(&converted).plates.len(), 2);
+        assert_eq!(converted, convert(&input, Target::Prusa).unwrap().0);
+    }
+}

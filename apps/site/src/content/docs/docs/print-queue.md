@@ -67,24 +67,32 @@ No step starts a print.
 
 ## Move a 3MF project between slicers
 
-The geometry worker converts a local 3MF project for OrcaSlicer, Bambu Studio, or PrusaSlicer.
-It creates a new file and leaves the source intact.
-The command runs offline.
+1. In Hub, open a 3MF model from your library.
+2. Select Prepare for your default slicer or use the arrow to choose OrcaSlicer, Bambu Studio or PrusaSlicer.
+3. Review the source, objects, copies, plates and filament slots.
+4. Select Open in your slicer or Download copy.
+5. In the slicer, review plate positions, colors and material assignments.
+6. Choose your printer and material presets before you slice.
 
-Install Rust and Cargo.
-From the Enmesh repository root, replace these paths with your own.
-Choose a new output file outside your read-only library.
+If the project already matches the slicer, Hub offers the original.
+Otherwise, Hub prepares a separate copy and keeps the original intact.
+Unknown source means the metadata contains no clear match.
+Compare the copy with the original before you slice.
 
-```sh
-cargo run --locked -p enmesh-geometry-worker -- convert-3mf --to orca /library/part.3mf /exports/part-orca.3mf
-```
+A copy keeps geometry, positions and supported colors.
+It omits toolpaths, support paint, presets, thumbnails and unsupported extensions.
+PrusaSlicer 3 can discard paint or slot assignments.
+Slicers can also move parts on import.
 
-Use `--to bambu` for Bambu Studio or `--to prusa` for PrusaSlicer.
-The converter preserves geometry and supported color assignments.
-It omits printer commands, presets, support paint, and toolpaths.
-Review the plate boundaries, colors, and filament slots in the target slicer.
-Choose printer and material presets before you slice again.
-See the [conversion limits](https://github.com/enmesh-app/enmesh/blob/main/workers/geometry-rs/README.md#before-you-slice).
+If the desktop link fails, download the file and open it in your slicer.
+Each link works once and expires after five minutes.
+Select Refresh links for a new pair.
+If you change the original, prepare it again.
+
+Hub needs access to the model bytes.
+Remote NAS catalog entries and sliced G-code packages do not support conversion.
+The model and any containing archive must each fit within 128 MiB.
+For unsupported projects, use Download to keep the original.
 
 ## Connect a printer
 

@@ -46,6 +46,8 @@ import type {
   SetupInitRequest,
   SlicerId,
   SlicerTokenResponse,
+  ProjectSlicer,
+  PreparedProject,
   StorageSourceKind,
   UpdateCreatorInput,
   UpdateIntegrationInput,
@@ -567,6 +569,11 @@ export const api = {
     apiFetch<FileEntryDto>(`/api/v1/files/${id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
+    }),
+  prepareProject: (id: string, slicer: ProjectSlicer) =>
+    apiFetch<PreparedProject>(`/api/v1/files/${id}/prepare-3mf`, {
+      method: "POST",
+      body: JSON.stringify({ slicer }),
     }),
   createSlicerToken: (
     id: string,

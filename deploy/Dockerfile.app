@@ -1,6 +1,12 @@
 # syntax=docker/dockerfile:1.7
 # Multi-stage build for Enmesh App (Hono API + static Vite React SPA)
 
+FROM rust:1-bookworm AS converter
+WORKDIR /app
+COPY Cargo.toml Cargo.lock ./
+COPY workers/geometry-rs ./workers/geometry-rs
+RUN cargo build --locked --release -p enmesh-geometry-worker
+
 FROM node:22-bookworm-slim AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
@@ -36,6 +42,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends libarchive-tools p7zip-full poppler-utils util-linux \
  && rm -rf /var/lib/apt/lists/*
 
+COPY --from=converter /app/target/release/enmesh-geometry-worker /usr/local/bin/enmesh-geometry-worker
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/packages/shared ./packages/shared
