@@ -28,10 +28,32 @@ When the Rust worker scans a `.zip` file, it reads the ZIP central directory wit
 
 ## Sync a remote NAS catalog
 
-If Hub cannot mount your share, run the [NAS scanner](https://github.com/enmesh-app/enmesh/blob/main/workers/geometry-rs/README.md#sync-a-read-only-nas-library) on a Linux or macOS computer with access to the share.
-Each run reads the library and sends relative paths, sizes, timestamps, hashes, and available dimensions and previews.
-The original models stay on the NAS.
-Use a separate key with only the `nas:sync` scope for each folder.
+Use Enmesh NAS on a computer that can read the share.
+Hub receives relative paths, sizes, dates, hashes and available dimensions and previews.
+The scanner never changes your files.
+Catalog entries support search and preview.
+To download, convert or slice a model, give Hub access to a local copy.
+
+1. Download the `Enmesh-NAS` archive for Apple silicon or Linux x86-64 from [Enmesh releases](https://github.com/enmesh-app/enmesh/releases).
+2. Extract the archive and open `Enmesh-NAS`.
+3. In Hub, open API Keys and select NAS sync only.
+4. Name the key after your library.
+5. In the scanner, enter your HTTPS Hub address and the new key.
+6. Choose the mounted folder.
+7. Select Pair and scan.
+
+Use a separate key for each folder.
+Select Hourly or Daily for automatic scans while the window stays open.
+Select Refresh now for an immediate scan.
+Hub shows the last successful scan under Libraries.
+The scanner shows the last result and the next scheduled scan.
+
+If the share goes offline, reconnect it and select Refresh now.
+If Hub refuses a revoked key, create a new key with the same library name.
+Pair the folder again.
+Closing the scanner stops the schedule and clears the key.
+
+For an unattended server, see the [operator guide](https://github.com/enmesh-app/enmesh/blob/main/workers/geometry-rs/README.md#sync-a-read-only-nas-library).
 
 ## Compare duplicate previews with Jev
 

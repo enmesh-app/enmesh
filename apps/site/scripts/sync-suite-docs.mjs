@@ -77,7 +77,7 @@ const STUDIO_PAGES = [
     slug: "desktop-companion",
     title: "Desktop Companion",
     description:
-      "Configure shared .sc desktop exchange directories for live round-trip revision editing.",
+      "Open a desktop copy, save a revision and recover an interrupted edit.",
   },
 ];
 

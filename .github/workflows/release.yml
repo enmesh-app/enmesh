@@ -177,3 +177,12 @@ jobs:
           subject-name: ghcr.io/enmesh-app/${{ matrix.image }}
           subject-digest: ${{ steps.merge.outputs.digest }}
           push-to-registry: true
+
+  maker-downloads:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/packages.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}

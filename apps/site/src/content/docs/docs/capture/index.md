@@ -8,23 +8,23 @@ It creates a Model Set with the source and the details you supply.
 
 ## Install the extension
 
-Start with a [Hub workspace](/docs/getting-started/) and a local copy of the [Enmesh repository](https://github.com/enmesh-app/enmesh).
-Install Node.js 22 or later and pnpm 12.
-From the repository root, run these commands.
+Start with a [Hub workspace](/docs/getting-started/).
 
-```sh
-pnpm install --frozen-lockfile
-pnpm build
-```
+1. Download `Enmesh-Capture-Chromium.zip` from [Enmesh releases](https://github.com/enmesh-app/enmesh/releases).
+2. Extract the ZIP into a permanent folder on your computer.
+3. Open Extensions in Chrome, Edge or Brave.
+4. Turn on Developer mode.
+5. Select Load unpacked and choose the folder that contains `manifest.json`.
+6. Pin Enmesh Capture to the toolbar.
 
-For Chrome, Edge, or Brave, open the extensions page and enable developer mode.
-Choose Load unpacked.
-Select `apps/extension/dist/chromium`.
+Keep the folder in place.
+For an upgrade, replace its contents with the new package and select Reload on the extension card.
+If Capture disappears, load the folder again.
+If Hub refuses a key, disconnect the workspace and pair it again with a new key.
 
-For Firefox, open `about:debugging#/runtime/this-firefox`.
-Select Load Temporary Add-on.
-Choose `apps/extension/dist/firefox/manifest.json`.
-When you restart Firefox, it removes temporary add-ons.
+Firefox needs a Mozilla signature for a permanent installation.
+The current download supports Chromium browsers.
+See the [contributor guide](https://github.com/enmesh-app/enmesh/blob/main/apps/extension/README.md) for source builds and temporary Firefox tests.
 
 ## Connect to Hub
 
