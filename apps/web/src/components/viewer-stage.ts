@@ -58,7 +58,7 @@ export function measureFrame(model: THREE.Object3D, center: THREE.Vector3) {
     depth = 0;
   model.updateMatrixWorld(true);
   model.traverse((node) => {
-    if (!(node instanceof THREE.Mesh)) return;
+    if (!(node instanceof THREE.Mesh || node instanceof THREE.Line || node instanceof THREE.Points)) return;
     const include = () => {
       p.applyMatrix4(node.matrixWorld).sub(center);
       x = Math.max(x, Math.abs(p.dot(right)));
@@ -79,7 +79,8 @@ export function measureFrame(model: THREE.Object3D, center: THREE.Vector3) {
     const positions = node.geometry.getAttribute("position");
     if (!positions) return;
     for (let i = 0; i < positions.count; i++) {
-      p.fromBufferAttribute(positions, i);
+      if (node instanceof THREE.Mesh) node.getVertexPosition(i, p);
+      else p.fromBufferAttribute(positions, i);
       include();
     }
   });

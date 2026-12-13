@@ -30,3 +30,15 @@ it("fits every scaled GLB instance at both desktop and phone aspect ratios", () 
     }
   }
 });
+
+it("fits GLB vertices at their initial morph weights", () => {
+  const geometry = new THREE.BoxGeometry();
+  const target = geometry.getAttribute("position").clone();
+  for (let i = 0; i < target.count; i++) target.setX(i, 40 * target.getX(i));
+  geometry.morphAttributes.position = [target];
+  const mesh = new THREE.Mesh(geometry);
+  mesh.morphTargetInfluences![0] = 0.5;
+  const center = new THREE.Vector3();
+  const equivalent = new THREE.Mesh(new THREE.BoxGeometry(20.5, 1, 1));
+  expect(measureFrame(mesh, center)(0.65, 16)).toBeCloseTo(measureFrame(equivalent, center)(0.65, 16));
+});
