@@ -1,8 +1,10 @@
-import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, like, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import {
   CAPTURE_SCOPE,
+  CaptureSourceSchema,
+  projectKey,
   CaptureCandidatesSchema,
   CompleteCaptureSchema,
   classifyFileFormat,
@@ -15,6 +17,7 @@ import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middl
 import { config } from "../config.js";
 import {
   creators,
+  guideSources,
   fileEntries,
   modelSetItems,
   modelSets,
@@ -234,4 +237,34 @@ captureRoutes.post("/captures", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), 
     });
   }
   return c.json({ modelSetId: result.modelSetId }, result.replay ? 200 : 201);
+});
+
+captureRoutes.post("/captures/source", requireAuth, bodyLimit({ maxSize: 512 * 1024 }), async (c) => {
+  const principal = c.get("principal");
+  if (principal.authMethod !== "api_key" || !principal.apiKeyScopes?.includes(CAPTURE_SCOPE)) {
+    return c.json({ error: "A Capture API key is required." }, 403);
+  }
+  const parsed = CaptureSourceSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid guide source." }, 400);
+  const { modelSetId, source } = parsed.data;
+  const { orgId } = principal;
+  const saved = await withOrgTx(orgId, async tx => {
+    // Serialize visits, including two tabs saving a section at the same time.
+    const [set] = await tx.select({ url: modelSets.sourceUrl }).from(modelSets)
+      .where(and(eq(modelSets.orgId, orgId), eq(modelSets.id, modelSetId))).for("update");
+    if (!set || projectKey(set.url) !== projectKey(source.url)) return;
+    const scope = and(eq(guideSources.orgId, orgId), eq(guideSources.modelSetId, modelSetId));
+    const [last] = await tx.select({
+      same: sql<boolean>`${guideSources.source} = ${JSON.stringify(source)}::jsonb`,
+    }).from(guideSources).where(and(scope, eq(guideSources.section, source.section)))
+      .orderBy(desc(guideSources.version)).limit(1);
+    if (last?.same) return "unchanged";
+    const [latest] = await tx.select({ version: guideSources.version }).from(guideSources)
+      .where(scope).orderBy(desc(guideSources.version)).limit(1);
+    await tx.insert(guideSources).values({ orgId, modelSetId, version: (latest?.version ?? 0) + 1,
+      section: source.section, source });
+    return "saved";
+  });
+  if (!saved) return c.json({ error: "No matching Model Set." }, 404);
+  return c.json({ status: saved }, saved === "saved" ? 201 : 200);
 });

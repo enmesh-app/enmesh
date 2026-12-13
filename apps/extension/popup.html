@@ -35,6 +35,18 @@
         </div>
       </section>
 
+      <section id="guide-panel" hidden>
+        <h2>Build guide</h2>
+        <p id="guide-summary"></p>
+        <details>
+          <summary>Review this section</summary>
+          <ol id="guide-preview" style="max-height:14rem;overflow:auto;overflow-wrap:anywhere"></ol>
+        </details>
+        <p>Capture a model first or enter its Model Set ID from Hub. Open folders and replies before you capture them.</p>
+        <label>Model Set ID <input id="guide-target" maxlength="36" autocomplete="off" /></label>
+        <button type="button" id="save-guide" class="secondary">Save this section only</button>
+        <p id="guide-status" role="status"></p>
+      </section>
       <form id="capture-form" hidden>
         <fieldset>
           <legend>Capture to Managed Inbox</legend>

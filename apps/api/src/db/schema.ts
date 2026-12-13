@@ -420,6 +420,7 @@ export const modelSets = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    uniqueIndex("model_sets_org_id_key").on(t.orgId, t.id),
     index("model_sets_org_idx").on(t.orgId),
     index("model_sets_commercial_idx").on(t.orgId, t.commercialPrintsAllowed),
     index("model_sets_cad_project_idx").on(t.orgId, t.cadProjectId),
@@ -768,3 +769,15 @@ export const slicerDownloadTokens = pgTable(
     index("slicer_download_tokens_expires_idx").on(t.expiresAt),
   ],
 );
+
+export const guideSources = pgTable("guide_sources", {
+  orgId: uuid("org_id").notNull(),
+  modelSetId: uuid("model_set_id").notNull(),
+  version: integer("version").notNull(),
+  section: text("section").notNull(),
+  source: jsonb("source").$type<import("@enmesh/shared").GuideSource>().notNull(),
+  capturedAt: timestamp("captured_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}, t => [
+  primaryKey({ columns: [t.orgId, t.modelSetId, t.version] }),
+  foreignKey({ columns: [t.orgId, t.modelSetId], foreignColumns: [modelSets.orgId, modelSets.id] }).onDelete("cascade"),
+]);

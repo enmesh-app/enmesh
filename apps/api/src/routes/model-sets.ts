@@ -25,11 +25,13 @@ import { createDerivativesDriver } from "../storage/index.js";
 import { printStatsByModelSet, recordPrintRun } from "./print-history.js";
 import { revisionRoutes } from "./gcode-revisions.js";
 import { packRoleRoutes } from "./pack-roles.js";
+import { guideRoutes } from "./guides.js";
 
 export const modelSetRoutes = new Hono<{ Variables: AppVariables }>();
 
 modelSetRoutes.use("*", requireAuth);
 modelSetRoutes.route("/", packRoleRoutes);
+modelSetRoutes.route("/", guideRoutes);
 modelSetRoutes.route("/", revisionRoutes);
 
 modelSetRoutes.get("/", async (c) => {

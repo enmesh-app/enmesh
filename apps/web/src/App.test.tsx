@@ -193,6 +193,11 @@ vi.mock("./lib/api.js", async () => {
         preferences: UserPreferencesSchema.parse({}),
       }),
       listFiles: (...args: unknown[]) => listFilesMock(...args),
+      guide: vi.fn(async () => ({
+        files: [mockState.files[0]], records: [{ version: 1, capturedAt: "2026-12-01",
+          source: { url: "https://www.printables.com/model/123-test/comments", section: "replies", coverage: "partial",
+            items: [{ kind: "reply", id: "1", text: "Yes", question: "Use the small one?", reviewContext: true }] } }],
+      })),
       listModelSets: vi.fn(async ({ modelSetId }: { modelSetId?: string | null }) => {
         modelSetRequests.push({ orgId: selectedOrgId, modelSetId });
         if (modelSetId === capturedModelId && selectedOrgId === secondOrgId) {
@@ -272,6 +277,14 @@ describe("App catalog search and three-part rights badges", () => {
 
     expect(await screen.findByRole("heading", { name: "Captured Bracket" })).toBeInTheDocument();
     expect(modelSetRequests).toEqual([{ orgId: secondOrgId, modelSetId: capturedModelId }]);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Build guide" }));
+    expect(await screen.findByText("partial")).toBeVisible();
+    await user.click(screen.getByText(/Designer replies · 1/));
+    expect(screen.getByText(/Question for context only/)).toBeVisible();
+    expect(screen.getByRole("link", { name: /Designer reply/ })).toHaveAttribute("rel", "noreferrer");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("opens a saved Smart Collection from the sidebar after leaving it", async () => {

@@ -1,5 +1,4 @@
-import type { CaptureCandidates } from "@enmesh/shared";
-import type { PageSelectors } from "./extractors/sites.js";
+import type { CaptureCandidates, GuideSource } from "@enmesh/shared";
 
 interface ExtensionStorage {
   get(key: string): Promise<Record<string, unknown>>;
@@ -9,6 +8,7 @@ interface ExtensionStorage {
 }
 
 export interface SourcePage {
+  guide?: GuideSource;
   title?: string;
   url?: string;
   creator?: string;
@@ -33,11 +33,11 @@ export const browser = (
       tabs: { create(options: { url: string }): Promise<unknown> };
       permissions: { request(options: { origins: string[] }): Promise<boolean> };
       scripting: {
-        executeScript(options: {
+        executeScript<T, A>(options: {
           target: { tabId: number };
-          func: (selectors: PageSelectors) => SourcePage;
-          args: [PageSelectors];
-        }): Promise<Array<{ result?: SourcePage }>>;
+          func: (arg: A) => T;
+          args: [A];
+        }): Promise<Array<{ result?: T }>>;
       };
       storage: { local: ExtensionStorage; session: ExtensionStorage };
     };

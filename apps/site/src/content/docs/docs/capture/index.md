@@ -59,3 +59,30 @@ Review the [license terms](/docs/rights-and-licensing/) before you record commer
 Capture can read page details without AI.
 Follow the [server setup guide](https://github.com/enmesh-app/enmesh/tree/main/apps/extension#enable-jev-suggestions) to enable Jev suggestions.
 When you request suggestions, Hub sends candidate titles, creator names, and their locations on the page to TypeSafe.
+
+## Save a Printables section
+
+Capture reads the open tab. It does not download the files in a list.
+Use the same Model Set for the description, files, and designer replies.
+
+1. Save a model from the project in Capture.
+2. On Printables, open the section that you need.
+3. Expand the folders or replies that you want to include.
+4. Select the Capture icon.
+5. Review the section and the Model Set ID.
+6. Select Save this section only.
+7. In Hub, open Virtual Model Sets.
+8. Select Build guide on the Model Set.
+
+For a return visit, Capture remembers the last Model Set for the project and workspace.
+You can also copy the ID from the guide.
+Hub keeps a remix separate from its source.
+
+A partial list can omit files or replies.
+If the latest visit misses a section, Hub keeps earlier entries.
+The guide separates files on the site from files in Hub.
+
+Capture uses the designer account to identify replies.
+For a short reply, Capture can include the direct question for context.
+Review the question before you rely on the answer.
+The guide works without AI.

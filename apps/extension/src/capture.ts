@@ -1,6 +1,7 @@
-import { USAGE_RIGHTS_OPTIONS, CompleteCaptureSchema } from "@enmesh/shared";
+import { projectKey, USAGE_RIGHTS_OPTIONS, CompleteCaptureSchema } from "@enmesh/shared";
 import { browser, hostPermission, webUrl, type SourcePage } from "./browser.js";
 import {
+  saveGuideSource,
   completeCapture,
   createUpload,
   downloadFile,
@@ -42,6 +43,41 @@ function setStatus(id: string, message: string, isError = false) {
   element.dataset.error = String(isError);
 }
 
+let guide: SourcePage["guide"];
+const target = input("guide-target");
+const saveGuide = byId<HTMLButtonElement>("save-guide");
+const targetKey = (workspaceId: string, url: string) => "guide|" + workspaceId + "|" + projectKey(url);
+async function showGuide() {
+  byId("guide-panel").hidden = !guide || !workspace.value;
+  target.value = "";
+  setStatus("guide-status", "");
+  if (!guide || !workspace.value) return;
+  const key = targetKey(workspace.value, guide.url);
+  const saved = (await browser.storage.local.get(key))[key];
+  if (key === targetKey(workspace.value, guide.url) && typeof saved === "string" && !target.value) {
+    target.value = saved;
+  }
+}
+saveGuide.addEventListener("click", async () => {
+  const connection = connections.find(candidate => connectionId(candidate) === workspace.value);
+  if (!connection || !guide || busy) return;
+  const id = target.value.trim();
+  if (!/^[a-f0-9-]{36}$/i.test(id)) {
+    setStatus("guide-status", "Enter the Model Set ID from the build guide.", true);
+    return;
+  }
+  busy = saveGuide.disabled = target.disabled = workspace.disabled = forgetButton.disabled = addButton.disabled = true;
+  try {
+    const saved = await saveGuideSource(connection, id, guide);
+    setStatus("guide-status", saved.status === "saved" ? "Section saved in Hub." : "Hub already has this section.");
+    await browser.storage.local.set({ [targetKey(workspace.value, guide.url)]: id }).catch(() => {});
+  } catch (error) {
+    setStatus("guide-status", errorText(error) + " Check the project and workspace.", true);
+  } finally {
+    busy = saveGuide.disabled = target.disabled = workspace.disabled = forgetButton.disabled = addButton.disabled = false;
+  }
+});
+
 function render(selection?: string) {
   workspace.replaceChildren(
     ...connections.map((connection) => {
@@ -54,6 +90,7 @@ function render(selection?: string) {
   const paired = connections.length > 0;
   byId("workspace-panel").hidden = !paired;
   captureForm.hidden = !paired;
+  void showGuide();
   pairForm.hidden = paired;
   byId("cancel-pair").hidden = !paired;
 }
@@ -146,6 +183,7 @@ byId("cancel-pair").addEventListener("click", () => {
 });
 workspace.addEventListener("change", () => {
   result.hidden = true;
+  void showGuide();
   void browser.storage.local.set({ [selectionKey]: workspace.value });
 });
 forgetButton.addEventListener("click", async () => {
@@ -239,6 +277,10 @@ captureForm.addEventListener("submit", async (event) => {
     result.hidden = false;
     pending = undefined;
     setStatus("capture-status", "Model saved to Managed Inbox.");
+    if (projectKey(parsed.data.sourceUrl) && parsed.data.sourceUrl) {
+      if (projectKey(guide?.url) === projectKey(parsed.data.sourceUrl)) target.value = modelSetId;
+      await browser.storage.local.set({ [targetKey(workspace.value, parsed.data.sourceUrl)]: modelSetId }).catch(() => {});
+    }
   } catch (error) {
     setStatus("capture-status", errorText(error), true);
   } finally {
@@ -263,6 +305,17 @@ async function initialize() {
   const source = (await browser.storage.session.get(id))[id] as SourcePage | undefined;
   await browser.storage.session.remove(id);
   if (!source) return;
+  guide = source.guide;
+  if (guide) {
+    byId("guide-summary").textContent = guide.section + " · " + guide.coverage + " · " + guide.items.length + " entries";
+    byId("guide-preview").replaceChildren(...guide.items.map(item => {
+      const row = document.createElement("li");
+      row.textContent = ("folder" in item && item.folder ? item.folder + "/" : "") + item.text +
+        (item.kind === "reply" && item.question ? " (Question for context: " + item.question + ")" : "");
+      return row;
+    }));
+    void showGuide();
+  }
   sourceCandidates = source.candidates;
   input("model-name").value = (source.title ?? "").slice(0, 200);
   input("source-url").value = source.url ?? "";
