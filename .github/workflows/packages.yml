@@ -1,0 +1,86 @@
+name: Maker downloads
+on:
+  pull_request:
+    paths:
+      - "workers/**"
+      - "apps/extension/**"
+      - "packages/shared/**"
+      - "Cargo.*"
+      - ".github/workflows/packages.yml"
+      - ".github/workflows/release.yml"
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.26.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @enmesh/shared build && pnpm --filter @enmesh/extension build
+      - run: python3 apps/extension/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maker-capture
+          path: apps/extension/dist/Enmesh-Capture-Chromium.zip
+          if-no-files-found: error
+  scanner:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: nas-release
+      - run: cargo build --locked --release -p enmesh-geometry-worker
+      - run: python -m unittest discover -s workers/nas-desktop
+        env:
+          ENMESH_NAS_TEST_BIN: ${{ github.workspace }}/target/release/enmesh-geometry-worker
+      - run: python -m pip install pyinstaller==6.22.3
+      - run: sh workers/nas-desktop/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maker-nas-${{ matrix.runner }}
+          path: target/nas-desktop/Enmesh-NAS-*.tar.gz
+          if-no-files-found: error
+  publish:
+    if: inputs.tag != ''
+    needs: [capture, scanner]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: maker-*
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          sha256sum Enmesh-NAS-*.tar.gz Enmesh-Capture-Chromium.zip > maker-sha256.txt
+          gh release upload "$TAG" Enmesh-NAS-*.tar.gz Enmesh-Capture-Chromium.zip maker-sha256.txt --repo "$GITHUB_REPOSITORY"

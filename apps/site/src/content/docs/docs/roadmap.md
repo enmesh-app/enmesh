@@ -19,12 +19,12 @@ You can also use [batch conversion](https://github.com/enmesh-app/enmesh/issues/
 ## Maker workflows without development tools
 
 The December 13 audit covered 20 public guides and the linked worker instructions.
-These gaps remain open.
+These guides cover the resulting changes.
 
-- [Pair and refresh a remote NAS catalog](https://github.com/enmesh-app/enmesh/issues/129) without a source build.
-- [Install Capture](https://github.com/enmesh-app/enmesh/issues/130) without Node or a temporary browser installation.
-- [Start Studio](https://github.com/enmesh-app/enmesh-studio/issues/52) without a source checkout.
-- [Return a desktop edit](https://github.com/enmesh-app/enmesh-studio/issues/53) without managing session files.
+- [Pair and refresh a remote NAS catalog](/docs/storage-and-archives/#sync-a-remote-nas-catalog) from the scanner.
+- [Install Capture](/docs/capture/) from the Chromium ZIP. [Firefox signing](https://github.com/enmesh-app/enmesh/issues/130) remains open.
+- [Start Studio](/docs/studio/#quick-start) without a source checkout.
+- [Return a desktop edit](/docs/studio/desktop-companion/) without managing session files.
 
 Server deployment, credentials, proxy configuration and developer tools belong in separate operator and contributor guides.
 

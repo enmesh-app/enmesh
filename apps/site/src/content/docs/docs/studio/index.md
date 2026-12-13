@@ -10,21 +10,16 @@ An optional assistant can turn a description into an editable part.
 
 ## Quick start
 
-Install Python 3.11 or later and the SolidCraft CLI.
-Studio uses these independent tools under their own licenses.
+1. Download the [Studio package](https://github.com/enmesh-app/enmesh-studio/releases) for Apple silicon or Linux x86-64.
+2. Extract the archive into a private folder.
+3. Open `Enmesh-Studio` and keep the launcher open.
+4. In the browser, open Printer profiles to see the available tools.
 
-Clone the [Studio repository](https://github.com/enmesh-app/enmesh-studio).
-Replace the data path with a private directory.
+Studio keeps projects under `~/.enmesh-studio`.
+Install SolidCraft CLI separately to build and export parts.
+You can [edit a saved revision on your desktop](/docs/studio/desktop-companion/) and return it as a new revision.
+For a shared server or a source installation, see the [operator guide](/docs/studio/configuration/).
 
-```bash
-git clone https://github.com/enmesh-app/enmesh-studio.git
-cd enmesh-studio
-python3 -m workbench \
-  --data-dir /path/to/studio-data \
-  --port 8765
-```
-
-Open [Studio on this computer](http://127.0.0.1:8765/).
 You can start with [desktop file exchange](/docs/studio/design-workspace/#use-a-desktop-slicer) and no slicer on the server.
 To slice inside Studio, [configure OrcaSlicer or PrusaSlicer](/docs/studio/configuration/#local-slicers).
 [Compare slicers](/docs/print-queue/#slicer-compatibility) before you choose.

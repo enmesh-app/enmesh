@@ -1334,7 +1334,10 @@ function LibrariesScannerSection({
                 </div>
               </div>
               {src.configJson.nasSync === true ? (
-                <span className="text-xs text-muted-foreground">Run sync on the NAS host</span>
+                <span className="text-xs text-muted-foreground">
+                  Catalog only · {src.lastScannedAt ? new Date(src.lastScannedAt).toLocaleString() : "No completed scan"}
+                  <br />Select Refresh now in Enmesh NAS.
+                </span>
               ) : (
                 <Button
                   size="sm"
@@ -2298,7 +2301,7 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
           <CardFooter>
             <span className="text-xs text-muted-foreground">
               {scopePreset === "nas"
-                ? "Use the key label as the library name. Sync sends file details and thumbnails. Originals stay on the NAS."
+                ? "Use the library name for the key label. Pair this key with one folder in Enmesh NAS. Hub receives details and previews. Originals stay on the NAS."
                 : <>Send via <code>X-API-Key</code> or <code>Authorization: Bearer</code>.</>}
             </span>
             <Button type="submit" size="sm" disabled={createKey.isPending}>

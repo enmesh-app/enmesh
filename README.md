@@ -57,6 +57,17 @@ Open [Hub on this computer](http://localhost:3000/) and create your first worksp
 If you mounted a library, attach `/library` in the setup wizard.
 You can also upload the [sample STL](docs/assets/enmesh-gear.stl?raw=true) to the Managed Inbox.
 
+## Desktop downloads
+
+Download the desktop tools from [Enmesh releases](https://github.com/enmesh-app/enmesh/releases).
+Use [Capture](https://enmesh.app/docs/capture/) in Chromium.
+[Pair a read-only NAS folder](https://enmesh.app/docs/storage-and-archives/#sync-a-remote-nas-catalog) with Hub.
+The scanner can refresh a catalog on demand or on a schedule while it stays open.
+
+[Studio releases](https://github.com/enmesh-app/enmesh-studio/releases) include the local workbench for Apple silicon and Linux x86-64.
+Install SolidCraft separately to build parts.
+You can [return an edited part](https://enmesh.app/docs/studio/desktop-companion/) as a new revision without managing session files.
+
 ## Choose a slicer
 
 In Hub, choose one plate or prepare up to 20 projects for the same slicer.

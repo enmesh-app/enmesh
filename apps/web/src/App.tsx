@@ -319,7 +319,7 @@ export function App() {
     return rawItems.filter((item) => !item.parentArchiveId);
   }, [rawItems, activeArchive, preferences.showArchiveContentsInline, searchQuery]);
 
-  const selectedProjects = rawItems.filter(item => checkedFileIds.includes(item.id) && item.format === "3mf" && !/\.gcode\.3mf$/i.test(item.filename));
+  const selectedProjects = rawItems.filter(item => checkedFileIds.includes(item.id) && !item.nasSeenIn && item.format === "3mf" && !/\.gcode\.3mf$/i.test(item.filename));
   const columns =
     preferences.gridDensity === "compact" ? 5 : preferences.gridDensity === "spacious" ? 3 : 4;
 
@@ -1207,7 +1207,7 @@ export function App() {
                                   </p>
                                   <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono tabular-nums">
                                     <span className="truncate">
-                                      {item.nasSeenIn ? "NAS sync" : item.extractedMetaJson.gcode && item.extractedMetaJson.gcode.sha256 === item.sha256
+                                      {item.nasSeenIn ? "NAS · catalog only" : item.extractedMetaJson.gcode && item.extractedMetaJson.gcode.sha256 === item.sha256
                                         ? `${item.extractedMetaJson.gcode.layerCount} layers`
                                         : item.dimensionsMm
                                           ? `${Math.round(item.dimensionsMm.x)}×${Math.round(item.dimensionsMm.y)}×${Math.round(item.dimensionsMm.z)} mm`
