@@ -49,17 +49,17 @@ pub fn render_mesh_thumbnail_png(triangles: &[Triangle], size: u32) -> Result<Ve
         (min.z + max.z) * 0.5,
     );
 
-    // Isometric camera basis (azimuth 40 deg, elevation 32 deg, Z-up)
-    let yaw = 40.0_f32.to_radians();
-    let pitch = 32.0_f32.to_radians();
-    let right = Vec3::new(-yaw.sin(), yaw.cos(), 0.0).normalize();
-    let forward = Vec3::new(
-        yaw.cos() * pitch.cos(),
-        yaw.sin() * pitch.cos(),
-        pitch.sin(),
-    )
-    .normalize();
-    let up = forward.cross(right).normalize();
+    // Match the reference camera in print coordinates (Z up), including its roll.
+    let forward = Vec3::new(8.0, -12.0, 11.0).normalize();
+    let horizontal = Vec3::new(12.0, 8.0, 0.0).normalize();
+    let vertical = forward.cross(horizontal);
+    let (sin, cos) = (-0.44_f32).sin_cos();
+    let right = Vec3::new(
+        horizontal.x * cos + vertical.x * sin,
+        horizontal.y * cos + vertical.y * sin,
+        vertical.z * sin,
+    );
+    let up = forward.cross(right);
 
     let project = |v: Vec3| -> (f32, f32, f32) {
         let p = v.sub(center);
@@ -81,7 +81,7 @@ pub fn render_mesh_thumbnail_png(triangles: &[Triangle], size: u32) -> Result<Ve
     }
 
     let span = (pmax_x - pmin_x).max(pmax_y - pmin_y).max(1e-5);
-    let scale = (size as f32 * 0.78) / span;
+    let scale = (size as f32 * 0.82) / span;
     let mid_x = (pmin_x + pmax_x) * 0.5;
     let mid_y = (pmin_y + pmax_y) * 0.5;
 
@@ -93,22 +93,27 @@ pub fn render_mesh_thumbnail_png(triangles: &[Triangle], size: u32) -> Result<Ve
     };
 
     let mut zbuf = vec![f32::NEG_INFINITY; w * h];
-    let key_light = Vec3::new(0.45, -0.35, 0.82).normalize();
-    let rim_light = Vec3::new(-0.7, 0.5, 0.45).normalize();
-
-    // Base studio filament color (cool indigo-slate)
-    let base_rgb = (114.0_f32, 134.0_f32, 232.0_f32);
+    let key_light = Vec3::new(-4.0, -5.0, 9.0).normalize();
+    let rim_light = Vec3::new(3.0, 5.0, 4.0).normalize();
+    let highlight = Vec3::new(
+        rim_light.x + forward.x,
+        rim_light.y + forward.y,
+        rim_light.z + forward.z,
+    )
+    .normalize();
 
     for t in triangles {
         let normal = t.b.sub(t.a).cross(t.c.sub(t.a)).normalize();
-        let n_dot_l = normal.dot(key_light).abs();
-        let rim = normal.dot(rim_light).max(0.0);
-        let intensity = (0.24 + 0.68 * n_dot_l + 0.16 * rim).min(1.15);
-
+        // Orient two-sided triangles toward the camera, including reversed imports.
+        let side = normal.dot(forward).signum();
+        let key = (side * normal.dot(key_light)).max(0.0);
+        let rim = (side * normal.dot(rim_light)).max(0.0);
+        let gloss = (side * normal.dot(highlight)).max(0.0).powi(32);
+        let intensity = 0.25 + 0.58 * key + 0.37 * rim;
         let color = Rgb([
-            (base_rgb.0 * intensity).clamp(0.0, 255.0) as u8,
-            (base_rgb.1 * intensity).clamp(0.0, 255.0) as u8,
-            (base_rgb.2 * intensity).clamp(0.0, 255.0) as u8,
+            (38.0 * intensity + 114.0 * gloss) as u8,
+            (202.0 * intensity + 72.0 * gloss) as u8,
+            (182.0 * intensity + 76.0 * gloss) as u8,
         ]);
 
         let (x0, y0, z0) = to_screen(t.a);

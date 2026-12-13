@@ -64,6 +64,7 @@ function ComparisonPane({
       {native || meta.webDerivativeKey ? (
         <ThreeViewer
           linkedCameras={cameras}
+          thumbnailUrl={member.thumbnailKey ? api.fileThumbnailUrl(member.fileEntryId) : undefined}
           orgId={orgId}
           className="h-[340px]"
           assemblyParts={meta.assemblyParts}
