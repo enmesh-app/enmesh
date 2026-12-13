@@ -58,3 +58,16 @@ it("does not guess the byline or remove unseen replies and hidden profiles", () 
   expect(projectKey(url)).not.toBe(projectKey("https://www.printables.com/model/123"));
   expect(projectKey("https://makerworld.com.invalid/en/models/123")).toBeUndefined();
 });
+
+it("keeps lists in whole replies and table cells and emits nested description items once", () => {
+  const steps = "<ol><li>Fit the base</li><li>Attach the cap</li></ol>";
+  const pages = read('<div>Organizer</div>' + person("designer") +
+    '<div class="tab-anchor"><h3>Description</h3><div><div class="rich_text_show">' +
+    '<table><tr><td>Steps</td><td>' + steps + '</td></tr></table>' +
+    '<ul><li>Follow in order' + steps + '</li></ul></div></div></div>' +
+    '<div class="js-comment-and-rating">' + reply("designer/upload", steps) + '</div>');
+  expect(pages[0]?.items.map(item => item.text)).toEqual([
+    "Steps | Fit the base Attach the cap", "Follow in order", "Fit the base", "Attach the cap",
+  ]);
+  expect(pages[2]?.items.map(item => item.text)).toEqual(["Fit the base Attach the cap"]);
+});

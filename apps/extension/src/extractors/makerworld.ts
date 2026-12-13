@@ -9,9 +9,11 @@ export function readMakerWorld(expected: string): GuideSource[] {
   const hidden = '[hidden],[inert],[aria-hidden=true],template,script,style';
   const visible = (el: Element) => !el.closest(hidden) && getComputedStyle(el).display !== "none";
   const clean = (s?: string | null) => (s ?? "").replace(/\s+/g, " ").trim();
-  const textOf = (el?: Element | null) => {
+  const textOf = (el?: Element | null, separateLists = false) => {
     const copy = el?.cloneNode(true) as Element | undefined;
-    copy?.querySelectorAll(hidden + ",.reply-symbol,.edited,ul,ol").forEach(node => node.remove());
+    copy?.querySelectorAll(hidden + ",.reply-symbol,.edited").forEach(node => node.remove());
+    if (separateLists) copy?.querySelectorAll("ul,ol").forEach(node => node.remove());
+    else copy?.querySelectorAll("li,p").forEach(node => { node.before(" "); node.after(" "); });
     copy?.querySelectorAll("br").forEach(node => node.replaceWith(" "));
     return clean(copy?.textContent);
   };
@@ -32,7 +34,7 @@ export function readMakerWorld(expected: string): GuideSource[] {
   for (const el of root?.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,tr,pre,figcaption,blockquote") ?? []) {
     if (!visible(el) || el.parentElement?.closest("tr") || (el.matches("p") && el.closest("li,blockquote"))) continue;
     if (blocks.length === 1500) { partial = true; break; }
-    const text = el.matches("tr") ? [...el.children].map(textOf).join(" | ") : textOf(el);
+    const text = el.matches("tr") ? [...el.children].map(cell => textOf(cell)).join(" | ") : textOf(el, true);
     if (!text) continue;
     const links = [];
     for (const anchor of el.querySelectorAll("a[href]")) {
@@ -99,7 +101,7 @@ export function readMakerWorld(expected: string): GuideSource[] {
     visible(a) && !a.closest(".js-comment-and-rating,.profile-module-box,.rich_text_show") && byline(a)).map(account));
   const designer = creators.size === 1 ? [...creators][0] : undefined;
   const replies: Extract<SourceItem, { kind: "reply" }>[] = [];
-  const message = (row: Element) => textOf(row.querySelector(".leftTime")?.parentElement?.previousElementSibling?.firstElementChild);
+  const message = (row: Element) => textOf(row.querySelector(".leftTime")?.parentElement?.previousElementSibling);
   for (const row of comments?.querySelectorAll(".reply_item") ?? []) {
     if (!designer || !visible(row) || replies.length >= 500 ||
         account(row.querySelector(".person-wrap a.user_link")) !== designer) continue;
