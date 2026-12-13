@@ -6,6 +6,7 @@ import { api } from "../lib/api.js";
 
 import { Citation } from "./guide/Citation.js";
 import { Corrections } from "./guide/Corrections.js";
+import { PlateHistory } from "./guide/PlateHistory.js";
 import { Workbench } from "./guide/Workbench.js";
 import { FeatureComparison } from "./guide/FeatureComparison.js";
 import { Choice, field } from "./guide/fields.js";
@@ -72,6 +73,7 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite }: {
     },
   });
   const current = data && active ? { ...data, records: data.records.filter(row => row.version <= active.plan.baseline) } : data;
+  const attempts = data?.attempts?.filter(row => row.buildId === active?.id) ?? [];
   const editor = active && current ? { data: current, plan: active.plan, disabled: !canWrite || write.isPending,
     save: (plan: BuildPlan, onSaved?: () => void) => write.mutate({ id: active.id, revision: active.revision, plan }, { onSuccess: onSaved }) } : undefined;
   return (
@@ -92,7 +94,8 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite }: {
               <p role="status" className="text-sm">New source material is available. This build still uses the original evidence.</p>}
             <Corrections key={active?.id} data={current} editor={editor} />
             {editor && active && <>
-              <Workbench key={active.id + active.revision} editor={editor} />
+              <Workbench key={active.id + active.revision} editor={editor} attempts={attempts} />
+              <PlateHistory key={"plates-" + active.id} model={id} orgId={orgId} editor={editor} attempts={attempts} build={active} />
               <FeatureComparison key={active.id} editor={editor} />
             </>}
             {canWrite && <details open={!active} className="text-sm">

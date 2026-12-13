@@ -2212,6 +2212,77 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect((await read()).builds[0]?.plan.matches).toEqual([]);
   });
 
+  it("keeps build guide attempts separate, counts partial plates once and never calls a printer", async () => {
+    const call = async (path: string, body?: object, method = "POST", key = orgAFullKey) =>
+      app.request("/api/v1" + path, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined });
+    const [file] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values({
+      orgId: orgAId, storageSourceId: orgARoSourceId, filename: "guide.3mf", relativePath: "guide.3mf",
+      format: "3mf", category: "archive",
+    }).returning());
+    const fileId = file!.id;
+    const model = await (await call("/model-sets", { name: "Multi-part plate", fileEntryIds: [fileId] })).json() as { id: string };
+    const guide = "/model-sets/" + model.id + "/guide";
+    const build = crypto.randomUUID();
+    const root = guide + "/" + build;
+    const [a, b, bolt] = ["A", "B", "Bolt"].map(() => crypto.randomUUID());
+    const plan = { name: "Shop", baseline: 0, requirements: [
+      { name: "A", id: a, kind: "part", quantity: 4, have: 2, fileId },
+      { name: "B", id: b, kind: "part", fileId },
+      { name: "Bolt", id: bolt, kind: "hardware" },
+    ] };
+    const external = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected network request"));
+    try {
+      expect((await call(guide + "/builds", { id: build, revision: 0, plan }, "PUT")).status).toBe(201);
+      const input = { id: crypto.randomUUID(), revision: 1, fileId, copies: 1, plate: "Plate 10",
+        outputs: [{ part: a, quantity: 2 }, { part: b, quantity: 1 }] };
+      const send = (edits = {}, key = orgAFullKey) => call(root + "/queue", { ...input, ...edits }, "POST", key);
+      expect((await send({}, orgBFullKey)).status).toBe(404);
+      expect((await send({}, orgAReadKey)).status).toBe(403);
+      expect((await send({ outputs: [{ part: bolt, quantity: 2 }] })).status).toBe(409);
+      const [one, two] = await Promise.all([send(), send()]);
+      expect(one.status).toBe(200);
+      const { queueId } = await one.json() as { queueId: string };
+      expect(await two.json()).toMatchObject({ queueId });
+      expect((await send({ id: crypto.randomUUID() })).status).toBe(409);
+      const move = async (status: string, target = queueId) => {
+        expect((await call("/print-queue/" + target, { status }, "PATCH")).status).toBe(200);
+      };
+      await move("printing");
+      const partial = { attemptId: input.id, status: "partial",
+        usable: [{ part: a, quantity: 1 }, { part: b, quantity: 1 }] };
+      expect((await call(root + "/outcome", partial, "POST", orgBFullKey)).status).toBe(404);
+      expect((await call(root + "/outcome", { ...partial, usable: [] })).status).toBe(400);
+      expect((await call(root + "/outcome", partial)).status).toBe(200);
+      expect((await call(root + "/outcome", partial)).status).toBe(409);
+      const cards = (await (await call("/print-queue", undefined, "GET")).json()) as { items: { id: string; partial?: string }[] };
+      expect(cards.items.find(card => card.id === queueId)?.partial).toContain("A × 1");
+      expect((await call("/print-queue/" + queueId, { quantity: 5 }, "PATCH")).status).toBe(409);
+      const retry = await (await send({ id: crypto.randomUUID(), outputs: [{ part: a, quantity: 1 }] })).json() as { queueId: string };
+      for (const status of ["printing", "failed", "queued", "printing", "done"]) await move(status, retry.queueId);
+      const data = await (await call(guide, undefined, "GET")).json() as import("@enmesh/shared").ProjectData;
+      expect(data.attempts.map(row => row.status)).toEqual(["partial", "failed", "done"]);
+      const { countedPlan } = await import("@enmesh/shared");
+      const counts = countedPlan(data.builds[0]!.plan, data.attempts);
+      expect(counts.requirements.map(r => r.have)).toEqual([4, 1, 0]);
+      const c = crypto.randomUUID();
+      const dependent = { ...plan, requirements: [...plan.requirements,
+        { id: c, name: "Cap", fileId, kind: "part", prerequisites: [a, b] }] };
+      expect((await call(guide + "/builds", { id: build, revision: 1, plan: dependent }, "PUT")).status).toBe(200);
+      const another = await (await send({ id: crypto.randomUUID(), plate: "Plate 11", revision: 2,
+        outputs: [{ part: c, quantity: 1 }] })).json() as { id: string; queueId: string };
+      await move("printing", another.queueId);
+      await call("/print-queue/" + another.queueId, undefined, "DELETE");
+      const lost = await (await call(guide, undefined, "GET")).json() as import("@enmesh/shared").ProjectData;
+      expect(lost.attempts.at(-1)?.status).toBe("unknown");
+      expect((await call(root + "/outcome", { attemptId: another.id, status: "failed" })).status).toBe(200);
+      expect(external).not.toHaveBeenCalled();
+      for (const target of [queueId, retry.queueId]) await call("/print-queue/" + target, undefined, "DELETE");
+    } finally {
+      external.mockRestore();
+    }
+  });
+
   it("requires workspace AI consent before sending Capture candidates", async () => {
     const requested = await createCaptureClient();
     const suggest = () => requested("/api/v1/storage/captures/suggestions", {

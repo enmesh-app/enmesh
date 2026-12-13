@@ -56,7 +56,7 @@ export type Requirement = BuildPlan["requirements"][number];
 export type Condition = z.infer<typeof condition>;
 export type Build = { id: string; revision: number; plan: BuildPlan; updatedAt: string };
 export const SaveBuildSchema = z.strictObject({ id: z.uuid(), revision: z.int().nonnegative(), plan: BuildPlanSchema });
-export type ProjectData = GuideData & { builds: Build[] };
+export type ProjectData = GuideData & { builds: Build[]; attempts: import("./attempts.js").Attempt[] };
 export const evidenceId = (entry: Evidence) => [entry.version, entry.section, entry.item.id].join(":");
 
 // In prose a loose "v" can be the last letter of a month. Only accept
