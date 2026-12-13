@@ -6,6 +6,8 @@ import { api } from "../lib/api.js";
 
 import { Citation } from "./guide/Citation.js";
 import { Corrections } from "./guide/Corrections.js";
+import { Workbench } from "./guide/Workbench.js";
+import { FeatureComparison } from "./guide/FeatureComparison.js";
 import { Choice, field } from "./guide/fields.js";
 
 function SourceRow({ entry }: { entry: Evidence }) {
@@ -71,7 +73,7 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite }: {
   });
   const current = data && active ? { ...data, records: data.records.filter(row => row.version <= active.plan.baseline) } : data;
   const editor = active && current ? { data: current, plan: active.plan, disabled: !canWrite || write.isPending,
-    save: (plan: BuildPlan) => write.mutate({ id: active.id, revision: active.revision, plan }) } : undefined;
+    save: (plan: BuildPlan, onSaved?: () => void) => write.mutate({ id: active.id, revision: active.revision, plan }, { onSuccess: onSaved }) } : undefined;
   return (
     <Dialog open onOpenChange={open => { if (!open && !write.isPending) onClose(); }}>
       <DialogContent className="flex max-h-[92dvh] min-w-0 flex-col gap-4 overflow-hidden p-4 sm:max-w-3xl sm:p-6">
@@ -89,6 +91,10 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite }: {
             {active && data?.records.some(r => r.version > active.plan.baseline) &&
               <p role="status" className="text-sm">New source material is available. This build still uses the original evidence.</p>}
             <Corrections key={active?.id} data={current} editor={editor} />
+            {editor && active && <>
+              <Workbench key={active.id + active.revision} editor={editor} />
+              <FeatureComparison key={active.id} editor={editor} />
+            </>}
             {canWrite && <details open={!active} className="text-sm">
               <summary className="cursor-pointer font-semibold">New build</summary>
               <form className="mt-2 flex flex-wrap gap-2" onSubmit={event => {

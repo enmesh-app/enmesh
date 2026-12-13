@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 const errors = [];
 const url = "https://www.printables.com/model/123-fixture";
 const files = ["Front_panelV16.stl", "FrontPanelV16.3mf", "ATX_Front_Panel_v16.f3d",
@@ -29,11 +29,16 @@ try {
     await page.route("**/api/v1/model-sets/*/guide/builds", route => {
       const input = route.request().postDataJSON();
       const saved = { ...input, revision: input.revision + 1, updatedAt: new Date().toISOString() };
-      builds.splice(0, 1, saved);
+      const index = builds.findIndex(b => b.id === saved.id);
+      if (index >= 0) builds.splice(index, 1);
+      builds.unshift(saved);
       return route.fulfill({ json: saved });
     });
     await page.route("**/api/v1/model-sets/*/guide", route => route.fulfill({ json: {
-      records, builds, files: [{ id: "one", filename: files[0], format: "stl" }],
+      records, builds, files: Array.from({ length: 152 }, (_, i) => ({
+        id: "abbc7fb6-de59-4112-9428-" + String(i).padStart(12, "0"),
+        filename: i === 151 ? files[0] : "part_" + i + ".stl", format: "stl", sha256: "hash" + i,
+      })),
     } }));
     await page.goto("http://127.0.0.1:15423/tests/guide.html");
     const dialog = page.getByRole("dialog");
@@ -49,12 +54,74 @@ try {
     await dialog.getByRole("button", { name: "Remove match" }).click();
     await dialog.getByText("Unassigned", { exact: true }).waitFor();
     assert.deepEqual(builds[0].plan.matches, []);
+    const click = name => dialog.getByRole("button", { name, exact: true }).click();
+    const fill = (name, value) => dialog.getByLabel(name, { exact: true }).fill(value);
+    const apply = async () => {
+      await click("Review changes");
+      await click("Apply changes");
+      await dialog.getByRole("button", { name: "Add item" }).waitFor();
+    };
+    await click("Add decision");
+    await fill("Question", "Location");
+    await fill("Alternatives, one per line", "Inside\nOutside");
+    await apply();
+    await dialog.getByText("Choose or edit").click();
+    await dialog.getByLabel("Outside").check();
+    await fill("My reason", "Garden");
+    await click("Review answer");
+    await click("Apply changes");
+    await click("Add item");
+    await fill("Name", "Cover");
+    await fill("Filter available files", "Front_panel");
+    await dialog.getByRole("combobox", { name: "Selected file" }).click();
+    await page.getByRole("option", { name: files[0] }).click();
+    await fill("Storage location", "Blue bin");
+    await fill("Required", "2");
+    await click("Review changes");
+    await click("Back");
+    assert.equal(await dialog.getByLabel("Storage location").inputValue(), "Blue bin");
+    assert.equal(await dialog.getByLabel("Required", { exact: true }).inputValue(), "2");
+    assert.equal(await dialog.getByRole("combobox", { name: "Selected file" }).innerText(), files[0]);
+    await apply();
+    await click("Mark on hand");
+    await click("Add step");
+    await fill("Name", "Attach cover");
+    await dialog.getByText("Requires · 0").click();
+    await dialog.getByRole("checkbox", { name: "Cover", exact: true }).check();
+    await dialog.getByLabel("Optional", { exact: true }).check();
+    await apply();
+    await click("Skip");
+    await dialog.getByRole("article").filter({ hasText: "Attach cover" }).getByRole("button", { name: "Edit", exact: true }).click();
+    await dialog.getByLabel("Optional", { exact: true }).uncheck();
+    await apply();
+    assert.equal(builds[0].plan.requirements[1].status, "open");
+    await click("Complete step");
+    await click("Reopen step");
+    await click("Complete step");
+    await click("Compare two features");
+    await fill("First feature", "Shaft");
+    await fill("Second feature", "Bore");
+    await fill("First feature (mm) · manual", "10");
+    await fill("Second feature (mm) · manual", "10.3");
+    await click("Save comparison");
+    await dialog.getByText(/Tolerance unknown/).waitFor();
+    await page.reload();
+    await dialog.getByText(/Stored · Blue bin/).waitFor();
+    assert.equal(builds[0].plan.requirements[0].fileId.endsWith("151"), true);
+    assert.equal(builds[0].plan.requirements[1].status, "done");
+    assert.equal(builds[0].plan.decisions[0].reason, "Garden");
+    await dialog.getByText("New build", { exact: true }).click();
+    await fill("Build name", "Second build");
+    await click("Create build");
+    await dialog.getByText("Second build", { exact: true }).waitFor();
+    assert.equal(builds[0].plan.requirements.length, 0);
+    assert.equal(builds[1].plan.requirements[1].status, "done");
     const summary = dialog.getByText("Designer replies · 1");
     await summary.focus();
     await page.keyboard.press("Enter");
     await dialog.getByText(/Question for context only/).waitFor();
     await dialog.getByText("Listed on site · 6").click();
-    await dialog.getByText("Available in Hub · 1").click();
+    await dialog.getByText("Available in Hub · 152").click();
     assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth &&
       [...el.querySelectorAll("details")].every(e => e.scrollWidth <= e.clientWidth + 1)));
     if (process.env.GUIDE_IMAGES) await page.screenshot({ path: process.env.GUIDE_IMAGES + "/sources-" + width + ".png" });

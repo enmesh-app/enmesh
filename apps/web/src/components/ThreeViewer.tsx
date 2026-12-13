@@ -29,6 +29,7 @@ export class LinkedCameras {
 interface Props {
   derivative?: boolean;
   measurementUnit?: "mm" | "in";
+  onMeasure?: (distanceMm: number) => void;
   onScreenshot?: (image: Blob) => void;
   screenshotPending?: boolean;
   linkedCameras?: LinkedCameras;
@@ -49,6 +50,7 @@ export function ThreeViewer({
   format,
   assemblyParts,
   measurementUnit,
+  onMeasure,
   derivative,
   onScreenshot,
   screenshotPending,
@@ -648,6 +650,8 @@ export function ThreeViewer({
             <Button size="sm" variant="ghost" disabled={history.index >= history.values.length - 1}
               onClick={() => setHistory(value => ({ ...value, index: value.index + 1 }))}>Redo</Button>
           </>}
+          {onMeasure && distance !== null && distance > 0 && <Button size="sm" variant="outline"
+            onClick={() => onMeasure(distance * millimetersPerUnit.current)}>Use distance</Button>}
           {onScreenshot && <Button size="icon" variant="ghost" aria-label="Save screenshot" title="Save screenshot"
             disabled={screenshotPending} onClick={() => captureRef.current?.(onScreenshot)}><Camera className="size-4" aria-hidden="true" /></Button>}
           {(measuring || distance !== null || currentMeasurement.showBounds) && (

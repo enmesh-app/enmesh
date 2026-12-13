@@ -30,9 +30,18 @@ const requirement = z.strictObject({
   completedAt: z.iso.datetime().optional(),
   amounts: z.array(z.strictObject({ when: condition, quantity: count })).max(100).default([]),
 });
+const feature = z.strictObject({
+  name: label, mm: z.number().positive(), fileId: z.uuid().optional(), digest: label.optional(),
+  method: z.enum(["manual", "viewer"]),
+});
+const comparison = z.strictObject({
+  id: z.uuid(), first: feature, second: feature, tolerance: z.number().nonnegative().optional(), evidence: key.optional(),
+}).refine(row => row.tolerance === undefined || !!row.evidence);
+export type Feature = z.infer<typeof feature>;
 export const BuildPlanSchema = z.strictObject({
   name: label,
   baseline: z.int().nonnegative(),
+  measurements: z.array(comparison).max(200).default([]),
   matches: z.array(match).max(2000).default([]),
   decisions: z.array(decision).max(500).default([]),
   requirements: z.array(requirement).max(2000).default([]),
