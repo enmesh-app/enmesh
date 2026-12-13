@@ -25,7 +25,7 @@ Enmesh keeps the parts, source links, creator details, and print history togethe
 | --- | --- | --- |
 | [Hub](apps/web/) | Search your library, inspect models, compare duplicates, and manage the print queue. | [Run Hub](#quick-start) |
 | [Capture](apps/extension/) | Save a model or archive from your browser with its source, cover, and creator. | [Install the extension](https://enmesh.app/docs/capture/) |
-| [Studio](https://github.com/enmesh-app/enmesh-studio) | Edit SolidCraft parts, inspect assemblies, and slice one body or a full plate with OrcaSlicer. | [Set up Studio](https://enmesh.app/docs/studio/) |
+| [Studio](https://github.com/enmesh-app/enmesh-studio) | Sketch and revise parts without AI, inspect assemblies, and slice a body or plate with OrcaSlicer. | [Set up Studio](https://enmesh.app/docs/studio/) |
 
 Hub and Studio can run independently.
 Capture saves to a Hub workspace.

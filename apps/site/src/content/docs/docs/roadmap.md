@@ -7,6 +7,15 @@ The [Enmesh Suite Roadmap](https://github.com/orgs/enmesh-app/projects/1) tracks
 
 ## Available on the main branches
 
+### Design printable parts without AI
+
+[Studio](/docs/studio/) supports the [manual CAD workflow](https://github.com/enmesh-app/enmesh-studio/issues/36) from sketch to slice.
+
+- [Save editable designs](https://github.com/enmesh-app/enmesh-studio/issues/37) with the local SolidCraft worker.
+- [Draw a sketch](https://github.com/enmesh-app/enmesh-studio/issues/38) and change the features that add or remove material.
+- [Choose hardware dimensions and fit](https://github.com/enmesh-app/enmesh-studio/issues/39) for a test print.
+- [Reopen a revision and review a slice](/docs/studio/design-workspace/#reopen-and-slice) without a model provider.
+
 ### Resume a build
 
 Start a [build guide](/docs/capture/#plan-a-build) with local files, Printables, or MakerWorld.
