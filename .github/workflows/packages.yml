@@ -34,6 +34,23 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @enmesh/shared build && pnpm --filter @enmesh/extension build
       - run: python3 apps/extension/package.py
+      - name: Validate the self-hosted Firefox add-on
+        run: pnpm dlx web-ext@10.10.0 lint --self-hosted --warnings-as-errors --source-dir apps/extension/dist/firefox
+      - name: Rebuild Firefox from the reviewer ZIP
+        run: |
+          dist="$PWD/apps/extension/dist"
+          cd "$(mktemp -d)"
+          unzip -q "$dist/Enmesh-Capture-Firefox-source.zip"
+          pnpm install --offline --frozen-lockfile
+          pnpm --filter @enmesh/shared build
+          pnpm --filter @enmesh/extension exec vite build --mode firefox
+          unzip -q "$dist/Enmesh-Capture-Firefox-unsigned.zip" -d expected
+          diff -qr expected apps/extension/dist/firefox
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firefox-submission
+          path: apps/extension/dist/Enmesh-Capture-Firefox-*.zip
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: maker-capture
