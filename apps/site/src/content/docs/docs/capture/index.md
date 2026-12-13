@@ -145,3 +145,34 @@ Select Use distance.
 If the designer gives a tolerance, select the source and enter the tolerance.
 Hub shows the difference in millimeters.
 Overall dimensions alone cannot establish fit.
+
+## Resume a build
+
+1. Open Virtual Model Sets.
+2. Under Resume a build, select the project and the named build.
+3. Read Where you stopped and Needs review.
+4. Select the next action.
+
+Hub shows the last status that it recorded.
+If Hub lost contact during a print, inspect the plate.
+Record all usable parts, a partial result, or a failure.
+If you do not know the outcome, leave it open.
+Hub counts only the parts that you report as usable.
+
+Select All decisions to see your answers and reasons.
+Select Inventory and notes to see missing items and storage locations.
+You can save a note for the next session.
+You do not need to pause a build before you leave.
+
+## Review changes to a project
+
+Save the same section again with Capture.
+Open the named build and read Source changes.
+Hub shows the old and new text and the work that each change can affect.
+If Capture cannot read the entire section, Hub keeps earlier entries.
+
+Select Accept for this build or Skip change for each entry.
+Accept changes the reference material for this build only.
+Review affected measurements and completed steps before you change a part.
+Hub keeps your files, answers, notes, and print history.
+Use Review history to see earlier decisions.

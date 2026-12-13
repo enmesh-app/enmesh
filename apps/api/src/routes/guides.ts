@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { hasRequiredScopes, type AppVariables } from "../auth/middleware.js";
@@ -11,6 +11,23 @@ export const guideRoutes = new Hono<{ Variables: AppVariables }>();
 
 guideRoutes.route("/", buildRoutes);
 guideRoutes.route("/", attemptRoutes);
+
+guideRoutes.get("/recent-builds", async c => {
+  const principal = c.get("principal");
+  if (principal.authMethod === "api_key" && !hasRequiredScopes(principal, ["read", "catalog:read"], "any")) {
+    return c.json({ error: "Read permission required." }, 403);
+  }
+  const { orgId } = principal;
+  const activity = sql<Date>`greatest(${namedBuilds.updatedAt}, (
+    SELECT max(a.updated_at) FROM build_attempts a WHERE a.org_id = ${namedBuilds.orgId}
+    AND a.build_id = ${namedBuilds.id} AND a.model_set_id = ${namedBuilds.modelSetId}))`;
+  const items = await withOrgTx(orgId, tx => tx.select({
+    id: modelSets.id, name: modelSets.name, buildId: namedBuilds.id,
+    title: sql<string>`${namedBuilds.plan}->>'name'`, activity,
+  }).from(namedBuilds).innerJoin(modelSets, and(eq(modelSets.orgId, orgId), eq(modelSets.id, namedBuilds.modelSetId)))
+    .where(eq(namedBuilds.orgId, orgId)).orderBy(desc(activity), namedBuilds.id));
+  return c.json({ items });
+});
 
 guideRoutes.get("/:id/guide", async c => {
   const principal = c.get("principal");

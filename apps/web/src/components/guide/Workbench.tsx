@@ -135,7 +135,7 @@ export function Workbench({ editor, attempts }: { editor: Editor; attempts: Atte
     edit([...draft.decisions, ...draft.requirements].find(row => row.id === editing.id));
     setPreview(draft);
   }} close={() => edit(undefined)} />;
-  return <section className="grid min-w-0 gap-3 text-sm">
+  return <section id="workbench" className="grid min-w-0 gap-3 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">Workbench</h3>
       {!!all.length && <label className="flex items-center gap-2 text-xs">

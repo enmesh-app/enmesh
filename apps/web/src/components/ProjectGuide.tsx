@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
-import { BuildPlanSchema, type Build, type BuildPlan, type ProjectData, currentSources, type Evidence, type GuideData } from "@enmesh/shared";
+import { reviewSources, BuildPlanSchema, type Build, type BuildPlan, type ProjectData, currentSources, type Evidence, type GuideData } from "@enmesh/shared";
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from "@enmesh/ui";
 import { api } from "../lib/api.js";
 
 import { Citation } from "./guide/Citation.js";
 import { Corrections } from "./guide/Corrections.js";
+import { ResumeCard } from "./guide/ResumeCard.js";
+import { SourceReview } from "./guide/SourceReview.js";
 import { PlateHistory } from "./guide/PlateHistory.js";
 import { Workbench } from "./guide/Workbench.js";
 import { FeatureComparison } from "./guide/FeatureComparison.js";
@@ -54,13 +56,14 @@ export function SourceLibrary({ data }: { data: GuideData }) {
   );
 }
 
-export function ProjectGuide({ orgId, id, name, onClose, canWrite }: {
+export function ProjectGuide({ orgId, id, name, onClose, canWrite, buildId }: {
+  buildId?: string;
   orgId: string; id: string; name: string; onClose: () => void; canWrite: boolean;
 }) {
   const client = useQueryClient();
   const key = ["guide", orgId, id];
   const query = useQuery({ queryKey: key, queryFn: () => api.guide(id), refetchOnMount: "always", refetchOnWindowFocus: false });
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(buildId ?? "");
   const [nameInput, setNameInput] = useState("");
   const data = query.data;
   const active = data?.builds.find(b => b.id === selected) ?? data?.builds[0];
@@ -68,11 +71,13 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite }: {
     mutationFn: (build: Omit<Build, "updatedAt">) => api.saveBuild(id, build),
     onSuccess: saved => {
       client.setQueryData<ProjectData>(key, old => old && ({ ...old, builds: [saved, ...old.builds.filter(b => b.id !== saved.id)] }));
+      void client.invalidateQueries({ queryKey: ["recent-builds", orgId] });
       setSelected(saved.id);
       setNameInput("");
     },
   });
-  const current = data && active ? { ...data, records: data.records.filter(row => row.version <= active.plan.baseline) } : data;
+  const review = data && active ? reviewSources(data, active.plan) : undefined;
+  const current = review?.current ?? data;
   const attempts = data?.attempts?.filter(row => row.buildId === active?.id) ?? [];
   const editor = active && current ? { data: current, plan: active.plan, disabled: !canWrite || write.isPending,
     save: (plan: BuildPlan, onSaved?: () => void) => write.mutate({ id: active.id, revision: active.revision, plan }, { onSuccess: onSaved }) } : undefined;
@@ -89,9 +94,11 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite }: {
           {query.error && <p role="alert">{query.error.message}</p>}
           {current && <>
             {active && <Choice label="Named build" value={active.id} disabled={write.isPending}
-              options={current.builds.map(b => [b.id, b.plan.name])} onChange={setSelected} />}
-            {active && data?.records.some(r => r.version > active.plan.baseline) &&
-              <p role="status" className="text-sm">New source material is available. This build still uses the original evidence.</p>}
+              options={data!.builds.map(b => [b.id, b.plan.name])} onChange={setSelected} />}
+            {active && data && editor && review && <>
+              <ResumeCard key={active.id} editor={editor} build={active} attempts={attempts} changes={review.changes.length} />
+              <SourceReview key={"changes-" + active.id} editor={editor} all={data} builds={data.builds} review={review} />
+            </>}
             <Corrections key={active?.id} data={current} editor={editor} />
             {editor && active && <>
               <Workbench key={active.id + active.revision} editor={editor} attempts={attempts} />

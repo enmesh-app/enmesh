@@ -42,6 +42,7 @@ export const BuildPlanSchema = z.strictObject({
   name: label,
   baseline: z.int().nonnegative(),
   measurements: z.array(comparison).max(200).default([]),
+  reviews: z.array(z.strictObject({ key, action: z.enum(["accept", "skip"]) })).max(5000).default([]),
   matches: z.array(match).max(2000).default([]),
   decisions: z.array(decision).max(500).default([]),
   requirements: z.array(requirement).max(2000).default([]),

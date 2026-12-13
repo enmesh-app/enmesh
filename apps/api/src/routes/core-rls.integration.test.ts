@@ -2198,6 +2198,13 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect((await submit(first, "Kitchen", 0, {}, orgBFullKey)).status).toBe(404);
     expect((await submit(first, "Kitchen", 0, {}, orgAReadKey)).status).toBe(403);
     expect((await submit(first, "Kitchen")).status).toBe(201);
+    const recent = async (key: string) => {
+      const response = await app.request("/api/v1/model-sets/recent-builds", { headers: { "X-API-Key": key } });
+      expect(response.status).toBe(200);
+      return (await response.json() as { items: { buildId: string }[] }).items.find(row => row.buildId === first);
+    };
+    expect(await recent(orgAReadKey)).toMatchObject({ id: set!.id, name: "Local guide", title: "Kitchen" });
+    expect(await recent(orgBFullKey)).toBeUndefined();
     expect((await submit(second, "kitchen")).status).toBe(409);
     expect((await submit(second, "Shop")).status).toBe(201);
     const matches = [{ evidence: "manual", part: "Bracket", revision: "v1" }];
