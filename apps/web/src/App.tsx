@@ -66,6 +66,7 @@ import { FilamentLibrary } from "./components/printing/FilamentLibrary.js";
 import { PrintHistory } from "./components/printing/PrintHistory.js";
 import { PrintQueueView } from "./components/printing/PrintQueueView.js";
 import { QueueItemDialog, type QueueSource } from "./components/printing/QueueItemDialog.js";
+import { SliceHistory } from "./components/SliceRevisions.js";
 import { PackRolesDialog } from "./components/PackRolesDialog.js";
 import { StorageModal } from "./components/StorageModal.js";
 import {
@@ -119,6 +120,7 @@ export function App() {
   const [showStorageModal, setShowStorageModal] = useState(false);
   const [showModelSetModal, setShowModelSetModal] = useState(false);
   const [queueSource, setQueueSource] = useState<QueueSource | null>(null);
+  const [sliceTarget, setSliceTarget] = useState<{ id: string; name: string } | null>(null);
   const [packTarget, setPackTarget] = useState<{ id: string; name: string } | null>(null);
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null);
@@ -344,6 +346,7 @@ export function App() {
     setArchiveTrail([]);
     setFocusedModelSetId(null);
     setQueueSource(null);
+    setSliceTarget(null);
     setPackTarget(null);
     setSelectedFile(null);
     setActiveStorageId(null);
@@ -1300,6 +1303,7 @@ export function App() {
                         )}
                         <div className="flex flex-wrap gap-2">
                           <Button variant="outline" size="sm" onClick={() => setPackTarget({ id: ms.id, name: ms.name })}>Pack roles</Button>
+                          <Button variant="outline" size="sm" onClick={() => setSliceTarget(ms)}>Slices</Button>
                           {activeOrg?.role !== "viewer" &&
                             <Button variant="outline" size="sm"
                               onClick={() => setQueueSource({ modelSetId: ms.id, name: ms.name })}>Add to queue</Button>}
@@ -1331,6 +1335,8 @@ export function App() {
       )}
       {queueSource && <QueueItemDialog orgId={activeOrg?.id ?? me.activeOrgId}
         source={queueSource} onClose={() => setQueueSource(null)} />}
+      {sliceTarget && <SliceHistory orgId={activeOrg?.id ?? me.activeOrgId} target={sliceTarget}
+        onClose={() => setSliceTarget(null)} onOpen={(file) => { setSliceTarget(null); setSelectedFile(file); }} />}
       {packTarget && <PackRolesDialog orgId={activeOrg?.id ?? me.activeOrgId}
         id={packTarget.id} name={packTarget.name} onClose={() => setPackTarget(null)} />}
 

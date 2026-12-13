@@ -151,8 +151,9 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_millis() as i64);
 
-        let bytes = fs::read(full_path)?;
-        let sha256 = hex::encode(Sha256::digest(&bytes));
+        let mut hash = Sha256::new();
+        std::io::copy(&mut fs::File::open(full_path)?, &mut hash)?;
+        let sha256 = hex::encode(hash.finalize());
 
         let entry_id: Option<Uuid> = sqlx::query_scalar(
             r#"
@@ -231,7 +232,9 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
 fn is_geometry_processable(format: &str) -> bool {
     matches!(
         format,
-        "stl"
+        "gcode"
+            | "bgcode"
+            | "stl"
             | "3mf"
             | "obj"
             | "ply"
@@ -521,6 +524,11 @@ async fn handle_process_geometry(
     .fetch_one(&mut *tx)
     .await?;
 
+    let is_slice = matches!(entry.format.as_str(), "gcode" | "bgcode")
+        || entry.filename.to_ascii_lowercase().ends_with(".gcode.3mf");
+    if is_slice && entry.size_bytes > crate::gcode::MAX_BYTES as i64 {
+        anyhow::bail!("G-code too large");
+    }
     let bytes = if source.kind == "s3" {
         let s3_cfg = S3SourceConfig::from_config_json(&source.config_json)?;
         let reader = S3RangeReader::new(s3_cfg, &entry.relative_path)?;
@@ -541,6 +549,9 @@ async fn handle_process_geometry(
             read_zip_member_range(&reader, &member).await?
         } else {
             let len = reader.content_length().await?;
+            if is_slice && len > crate::gcode::MAX_BYTES as u64 {
+                anyhow::bail!("G-code too large");
+            }
             if len == 0 {
                 Vec::new()
             } else {
@@ -563,14 +574,68 @@ async fn handle_process_geometry(
             let archive_fmt = detect_format(&entry.relative_path);
             read_archive_member(archive_fmt, &full_path, inner)?
         } else {
-            fs::read(&full_path)
-                .with_context(|| format!("failed reading model file {}", full_path.display()))?
+            if is_slice {
+                use std::io::Read;
+                let mut bytes = Vec::new();
+                fs::File::open(&full_path)?
+                    .take(crate::gcode::MAX_BYTES as u64 + 1)
+                    .read_to_end(&mut bytes)?;
+                bytes
+            } else {
+                fs::read(&full_path)
+                    .with_context(|| format!("failed reading model file {}", full_path.display()))?
+            }
         }
     };
 
     let content_sha256 = hex::encode(Sha256::digest(&bytes));
     let is_cad = matches!(entry.format.as_str(), "step" | "stp" | "iges" | "igs");
-    let parsed = if is_cad {
+    let mut slice_meta = None;
+    let parsed = if is_slice {
+        let slice = crate::gcode::parse(&entry.format, &bytes)?;
+        let key = format!(
+            "toolpaths/{}/{}-{}.json",
+            entry.org_id, entry.id, content_sha256
+        );
+        let path = cfg.derivatives_dir.join(key);
+        fs::create_dir_all(path.parent().context("Invalid derivative path")?)?;
+        let tmp = path.with_extension(format!("{}.tmp", Uuid::new_v4()));
+        let write = || -> Result<()> {
+            let mut file = std::io::BufWriter::new(fs::File::create(&tmp)?);
+            serde_json::to_writer(&mut file, &slice)?;
+            std::io::Write::flush(&mut file)?;
+            fs::rename(&tmp, &path)?;
+            Ok(())
+        };
+        if let Err(err) = write() {
+            let _ = fs::remove_file(tmp);
+            return Err(err);
+        }
+        let mut parsed =
+            crate::geometry::summarize_triangles(vec![], Some(entry.format == "bgcode"));
+        parsed.slicer_name = slice.plates[0].info["slicerName"]
+            .as_str()
+            .map(str::to_owned);
+        parsed.plates = slice
+            .plates
+            .iter()
+            .enumerate()
+            .map(|(i, p)| crate::geometry::PlateMetadata {
+                index: i as i32,
+                name: Some(p.name.clone()),
+                object_count: None,
+                print_time_seconds: p.info["printTimeSeconds"].as_f64(),
+                filament_grams: p.info["filamentGrams"].as_f64(),
+                filament_colors: None,
+            })
+            .collect();
+        slice_meta = Some(
+            json!({"sha256":content_sha256,"layerCount":slice.plates.iter().map(|p|p.layers.len()).sum::<usize>(),
+            "plates":slice.plates.iter().map(|p|&p.info).collect::<Vec<_>>()}),
+        );
+        parsed.embedded_thumbnail_png = slice.png;
+        parsed
+    } else if is_cad {
         parse_cad_with_solidcraft(&cfg.solidcraft_bin, &entry.format, &bytes).await?
     } else {
         parse_format_bytes(&entry.format, &bytes)?
@@ -631,6 +696,7 @@ async fn handle_process_geometry(
     };
 
     let extracted_meta = json!({
+        "gcode":slice_meta,
         "triangleCount": parsed.triangle_count,
         "vertexCount": parsed.vertex_count,
         "volumeMm3": parsed.volume_mm3,

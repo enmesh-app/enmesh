@@ -54,7 +54,7 @@ describe("Studio revision ingest helpers", () => {
     expect(shouldEnqueueGeometryJob("step", "cad")).toBe(true);
     expect(shouldEnqueueGeometryJob("zip", "archive")).toBe(true);
     expect(shouldEnqueueGeometryJob("json", "document")).toBe(false);
-    expect(shouldEnqueueGeometryJob("gcode", "gcode")).toBe(false);
+    expect(shouldEnqueueGeometryJob("gcode", "gcode")).toBe(true);
   });
 
   it("validates Idempotency-Key against projectId and revisionId", () => {

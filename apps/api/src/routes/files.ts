@@ -11,6 +11,7 @@ import {
   UsageRightsStatusSchema,
   buildSlicerUri,
   inferUsageRights,
+  isGcodeFile,
   isCommercialAllowed,
   parseSearchQuery,
   slicerPrefers3mf,
@@ -269,6 +270,29 @@ filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
 export const fileRoutes = new Hono<{ Variables: AppVariables }>();
 
 fileRoutes.use("*", requireAuth);
+
+fileRoutes.get("/:id/gcode-preview", async (c) => {
+  const { orgId } = c.get("principal");
+  const id = UuidSchema.safeParse(c.req.param("id"));
+  if (!id.success) return c.json({ error: "Invalid file ID." }, 400);
+  const [file] = await withOrgTx(orgId, (tx) => tx.select().from(fileEntries).where(and(
+    eq(fileEntries.orgId, orgId), eq(fileEntries.id, id.data), availableBytes(),
+  )));
+  if (!file || !isGcodeFile(file) || !file.sha256 || !/^[a-f0-9]{64}$/.test(file.sha256)
+    || file.extractedMetaJson.gcode?.sha256 !== file.sha256 || c.req.query("sha256") !== file.sha256) {
+    return c.json({ error: "Preview unavailable." }, 404);
+  }
+  try {
+    const bytes = await createDerivativesDriver().readBytes(`toolpaths/${orgId}/${file.id}-${file.sha256}.json`);
+    return new Response(new Uint8Array(bytes), { headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    } });
+  } catch {
+    return c.json({ error: "Preview unavailable." }, 404);
+  }
+});
 fileRoutes.route("/", bulkFileRoutes);
 fileRoutes.route("/", screenshotRoutes);
 fileRoutes.route("/", licenseRoutes);

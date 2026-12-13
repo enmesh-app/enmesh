@@ -157,7 +157,7 @@ export function inferArtifactRole(filename: string): StudioRevisionFileRole {
 }
 
 export function shouldEnqueueGeometryJob(format: string, category: string): boolean {
-  return category === "mesh" || category === "cad" || format === "zip";
+  return category === "gcode" || category === "mesh" || category === "cad" || format === "zip";
 }
 
 export function computeRevisionRequestHash(

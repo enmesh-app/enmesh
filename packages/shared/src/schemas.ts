@@ -83,7 +83,41 @@ export const CadSourceMetadataSchema = z.object({
 });
 export type CadSourceMetadata = z.infer<typeof CadSourceMetadataSchema>;
 
+const GcodeInfoSchema = z.object({
+  slicerName: z.string().optional(),
+  printer: z.string().optional(),
+  profile: z.string().optional(),
+  material: z.string().optional(),
+  layerHeightMm: z.number().optional(),
+  nozzleC: z.number().optional(),
+  bedC: z.number().optional(),
+  filamentGrams: z.number().optional(),
+  filamentMm: z.number().optional(),
+  printTimeSeconds: z.number().optional(),
+});
+export type GcodePlate = {
+  name: string;
+  info: z.infer<typeof GcodeInfoSchema>;
+  layers: { z: number; lines: [number, number, number, number][] }[];
+};
+export type GcodePreview = { plates: GcodePlate[]; simplified: boolean };
+
+const sliceHash = z.string().regex(/^[0-9a-f]{64}$/);
+export const LinkGcodeSchema = z.object({
+  fileEntryId: z.string().uuid(),
+  sourceFileEntryId: z.string().uuid(),
+  sha256: sliceHash,
+  sourceSha256: sliceHash,
+});
+export type LinkGcode = z.infer<typeof LinkGcodeSchema>;
+export type GcodeRevision = LinkGcode & { version: number; modelSetId: string; createdAt: string };
+
 export const ExtractedMetaSchema = z.object({
+  gcode: z.object({
+    sha256: sliceHash,
+    layerCount: z.number().int().nonnegative(),
+    plates: z.array(GcodeInfoSchema),
+  }).optional(),
   triangleCount: z.number().int().optional(),
   vertexCount: z.number().int().optional(),
   volumeMm3: z.number().optional(),
