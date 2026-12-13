@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { addStage, eye, measureFrame, orbitKey, up } from "./viewer-stage.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
@@ -39,6 +40,7 @@ interface Props {
   defaultShowGrid?: boolean;
   defaultAutoRotate?: boolean;
   materialColor?: string;
+  thumbnailUrl?: string;
   className?: string;
 }
 
@@ -56,6 +58,7 @@ export function ThreeViewer({
   defaultShowGrid = true,
   defaultAutoRotate = false,
   materialColor = "#2dd4bf",
+  thumbnailUrl,
   className = "",
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -85,6 +88,9 @@ export function ThreeViewer({
 
   const resetViewRef = useRef<(() => void) | null>(null);
   const modelGroupRef = useRef<THREE.Group | null>(null);
+  const labelRef = useRef<HTMLDivElement>(null);
+  const invalidate = useRef<(() => void) | null>(null);
+  const originalMaterials = useRef(new WeakMap<THREE.Material, THREE.Material>());
   const gridRef = useRef<THREE.GridHelper | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const partNodesRef = useRef<Map<string, THREE.Object3D>>(new Map());
@@ -98,23 +104,43 @@ export function ThreeViewer({
     const container = containerRef.current;
     if (!container) return;
 
+    setSceneParts([]);
+    setBounds(null);
+    setHistory({ index: 0, values: [emptyMeasurement()] });
+    setMeasuring(false);
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0d0f14);
 
     const width = container.clientWidth || 640;
     const height = container.clientHeight || 420;
 
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 5000);
+    const camera = new THREE.PerspectiveCamera(16, width / height, 0.1, 5000);
+    camera.up.copy(up);
     camera.position.set(120, 95, 120);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    const surface = document.createElement("canvas");
+    const context = surface.getContext("webgl2", { antialias: true, preserveDrawingBuffer: true });
+    if (!context) {
+      setStatus("error");
+      setErrorMsg("This device cannot open the interactive view. You can still download the model.");
+      return;
+    }
+    const renderer = new THREE.WebGLRenderer({ canvas: surface, context });
+    surface.tabIndex = 0;
+    surface.setAttribute("aria-label", "Model. Arrow keys rotate, plus and minus zoom, Home resets.");
+    surface.className = "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-300";
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 0.9;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
+    const lost = () => {
+      setStatus("error");
+      setErrorMsg("The graphics context closed. Reopen the model to try again.");
+    };
+    surface.addEventListener("webglcontextlost", lost);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !linkedCameras;
     controls.dampingFactor = 0.08;
@@ -122,17 +148,10 @@ export function ThreeViewer({
     controls.autoRotateSpeed = 1.4;
     controlsRef.current = controls;
 
-    // Studio 3-point lighting
-    scene.add(new THREE.AmbientLight(0xdbeafe, 0.7));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
-    keyLight.position.set(140, 210, 120);
-    scene.add(keyLight);
-
-    const rimLight = new THREE.DirectionalLight(0x5eead4, 0.55);
-    rimLight.position.set(-140, 80, -140);
-    scene.add(rimLight);
-
-    const grid = new THREE.GridHelper(256, 24, 0x363d4d, 0x202530);
+    const stage = addStage(scene, renderer);
+    const grid = new THREE.GridHelper(3, 30, 0x384451, 0x23303a);
+    grid.material.transparent = true;
+    grid.material.opacity = 0.55;
     grid.visible = showGrid;
     scene.add(grid);
     gridRef.current = grid;
@@ -169,9 +188,25 @@ export function ThreeViewer({
     };
 
     let modelScale = 0;
+    let anchor: THREE.Vector3 | undefined;
+    const projected = new THREE.Vector3();
+    const placeLabel = () => {
+      const label = labelRef.current;
+      if (!anchor || !label) return;
+      projected.copy(anchor).project(camera);
+      label.hidden = Math.abs(projected.z) > 1;
+      const x = (projected.x + 1) * surface.clientWidth / 2;
+      const y = (1 - projected.y) * surface.clientHeight / 2;
+      label.style.left = THREE.MathUtils.clamp(x, label.offsetWidth / 2 + 5, surface.clientWidth - label.offsetWidth / 2 - 5) + "px";
+      label.style.top = THREE.MathUtils.clamp(y - 14, 78, surface.clientHeight - 92) + "px";
+    };
     let receiving = false;
     drawMeasurementRef.current = (measurement) => {
       setBounds(drawMeasurement(measurementLayer, modelGroup, measurement, modelScale / 110));
+      anchor = measurement.points.length === 2
+        ? measurement.points[0]!.clone().lerp(measurement.points[1]!, 0.5)
+        : measurement.showBounds ? new THREE.Box3().setFromObject(modelGroup).max : undefined;
+      invalidate.current?.();
     };
     const centerTarget = new THREE.Vector3();
     const receivePose = (pose: CameraPose) => {
@@ -192,19 +227,28 @@ export function ThreeViewer({
     linkedCameras?.listeners.add(receivePose);
     controls.addEventListener("change", publishPose);
 
+    let fit: ReturnType<typeof measureFrame> | undefined;
     const frameObject = (object: THREE.Object3D) => {
       const box = new THREE.Box3().setFromObject(object);
+      if (box.isEmpty()) throw new Error("This model has no visible geometry.");
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
-      const maxDim = Math.max(size.x, size.y, size.z, 1);
+      const maxDim = Math.max(size.x, size.y, size.z, 1e-6);
 
       object.position.x -= center.x;
       object.position.z -= center.z;
       object.position.y -= box.min.y;
 
-      const dist = maxDim * 1.75;
-      camera.position.set(dist * 0.85, dist * 0.72, dist * 0.85);
-      centerTarget.set(0, size.y * 0.45, 0);
+      centerTarget.set(0, size.y / 2, 0);
+      fit ??= measureFrame(object, centerTarget);
+      camera.position.copy(eye).multiplyScalar(fit(camera.aspect, camera.fov)).add(centerTarget);
+      controls.minDistance = maxDim * 0.05;
+      controls.maxDistance = maxDim * 60;
+      camera.near = maxDim * 0.001;
+      camera.far = maxDim * 64;
+      camera.updateProjectionMatrix();
+      grid.scale.setScalar(maxDim);
+      stage.fit(maxDim);
       controls.target.copy(centerTarget);
       const initialPose = !modelScale && linkedCameras?.pose;
       modelScale = maxDim;
@@ -213,21 +257,26 @@ export function ThreeViewer({
     };
 
     resetViewRef.current = () => {
-      if (modelGroup.children.length > 0) {
+      if (modelScale && modelGroup.children.length > 0) {
         frameObject(modelGroup);
       }
     };
 
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Home") resetViewRef.current?.();
+      else if (!orbitKey(event, camera, controls.target)) return;
+      event.preventDefault();
+      controls.update();
+    };
+    surface.addEventListener("keydown", onKey);
     let cancelled = false;
-    setHistory({ index: 0, values: [emptyMeasurement()] });
-    setMeasuring(false);
     setStatus("loading");
     setErrorMsg(null);
 
     const defaultMaterial = new THREE.MeshStandardMaterial({
       color: new THREE.Color(materialColor),
-      metalness: 0.14,
-      roughness: 0.4,
+      metalness: 0.27,
+      roughness: 0.32,
     });
 
     const loadModel = async () => {
@@ -247,20 +296,31 @@ export function ThreeViewer({
         if (fmt === "stl") {
           const geom = new STLLoader().parse(buffer);
           geom.computeVertexNormals();
-          const mesh = new THREE.Mesh(geom, defaultMaterial.clone());
+          const material = defaultMaterial.clone();
+          if (geom.hasAttribute("color")) {
+            material.vertexColors = true;
+            material.color.set(0xffffff);
+          }
+          const mesh = new THREE.Mesh(geom, material);
           mesh.rotation.x = -Math.PI / 2;
           rootObject = mesh;
         } else if (fmt === "ply") {
           const geom = new PLYLoader().parse(buffer);
           geom.computeVertexNormals();
-          const mesh = new THREE.Mesh(geom, defaultMaterial.clone());
+          const material = defaultMaterial.clone();
+          if (geom.hasAttribute("color")) {
+            material.vertexColors = true;
+            material.color.set(0xffffff);
+          }
+          const mesh = new THREE.Mesh(geom, material);
           mesh.rotation.x = -Math.PI / 2;
           rootObject = mesh;
         } else if (fmt === "obj") {
           const text = new TextDecoder().decode(buffer);
           const obj = new OBJLoader().parse(text);
           obj.traverse((child) => {
-            if (child instanceof THREE.Mesh) {
+            if (child instanceof THREE.Mesh && !Array.isArray(child.material) &&
+                !child.material.name && !child.geometry.hasAttribute("color")) {
               child.material = defaultMaterial.clone();
             }
           });
@@ -268,7 +328,7 @@ export function ThreeViewer({
         } else if (fmt === "3mf") {
           const group = new ThreeMFLoader().parse(buffer);
           group.traverse((child) => {
-            if (child instanceof THREE.Mesh && !child.material) {
+            if (child instanceof THREE.Mesh && (!child.material || child.material.name === THREE.Loader.DEFAULT_MATERIAL_NAME)) {
               child.material = defaultMaterial.clone();
             }
           });
@@ -352,9 +412,10 @@ export function ThreeViewer({
 
         if (cancelled) return;
         modelGroup.clear();
+        rootObject.traverse(node => { if (node instanceof THREE.Mesh) node.castShadow = true; });
         modelGroup.add(rootObject);
         frameObject(modelGroup);
-        setStatus("ready");
+        if (!context.isContextLost()) setStatus("ready");
       } catch (err) {
         if (!cancelled) {
           setStatus("error");
@@ -366,20 +427,32 @@ export function ThreeViewer({
     void loadModel();
 
     let animId = 0;
+    const schedule = () => {
+      if (!animId && !cancelled) animId = requestAnimationFrame(animate);
+    };
     const animate = () => {
-      animId = requestAnimationFrame(animate);
+      animId = 0;
       controls.update();
       renderer.render(scene, camera);
+      placeLabel();
+      if (controls.autoRotate && !context.isContextLost()) schedule();
     };
-    animate();
+    invalidate.current = () => { renderer.shadowMap.needsUpdate = true; schedule(); };
+    controls.addEventListener("change", schedule);
+    schedule();
 
     const resizeObserver = new ResizeObserver(() => {
       const w = container.clientWidth;
       const h = container.clientHeight;
       if (w > 0 && h > 0) {
+        if (fit && !linkedCameras) {
+          const scale = fit(w / h, camera.fov) / fit(camera.aspect, camera.fov);
+          camera.position.sub(controls.target).multiplyScalar(scale).add(controls.target);
+        }
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
+        schedule();
       }
     });
     resizeObserver.observe(container);
@@ -387,6 +460,16 @@ export function ThreeViewer({
     return () => {
       cancelled = true;
       cancelAnimationFrame(animId);
+      stage.dispose();
+      invalidate.current = null;
+      controls.removeEventListener("change", schedule);
+      surface.removeEventListener("keydown", onKey);
+      surface.removeEventListener("webglcontextlost", lost);
+      surface.remove();
+      resetViewRef.current = null;
+      controlsRef.current = null;
+      modelGroupRef.current = null;
+      partNodesRef.current.clear();
       resizeObserver.disconnect();
       linkedCameras?.listeners.delete(receivePose);
       controls.removeEventListener("change", publishPose);
@@ -415,26 +498,36 @@ export function ThreeViewer({
       if (child instanceof THREE.Mesh && child.material) {
         const mats = Array.isArray(child.material) ? child.material : [child.material];
         for (const mat of mats) {
-          if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhongMaterial) {
-            mat.wireframe = shading === "wireframe";
-            mat.transparent = shading === "xray";
-            mat.opacity = shading === "xray" ? 0.35 : 1.0;
-            mat.depthWrite = shading !== "xray";
-            mat.needsUpdate = true;
+          if (!("wireframe" in mat)) continue;
+          const source = originalMaterials.current.get(mat) ?? mat.clone();
+          originalMaterials.current.set(mat, source);
+          mat.copy(source);
+          if (shading === "wireframe") {
+            mat.wireframe = true;
+            mat.color?.set(0x42dfc7);
+            mat.emissive?.set(0x12685e);
+          } else if (shading === "xray") {
+            mat.transparent = true;
+            mat.opacity *= 0.35;
+            mat.depthWrite = false;
           }
+          mat.needsUpdate = true;
         }
       }
     });
+    invalidate.current?.();
   }, [shading, status]);
 
   useEffect(() => {
     if (gridRef.current) gridRef.current.visible = showGrid;
+    invalidate.current?.();
   }, [showGrid]);
 
   useEffect(() => {
     measuringRef.current = measuring;
     if (controlsRef.current) controlsRef.current.autoRotate = autoRotate && !measuring;
     if (containerRef.current) containerRef.current.style.cursor = measuring ? "crosshair" : "";
+    invalidate.current?.();
   }, [autoRotate, measuring]);
 
   useEffect(() => {
@@ -450,6 +543,7 @@ export function ThreeViewer({
         target.visible = !hiddenPartIds[part.id];
       }
     }
+    invalidate.current?.();
   }, [hiddenPartIds, effectiveParts, status]);
 
   function pushMeasurement(edit: (value: Measurement) => Measurement) {
@@ -461,6 +555,8 @@ export function ThreeViewer({
 
   const formatLength = (size: number) =>
     ((size * millimetersPerUnit.current) / (measurementUnit === "in" ? 25.4 : 1)).toLocaleString(undefined, { maximumFractionDigits: 3 });
+  // Print formats rotate Z-up geometry into the scene. Display width, depth, height.
+  const dimensions = bounds && [bounds.x, bounds.z, bounds.y].map(formatLength).join(" × ");
   const distance = currentMeasurement.points.length === 2
     ? currentMeasurement.points[0]!.distanceTo(currentMeasurement.points[1]!) : null;
 
@@ -475,8 +571,13 @@ export function ThreeViewer({
     >
       <div ref={containerRef} className="w-full h-full min-h-[340px]" />
 
+      <div ref={labelRef} data-testid="model-label" aria-hidden="true"
+        className="pointer-events-none absolute -translate-x-1/2 -translate-y-full rounded border border-amber-300/60 bg-[#11161e]/95 px-2 py-1 font-mono text-[11px] tabular-nums text-amber-200 whitespace-nowrap empty:hidden">
+        {distance !== null ? formatLength(distance) + " " + measurementUnit :
+          currentMeasurement.showBounds && bounds ? dimensions + " " + measurementUnit : null}
+      </div>
       {/* Viewport Control Bar */}
-      <div className="absolute top-3 left-3 right-3 w-fit flex flex-wrap items-center gap-1 bg-card/90 backdrop-blur border border-border rounded-lg p-1 shadow-md">
+      <div className="absolute top-3 left-3 right-3 w-fit flex flex-wrap items-center gap-0.5 [&_button]:px-2 bg-card/90 backdrop-blur border border-border rounded-lg p-1 shadow-md">
         <Button
           size="sm"
           variant={shading === "solid" ? "primary" : "ghost"}
@@ -553,7 +654,7 @@ export function ThreeViewer({
             <div role="status" className="w-full px-2 py-1 text-xs font-mono text-foreground">
               {distance !== null ? <div>Distance {formatLength(distance)} {measurementUnit}</div> :
                 measuring && <div>{currentMeasurement.points.length ? "Pick a second point" : "Pick a point on the model"}</div>}
-              {currentMeasurement.showBounds && bounds && <div>Bounds {bounds.toArray().map(formatLength).join(" × ")} {measurementUnit}</div>}
+              {currentMeasurement.showBounds && bounds && <div>Bounds {dimensions} {measurementUnit}</div>}
             </div>
           )}
         </div>
@@ -563,7 +664,7 @@ export function ThreeViewer({
       {effectiveParts.length > 1 && (
         <div
           data-testid="assembly-parts-panel"
-          className="absolute top-3 right-3 w-56 max-h-[280px] flex flex-col bg-card/90 backdrop-blur border border-border rounded-lg shadow-md overflow-hidden"
+          className="absolute top-16 right-3 w-48 max-h-[45%] flex flex-col bg-card/90 backdrop-blur border border-border rounded-lg shadow-md overflow-hidden"
         >
           <div className="flex items-center justify-between gap-1 px-2.5 py-1.5 border-b border-border/70">
             <button
@@ -636,7 +737,8 @@ export function ThreeViewer({
 
       {status === "error" && (
         <div className="absolute inset-0 flex items-center justify-center bg-[#0d0f14]/90 p-6 text-center">
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col items-center gap-1">
+            {thumbnailUrl && <img className="max-h-48 rounded-lg" src={thumbnailUrl} alt="Saved model preview" />}
             <p className="text-sm font-medium text-foreground">3D Preview Unavailable</p>
             <p className="text-xs text-muted-foreground">{errorMsg}</p>
           </div>

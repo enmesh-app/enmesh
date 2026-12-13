@@ -292,6 +292,7 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
             <>
             <ThreeViewer
               measurementUnit={unit}
+              thumbnailUrl={entry.thumbnailKey ? api.fileThumbnailUrl(entry.id) : undefined}
               derivative={!is3DViewableFormat(entry.format)}
               onScreenshot={canWrite ? saveScreenshot.mutate : undefined}
               screenshotPending={saveScreenshot.isPending}

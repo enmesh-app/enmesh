@@ -39,7 +39,7 @@ function LayerCanvas({ layers, index, stack }: {
       canvas.height = h * ratio;
       // Orthographic projection. Keep the scale fixed while scrubbing through the stack.
       const cos = stack ? Math.cos(angle) : 1, sin = stack ? Math.sin(angle) : 0;
-      const pitch = stack ? 0.52 : 1;
+      const pitch = stack ? 0.61 : 1;
       const rise = stack ? Math.sqrt(1 - pitch * pitch) : 0;
       const width = Math.abs(cos) * box.width + Math.abs(sin) * box.depth;
       const height = (Math.abs(sin) * box.width + Math.abs(cos) * box.depth) * pitch + box.height * rise;
@@ -51,13 +51,24 @@ function LayerCanvas({ layers, index, stack }: {
       for (let i = stack ? 0 : index; i <= index; i++) {
         const layer = layers[i]!;
         const dz = (layer.z - box.z) * rise;
-        ctx.strokeStyle = i === index ? "#5eead4" : "#5793aa88";
-        ctx.lineWidth = i === index ? 1.7 : 0.85;
+        const current = i === index;
+        // Only use the extrusion segments that the slicer actually recorded.
+        // Alternate fine contours so a dense stack retains visible layer lines.
+        const light = 22 + 17 * i / Math.max(1, index) + (i % 2) * 5;
+        ctx.strokeStyle = current ? "#86ffdf" : `hsl(175 72% ${light}% / 0.78)`;
+        ctx.lineWidth = current ? (stack ? 1.8 : 1.35) : 0.7;
         ctx.beginPath();
         for (const [x1, y1, x2, y2] of layer.lines) {
           const x = x1 - box.x, y = y1 - box.y, u = x2 - box.x, v = y2 - box.y;
           ctx.moveTo((x * cos - y * sin) * scale, -((x * sin + y * cos) * pitch + dz) * scale);
           ctx.lineTo((u * cos - v * sin) * scale, -((u * sin + v * cos) * pitch + dz) * scale);
+        }
+        if (current && stack) {
+          ctx.save();
+          ctx.lineWidth = 3.3;
+          ctx.strokeStyle = "#052022";
+          ctx.stroke();
+          ctx.restore();
         }
         ctx.stroke();
       }
@@ -70,7 +81,7 @@ function LayerCanvas({ layers, index, stack }: {
 
   return <canvas ref={ref} aria-label={stack ? "3D layers. Drag or use arrow keys to rotate." : "2D layer"}
     tabIndex={stack ? 0 : undefined}
-    className={"h-64 w-full shrink-0 rounded-lg bg-[#0b1823] " + (stack ? "touch-none cursor-grab" : "")}
+    className={"h-72 w-full shrink-0 focus-visible:outline-2 focus-visible:outline-teal-300 rounded-lg bg-[#0e1014] " + (stack ? "touch-none cursor-grab" : "")}
     onPointerDown={(event) => {
       if (!stack) return;
       event.currentTarget.setPointerCapture(event.pointerId);

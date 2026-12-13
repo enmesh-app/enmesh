@@ -1008,3 +1008,29 @@ fn prusa_bgcode_checks_blocks_and_decodes_meatpack() {
     assert!(crate::gcode::parse("gcode", b"G1 XNaN E2").is_err());
     assert!(crate::gcode::parse("gcode", b"G1 X99999999 E2").is_err());
 }
+
+#[test]
+fn gear_preview_reference() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/assets");
+    let mesh =
+        parse_format_bytes("stl", &std::fs::read(root.join("enmesh-gear.stl")).unwrap()).unwrap();
+    let png = render_mesh_thumbnail_png(&mesh.triangles, 384).unwrap();
+    let image = image::load_from_memory(&png).unwrap().to_rgb8();
+    let teal = image
+        .pixels()
+        .filter(|p| p[1] > 75 && p[1] > p[0].saturating_add(35) && p[1] > p[2])
+        .count();
+    if let Ok(dir) = std::env::var("ENMESH_VISUAL_FIXTURES") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::write(dir.join("gear.png"), png).unwrap();
+        let gcode = std::fs::read(dir.join("plate_1.gcode")).unwrap();
+        let preview = crate::gcode::parse("gcode", &gcode).unwrap();
+        assert!(preview.plates[0].layers.len() > 1);
+        std::fs::write(
+            dir.join("layers.json"),
+            serde_json::to_vec(&preview).unwrap(),
+        )
+        .unwrap();
+    }
+    assert!((18000..70000).contains(&teal), "{teal} lit teal pixels");
+}
