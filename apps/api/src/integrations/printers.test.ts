@@ -1,0 +1,112 @@
+import http from "node:http";
+import { once } from "node:events";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { config } from "../config.js";
+import { allowedPrinterOrigins, printerAdapters } from "./printers.js";
+
+vi.mock("node:dns", () => ({
+  lookup(_host: string, _options: unknown, done: (err: null, ip: string) => void) {
+    done(null, "127.0.0.1");
+  },
+}));
+
+const saved = config.printerOrigins;
+const origin = "http://192.168.7.4:7125";
+const orgId = "workshop";
+const apiKey = "fake-fixture-key";
+const read = () => printerAdapters.moonraker.status({ orgId, origin, apiKey });
+let server: http.Server | undefined;
+
+async function mockPrinter(handler: http.RequestListener) {
+  config.printerOrigins = orgId + "=" + origin;
+  server = http.createServer(handler).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("No test address");
+  // Redirect only the test socket to a loopback fixture after validating the real target.
+  const get = http.get;
+  vi.spyOn(http, "get").mockImplementation((url, options, listener) => {
+    const target = new URL(url.toString());
+    expect(target.origin).toBe(origin);
+    target.host = "127.0.0.1:" + address.port;
+    return get(target, options, listener);
+  });
+}
+
+afterEach(async () => {
+  config.printerOrigins = saved;
+  vi.restoreAllMocks();
+  if (server) {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server!.close(() => resolve()));
+    server = undefined;
+  }
+});
+
+describe("Moonraker status", () => {
+  it("limits each workspace to exact LAN origins and rechecks before connecting", async () => {
+    const invalid = ["http://127.0.0.1", "http://[::1]", "https://169.254.169.254", "https://8.8.8.8",
+      "http://3232235521", "http://printer.lan", origin + "/path", origin + "?query", origin + "#fragment",
+      "https://user:pass@printer.lan", "ftp://printer.lan", "http://192.168.7.4:0"];
+    config.printerOrigins = [...invalid, origin + "/", "https://printer.lan"].map(value => orgId + "=" + value).join(",");
+    expect(allowedPrinterOrigins(orgId)).toEqual([origin, "https://printer.lan"]);
+    expect(allowedPrinterOrigins("other")).toEqual([]);
+    expect(await printerAdapters.moonraker.status({ orgId, origin: "https://printer.lan" })).toEqual({ state: "blocked" });
+    const get = vi.spyOn(http, "get");
+    config.printerOrigins = "";
+    expect(await read()).toEqual({ state: "blocked" });
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("uses one GET for status and exposes only active job details", async () => {
+    const requests: unknown[] = [];
+    let state = "printing";
+    await mockPrinter((req, res) => {
+      requests.push([req.method, req.url, req.headers["x-api-key"]]);
+      res.end(JSON.stringify({ result: { status: {
+        webhooks: { state: "ready" }, print_stats: { state, filename: "parts/spacer.gcode", message: apiKey },
+        virtual_sdcard: { progress: 0.42 },
+      } } }));
+    });
+    expect(await read()).toEqual({ state: "printing", filename: "spacer.gcode", progress: 0.42 });
+    expect(requests).toEqual([["GET", "/printer/objects/query?webhooks=state&print_stats=state,filename&virtual_sdcard=progress", apiKey]]);
+    state = "paused";
+    expect(await read()).toEqual({ state, filename: "spacer.gcode", progress: 0.42 });
+    state = "standby";
+    expect(await read()).toEqual({ state: "idle" });
+    state = "complete";
+    expect(await read()).toEqual({ state });
+  });
+
+  it("refuses redirects, hides upstream errors, and bounds response bytes", async () => {
+    let count = 0;
+    await mockPrinter((_req, res) => {
+      count++;
+      if (count === 1) res.writeHead(302, { Location: origin + "/other" });
+      if (count === 2) res.writeHead(401);
+      if (count === 3) return res.end(" ".repeat(65536) + JSON.stringify({ result: { status: { webhooks: { state: "ready" } } } }));
+      if (count === 4) return res.end(JSON.stringify({ result: { status: { virtual_sdcard: { progress: 2 } } } }));
+      res.end(apiKey);
+    });
+    expect(await read()).toEqual({ state: "unavailable" });
+    expect(count).toBe(1);
+    expect(await read()).toEqual({ state: "unauthorized" });
+    expect(await read()).toEqual({ state: "unavailable" });
+    expect(await read()).toEqual({ state: "unavailable" });
+    expect(await read()).toEqual({ state: "unavailable" });
+  });
+
+  it("stops waiting for a printer that never sends a response", async () => {
+    await mockPrinter(() => {});
+    const timeout = AbortSignal.timeout(50);
+    const timer = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout);
+    expect(await read()).toEqual({ state: "offline" });
+    expect(timer).toHaveBeenCalledWith(5000);
+  });
+
+  it("reports an interrupted connection without retrying", async () => {
+    await mockPrinter(req => req.socket.destroy());
+    expect(await read()).toEqual({ state: "offline" });
+    expect(http.get).toHaveBeenCalledTimes(1);
+  });
+});

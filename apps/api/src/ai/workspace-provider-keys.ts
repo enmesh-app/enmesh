@@ -1,46 +1,21 @@
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
+import { sealSecret, unsealSecret, workspaceEncryptionKey } from "../auth/workspace-secrets.js";
 import type { WorkspaceKeyProvider, WorkspaceProviderKeyTest } from "@enmesh/shared";
 import { and, eq } from "drizzle-orm";
 import { config } from "../config.js";
 import { withOrgTx, workspaceProviderKeys } from "../db/index.js";
 
 const context = "enmesh.workspace-provider-keys.v1";
-const defaults = new Set([
-  "enmesh-dev-secret-change-in-production-32bytes",
-  "change-me-to-a-random-32-byte-secret-in-production",
-]);
 
-export function providerKeyEncryptionKey(authSecret: string): Buffer | undefined {
-  const trimmed = authSecret.trim();
-  if (Buffer.byteLength(trimmed) < 32 || defaults.has(trimmed)) return undefined;
-  return Buffer.from(hkdfSync("sha256", authSecret, "", context, 32));
-}
-
-function keyScope(orgId: string, provider: WorkspaceKeyProvider) {
-  return Buffer.from(`${context}:${orgId}:${provider}`);
+export function providerKeyEncryptionKey(authSecret: string) {
+  return workspaceEncryptionKey(authSecret, context);
 }
 
 export function sealProviderKey(key: Buffer, orgId: string, provider: WorkspaceKeyProvider, secret: string) {
-  const nonce = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, nonce);
-  cipher.setAAD(keyScope(orgId, provider));
-  const ciphertext = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
-  return ["v1", nonce.toString("base64url"), cipher.getAuthTag().toString("base64url"), ciphertext.toString("base64url")].join(":");
+  return sealSecret(key, `${context}:${orgId}:${provider}`, secret);
 }
 
 export function unsealProviderKey(key: Buffer, orgId: string, provider: WorkspaceKeyProvider, stored: string) {
-  const [version, nonce, tag, ciphertext, extra] = stored.split(":");
-  if (version !== "v1" || !nonce || !tag || !ciphertext || extra !== undefined) return undefined;
-  try {
-    const iv = Buffer.from(nonce, "base64url");
-    if (iv.length !== 12) return undefined;
-    const decipher = createDecipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
-    decipher.setAAD(keyScope(orgId, provider));
-    decipher.setAuthTag(Buffer.from(tag, "base64url"));
-    return Buffer.concat([decipher.update(Buffer.from(ciphertext, "base64url")), decipher.final()]).toString("utf8");
-  } catch {
-    return undefined;
-  }
+  return unsealSecret(key, `${context}:${orgId}:${provider}`, stored);
 }
 
 type OrgTx = Parameters<Parameters<typeof withOrgTx>[1]>[0];

@@ -11,6 +11,7 @@ import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { RERANK_SHORTLIST_LIMIT, type FetchLike, type SystemOneRequestBody } from "../ai/typesafe.js";
 import { licensePdf } from "../test/license-pdf.js";
+import { printerAdapters } from "../integrations/printers.js";
 import { createApp } from "../app.js";
 import { generateApiKey } from "../auth/better-auth.js";
 import { config } from "../config.js";
@@ -35,6 +36,7 @@ import {
   withOrgTx,
   workspaceSettings,
   workspaceProviderKeys,
+  workspacePrinters,
   aiEnrichments,
 } from "../db/index.js";
 import { runMigrations } from "../db/migrate.js";
@@ -1091,6 +1093,61 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         .where(and(eq(printQueueItems.orgId, orgAId), inArray(printQueueItems.id, workspaceA.queue.map(row => row.id)))));
       await withOrgTx(orgBId, tx => tx.delete(printQueueItems)
         .where(and(eq(printQueueItems.orgId, orgBId), eq(printQueueItems.id, workspaceB.queued!.id))));
+    }
+  });
+
+  it("isolates printer connections and binds encrypted credentials to the saved address", async () => {
+    const savedSecret = config.betterAuthSecret;
+    const savedOrigins = config.printerOrigins;
+    const origin = "http://192.168.7.8:7125";
+    const input = { name: "Printer A", kind: "moonraker", origin, apiKey: "fixture-printer-key" };
+    const request = (suffix = "", method = "GET", body?: unknown, token = orgAFullKey) =>
+      app.request("/api/v1/printers" + suffix, {
+        method, headers: { "X-API-Key": token, "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    const status = vi.spyOn(printerAdapters.moonraker, "status").mockResolvedValue({ state: "idle" });
+    try {
+      config.printerOrigins = "";
+      expect((await request("", "POST", input)).status).toBe(400);
+      config.printerOrigins = orgAId + "=" + origin;
+      expect((await request("", "POST", input, orgAReadKey)).status).toBe(403);
+      expect((await request("", "POST", input, orgBFullKey)).status).toBe(400);
+      expect((await request("", "POST", { ...input, apiKey: "line\nbreak" })).status).toBe(400);
+      config.betterAuthSecret = "enmesh-dev-secret-change-in-production-32bytes";
+      expect((await request("", "POST", input)).status).toBe(409);
+      config.betterAuthSecret = crypto.randomBytes(32).toString("hex");
+      const res = await request("", "POST", input);
+      expect(res.status).toBe(201);
+      const created = await res.json() as { id: string };
+      expect(created).toEqual({ id: expect.any(String), name: input.name, kind: input.kind });
+      expect((await request("", "POST", input)).status).toBe(409);
+      const read = await request("", "GET", undefined, orgAReadKey);
+      expect(await read.json()).toEqual({ items: [created] });
+      expect(read.headers.get("cache-control")).toContain("no-store");
+      expect(await (await request("", "GET", undefined, orgBFullKey)).json()).toMatchObject({ items: [], setup: { availableOrigins: [] } });
+      const path = "/" + created.id;
+      expect((await request(path + "/status", "GET", undefined, orgBFullKey)).status).toBe(404);
+      expect((await request(path, "DELETE", undefined, orgBFullKey)).status).toBe(404);
+      expect((await request(path, "DELETE", undefined, orgAReadKey)).status).toBe(403);
+      expect(status).not.toHaveBeenCalled();
+      expect(await (await request(path + "/status", "GET", undefined, orgAReadKey)).json()).toEqual({ state: "idle" });
+      expect(status).toHaveBeenCalledWith({ orgId: orgAId, origin, apiKey: input.apiKey });
+      await withOrgTx(orgAId, async tx => {
+        const filter = and(eq(workspacePrinters.id, created.id), eq(workspacePrinters.orgId, orgAId));
+        const [stored] = await tx.select().from(workspacePrinters).where(filter);
+        expect(stored?.encryptedKey).toMatch(/^v1:/);
+        expect(stored?.encryptedKey).not.toContain(input.apiKey);
+        await tx.update(workspacePrinters).set({ origin: "http://192.168.7.9:7125" }).where(filter);
+      });
+      expect(await (await request(path + "/status")).json()).toEqual({ state: "key_unreadable" });
+      expect(status).toHaveBeenCalledTimes(1);
+      expect((await request(path, "DELETE")).status).toBe(200);
+      expect((await request(path + "/status")).status).toBe(404);
+    } finally {
+      status.mockRestore();
+      config.betterAuthSecret = savedSecret;
+      config.printerOrigins = savedOrigins;
     }
   });
 
