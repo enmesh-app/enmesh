@@ -2,6 +2,8 @@ import type {
   GcodePreview,
   GcodeRevision,
   LinkGcode,
+  DispatchPrint,
+  ResolveDispatch,
   PrinterDirectory,
   PrinterInput,
   PrinterStatus,
@@ -264,6 +266,13 @@ export interface FilamentDto extends Omit<FilamentInput, "remainingGrams"> {
   remainingGrams: number | null;
 }
 export interface QueueItemDto {
+  dispatchVersion: string;
+  dispatchRecoverable: boolean;
+  dispatchSha256: string | null;
+  dispatchPrinterName: string | null;
+  dispatchPrinterId: string | null;
+  dispatchState: "sending" | "unknown" | "started" | null;
+  dispatchAt: string | null;
   id: string;
   batchId: string | null;
   filamentId: string | null;
@@ -450,6 +459,10 @@ export const api = {
     });
   },
 
+  dispatchPrint: (printerId: string, input: DispatchPrint) =>
+    apiFetch<{ started: true }>(`/api/v1/printers/${printerId}/dispatch`, { method: "POST", body: JSON.stringify(input) }),
+  resolveDispatch: (itemId: string, input: ResolveDispatch) =>
+    apiFetch<{ id: string }>(`/api/v1/printers/dispatch/${itemId}/resolve`, { method: "POST", body: JSON.stringify(input) }),
   listPrinters: () => apiFetch<PrinterDirectory>("/api/v1/printers"),
   addPrinter: (input: PrinterInput) => apiFetch<PrinterSummary>("/api/v1/printers", {
     method: "POST", body: JSON.stringify(input),

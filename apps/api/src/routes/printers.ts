@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
-import { PrinterInputSchema, type PrinterDirectory, type PrinterStatus } from "@enmesh/shared";
+import { DispatchPrintSchema, ResolveDispatchSchema, PrinterInputSchema, type PrinterDirectory, type PrinterStatus } from "@enmesh/shared";
 import { hasRequiredScopes, requireAuth, type AppVariables, type AuthPrincipal } from "../auth/middleware.js";
 import { sealSecret, unsealSecret, workspaceEncryptionKey } from "../auth/workspace-secrets.js";
 import { config } from "../config.js";
-import { memberships, withOrgTx, workspacePrinters as printers } from "../db/index.js";
-import { approvedBambu } from "../integrations/lan.js";
+import { memberships, printQueueItems, withOrgTx, workspacePrinters as printers } from "../db/index.js";
+import { dispatchPrint, resolveDispatch } from "./dispatch.js";
+import { approvedBambu, dispatchAllowed } from "../integrations/lan.js";
 import { applySpools, readSpools } from "../integrations/spoolman.js";
 import { printerAdapters, allowedPrinterOrigins } from "../integrations/printers.js";
 
@@ -63,9 +64,16 @@ printerRoutes.get("/", async c => {
   const { orgId } = principal;
   const rows = await withOrgTx(orgId, tx => tx.select({ ...summary, origin: printers.origin }).from(printers)
     .where(eq(printers.orgId, orgId)).orderBy(asc(printers.name)));
-  const items = rows.map(({ id, name, kind }) => ({ id, name, kind }));
+  const manage = await canManage(principal);
+  const interactive = manage && principal.authMethod !== "api_key";
+  const items = rows.map(({ id, name, kind, origin }) => ({
+    id, name, kind,
+    dispatchOrigin: interactive && kind !== "spoolman" && printerAdapters[kind].dispatch && dispatchAllowed(orgId, origin)
+      ? origin : undefined,
+  }));
   const unused = (kind: Connection["kind"]) => approved(orgId, kind).filter(origin => !rows.some(row => row.origin === origin));
-  const setup = await canManage(principal) ? {
+  const setup = manage ? {
+    canResolveDispatch: interactive,
     availableOrigins: unused("moonraker"),
     bambuOrigins: unused("bambu"),
     spoolmanOrigins: unused("spoolman"),
@@ -96,8 +104,18 @@ printerRoutes.delete("/:id", async c => {
   const { orgId } = c.get("principal");
   const id = printerId.safeParse(c.req.param("id"));
   if (!id.success) return c.json({ error: "Invalid printer ID." }, 400);
-  const [removed] = await withOrgTx(orgId, tx => tx.delete(printers)
-    .where(and(eq(printers.orgId, orgId), eq(printers.id, id.data))).returning({ id: printers.id }));
+  const removed = await withOrgTx(orgId, async tx => {
+    const where = and(eq(printers.orgId, orgId), eq(printers.id, id.data));
+    const [existing] = await tx.select({ id: printers.id }).from(printers).where(where).for("update");
+    if (!existing) return;
+    const [active] = await tx.select({ id: printQueueItems.id }).from(printQueueItems).where(and(
+      eq(printQueueItems.orgId, orgId), eq(printQueueItems.dispatchPrinterId, id.data), isNotNull(printQueueItems.dispatchState),
+    ));
+    if (active) return "active";
+    await tx.delete(printers).where(where);
+    return existing;
+  });
+  if (removed === "active") return c.json({ error: "Resolve or finish the current print before disconnecting." }, 409);
   if (!removed) return c.json({ error: "Printer not found." }, 404);
   return c.json(removed);
 });
@@ -137,4 +155,30 @@ printerRoutes.post("/:id/sync", async c => {
   const applied = await applySpools(row, result.spools);
   if (!applied) return c.json({ error: "The connection changed during sync. Reload the library and try again." }, 409);
   return c.json(applied);
+});
+
+printerRoutes.post("/:id/dispatch", async c => {
+  const { orgId, authMethod } = c.get("principal");
+  if (authMethod === "api_key") return c.json({ error: "Sign in to start a print." }, 403);
+  const id = printerId.safeParse(c.req.param("id"));
+  const input = DispatchPrintSchema.safeParse(await c.req.json().catch(() => null));
+  if (!id.success || !input.success) return c.json({ error: "Confirm the printer and queued file." }, 400);
+  const [printer] = await withOrgTx(orgId, tx => tx.select().from(printers)
+    .where(and(eq(printers.orgId, orgId), eq(printers.id, id.data))));
+  if (!printer) return c.json({ error: "Printer not found." }, 404);
+  const key = savedKey(printer);
+  if (printer.encryptedKey !== null && !key) return c.json({ error: "Cannot read the saved key." }, 409);
+  const result = await dispatchPrint(printer, key, input.data);
+  if ("error" in result) return c.json({ error: result.error }, result.code);
+  return c.json(result);
+});
+
+printerRoutes.post("/dispatch/:itemId/resolve", async c => {
+  const { orgId, authMethod } = c.get("principal");
+  if (authMethod === "api_key") return c.json({ error: "Sign in to resolve a print." }, 403);
+  const id = z.string().uuid().safeParse(c.req.param("itemId"));
+  const input = ResolveDispatchSchema.safeParse(await c.req.json().catch(() => null));
+  if (!id.success || !input.success) return c.json({ error: "Choose the observed print outcome." }, 400);
+  const updated = await resolveDispatch(orgId, id.data, input.data);
+  return updated ? c.json(updated) : c.json({ error: "This request is still active or has changed." }, 409);
 });

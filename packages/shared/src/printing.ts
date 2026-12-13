@@ -96,7 +96,24 @@ export const PrinterInputSchema = z.object({
   return !input.serial;
 });
 export type PrinterInput = z.infer<typeof PrinterInputSchema>;
-export type PrinterSummary = Pick<PrinterInput, "name" | "kind"> & { id: string };
+export type PrinterSummary = Pick<PrinterInput, "name" | "kind"> & { id: string; dispatchOrigin?: string };
+
+export const DispatchPrintSchema = z.object({
+  queueItemId: id,
+  version: id,
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  confirmStart: z.literal(true),
+}).strict();
+export type DispatchPrint = z.infer<typeof DispatchPrintSchema>;
+
+export const ResolveDispatchSchema = z.object({
+  version: id,
+  outcome: z.enum(["started", "not_started"]),
+}).strict();
+export type ResolveDispatch = z.infer<typeof ResolveDispatchSchema>;
+
+export const MAX_DISPATCH_BYTES = 64 * 1024 * 1024;
+export const DISPATCH_RECOVERY_MS = 120_000;
 export type PrinterDirectory = {
   items: PrinterSummary[];
   setup?: {
@@ -104,6 +121,7 @@ export type PrinterDirectory = {
     bambuOrigins: string[];
     spoolmanOrigins: string[];
     storageReady: boolean;
+    canResolveDispatch?: boolean;
   };
 };
 export type PrinterStatus = {

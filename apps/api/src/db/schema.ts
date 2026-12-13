@@ -646,11 +646,21 @@ export const printQueueItems = pgTable(
     fileEntryId: uuid("file_entry_id").references(() => fileEntries.id, { onDelete: "set null" }),
     quantity: integer("quantity").notNull().default(1),
     completedCount: integer("completed_count").notNull().default(0),
+    dispatchVersion: uuid("dispatch_version").notNull().defaultRandom(),
+    dispatchPrinterId: uuid("dispatch_printer_id"),
+    dispatchPrinterName: text("dispatch_printer_name"),
+    dispatchState: text("dispatch_state").$type<"sending" | "unknown" | "started">(),
+    dispatchAt: timestamp("dispatch_at", { withTimezone: true }),
     status: text("status").notNull().default("queued"),
     notes: text("notes"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("print_queue_items_org_idx").on(t.orgId), index("print_queue_items_batch_idx").on(t.batchId)],
+  (t) => [
+    index("print_queue_items_org_idx").on(t.orgId),
+    index("print_queue_items_batch_idx").on(t.batchId),
+    uniqueIndex("print_queue_dispatch_printer").on(t.orgId, t.dispatchPrinterId).where(sql`${t.dispatchState} IS NOT NULL`),
+    check("print_queue_items_dispatch_state_check", sql`${t.dispatchState} IN ('sending', 'unknown', 'started')`),
+  ],
 );
 
 export const printRuns = pgTable(

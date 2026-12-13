@@ -1,9 +1,10 @@
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, asc, eq, isNull, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
 import {
-  CreatePrintQueueItemSchema, FilamentSchema, PlateFilamentInputSchema, PlateFilamentSlotSchema,
+  CreatePrintQueueItemSchema, DISPATCH_RECOVERY_MS, FilamentSchema, PlateFilamentInputSchema, PlateFilamentSlotSchema,
   PRINT_QUEUE_TRANSITIONS, PrintBatchSchema, PrintQueueStatusSchema,
   UpdateFilamentSchema, UpdatePrintQueueItemSchema,
 } from "@enmesh/shared";
@@ -11,6 +12,7 @@ import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middl
 import {
   fileEntries, filaments, modelSets, plateFilaments, printBatches, printQueueItems, withOrgTx,
 } from "../db/index.js";
+import { dispatchDigest, clearDispatch } from "./dispatch.js";
 import { printTargetsExist } from "./print-history.js";
 
 type OrgTx = Parameters<Parameters<typeof withOrgTx>[1]>[0];
@@ -40,6 +42,11 @@ async function listQueue(orgId: string, batchId?: string) {
     item: printQueueItems,
     batchName: printBatches.name,
     filename: fileEntries.filename,
+    candidate: {
+      filename: fileEntries.filename, category: fileEntries.category, sizeBytes: fileEntries.sizeBytes,
+      sha256: fileEntries.sha256, parentArchiveId: fileEntries.parentArchiveId,
+      innerPath: fileEntries.innerPath, trashState: fileEntries.trashState,
+    },
     modelName: modelSets.name,
     filamentName: filaments.colorName,
     filamentColor: filaments.colorHex,
@@ -53,7 +60,11 @@ async function listQueue(orgId: string, batchId?: string) {
       eq(printQueueItems.orgId, orgId),
       batchId === "none" ? isNull(printQueueItems.batchId) : batchId ? eq(printQueueItems.batchId, batchId) : undefined,
     )).orderBy(asc(printQueueItems.createdAt), asc(printQueueItems.id)));
-  return rows.map(({ item, ...labels }) => ({ ...item, ...labels }));
+  return rows.map(({ item, candidate, ...labels }) => ({
+    ...item, ...labels, dispatchSha256: candidate && dispatchDigest(candidate),
+    dispatchRecoverable: item.dispatchState === "unknown" || (item.dispatchState === "sending" &&
+      item.dispatchAt !== null && item.dispatchAt.getTime() < Date.now() - DISPATCH_RECOVERY_MS),
+  }));
 }
 
 workshopRoutes.get("/print-queue", async (c) => {
@@ -116,6 +127,9 @@ workshopRoutes.patch("/print-queue/:id", async (c) => {
     }
     const [item] = await tx.select().from(printQueueItems).where(where).for("update");
     if (!item) return { message: "Queue item not found.", status: 404 } as const;
+    if (item.dispatchState === "sending" || item.dispatchState === "unknown") {
+      return { message: "Resolve the printer request before editing this item.", status: 409 } as const;
+    }
     const current = PrintQueueStatusSchema.safeParse(item.status);
     if (!current.success) return { message: "This item has an unsupported status.", status: 409 } as const;
     if (expectedStatus && current.data !== expectedStatus) {
@@ -133,7 +147,8 @@ workshopRoutes.patch("/print-queue/:id", async (c) => {
       return { message: "Completed units cannot exceed the quantity.", status: 400 } as const;
     }
     const [updated] = await tx.update(printQueueItems)
-      .set({ ...input, status, quantity, completedCount }).where(where).returning();
+      .set({ ...input, status, quantity, completedCount, dispatchVersion: randomUUID(),
+        ...(status !== "printing" ? clearDispatch : {}) }).where(where).returning();
     return { item: updated } as const;
   });
   return "message" in result ? c.json({ error: result.message }, result.status) : c.json(result.item);
@@ -144,7 +159,8 @@ workshopRoutes.delete("/print-queue/:id", async (c) => {
   const id = uuid.safeParse(c.req.param("id"));
   if (!id.success) return c.json({ error: "Invalid queue item ID." }, 400);
   const [row] = await withOrgTx(orgId, (tx) => tx.delete(printQueueItems)
-    .where(and(eq(printQueueItems.orgId, orgId), eq(printQueueItems.id, id.data))).returning({ id: printQueueItems.id }));
+    .where(and(eq(printQueueItems.orgId, orgId), eq(printQueueItems.id, id.data),
+      or(isNull(printQueueItems.dispatchState), eq(printQueueItems.dispatchState, "started")))).returning({ id: printQueueItems.id }));
   return row ? c.json(row) : c.json({ error: "Queue item not found." }, 404);
 });
 

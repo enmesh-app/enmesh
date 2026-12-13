@@ -2,7 +2,7 @@ import { X509Certificate } from "node:crypto";
 import { lookup } from "node:dns";
 import http from "node:http";
 import https from "node:https";
-import { BlockList, isIPv4 } from "node:net";
+import { BlockList, isIPv4, type LookupFunction } from "node:net";
 import { config } from "../config.js";
 
 const lan = new BlockList();
@@ -28,8 +28,12 @@ function printerOrigin(value: string): string | undefined {
 }
 
 export function allowedPrinterOrigins(orgId: string, inventory = false): string[] {
+  return approvedOrigins(orgId, inventory ? config.spoolmanOrigins : config.printerOrigins);
+}
+
+function approvedOrigins(orgId: string, list: string): string[] {
   const origins = new Set<string>();
-  for (const pair of (inventory ? config.spoolmanOrigins : config.printerOrigins).split(",")) {
+  for (const pair of list.split(",")) {
     const entry = pair.trim();
     if (!entry.startsWith(orgId + "=")) continue;
     const origin = printerOrigin(entry.slice(orgId.length + 1));
@@ -57,6 +61,23 @@ export function approvedBambu(orgId: string) {
   return approved;
 }
 
+export function dispatchAllowed(orgId: string, origin: string) {
+  return allowedPrinterOrigins(orgId).includes(origin) && approvedOrigins(orgId, config.dispatchOrigins).includes(origin);
+}
+
+function privateLookup(blocked: () => void): LookupFunction {
+  return (host, _options, done) => {
+    lookup(host, { family: 4 }, (err, address) => {
+      if (err) return done(err, "", 4);
+      if (!isIPv4(address) || !lan.check(address)) {
+        blocked();
+        return done(new Error("Address outside the printer network."), "", 4);
+      }
+      done(null, address, 4);
+    });
+  };
+}
+
 type Reply =
   | { ok: true; body: unknown; total?: string }
   | { ok: false; state: "blocked" | "unauthorized" | "unavailable" | "offline"; challenge?: string };
@@ -74,16 +95,7 @@ export async function readLan(
   return new Promise<Reply>((resolve) => {
     const request = transport.get(target, {
       agent: false, family: 4, signal, headers,
-      lookup(host, _options, done) {
-        lookup(host, { family: 4 }, (err, address) => {
-          if (err) return done(err, "", 4);
-          if (!isIPv4(address) || !lan.check(address)) {
-            resolve({ ok: false, state: "blocked" });
-            return done(new Error("Address outside the printer network."), "", 4);
-          }
-          done(null, address, 4);
-        });
-      },
+      lookup: privateLookup(() => resolve({ ok: false, state: "blocked" })),
     }, async (response) => {
       const code = response.statusCode;
       if (code !== 200) {
@@ -111,5 +123,44 @@ export async function readLan(
       }
     });
     request.on("error", () => resolve({ ok: false, state: "offline" }));
+  });
+}
+
+// A write uses the same private address checks as a status read, plus an
+// independent opt-in. Do not follow redirects, forward raw errors or retry.
+export async function writePrinter(
+  { orgId, origin }: { orgId: string; origin: string },
+  method: "PUT" | "POST", path: string, headers: Record<string, string>, body: Buffer, signal: AbortSignal,
+): Promise<{ code: number; body?: unknown } | undefined> {
+  if (!dispatchAllowed(orgId, origin) || signal.aborted) return;
+  const target = new URL(path, origin);
+  if (target.origin !== origin || target.username || target.password) return;
+  const transport = target.protocol === "https:" ? https : http;
+  return new Promise(resolve => {
+    const request = transport.request(target, {
+      method, agent: false, family: 4, signal, lookup: privateLookup(() => resolve(undefined)),
+      headers: { ...headers, "Content-Length": String(body.length) },
+    }, async response => {
+      const code = response.statusCode ?? 0;
+      if (code < 200 || code >= 300) {
+        response.destroy();
+        return resolve({ code });
+      }
+      let length = 0;
+      const chunks: Buffer[] = [];
+      try {
+        for await (const chunk of response) {
+          length += chunk.length;
+          if (length > 65536) return resolve(undefined);
+          chunks.push(chunk);
+        }
+        const text = Buffer.concat(chunks).toString("utf8");
+        resolve({ code, body: text ? JSON.parse(text) : undefined });
+      } catch {
+        resolve(undefined);
+      }
+    });
+    request.on("error", () => resolve(undefined));
+    request.end(body);
   });
 }

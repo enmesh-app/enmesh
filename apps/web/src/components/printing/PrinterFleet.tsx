@@ -39,7 +39,7 @@ function PrinterCard({ orgId, printer, onRemove }: {
           <Unplug className="size-4" aria-hidden="true" />
         </Button>}
       </div>
-      <p className="text-xs text-muted-foreground">{adapters[printer.kind]}</p>
+      <p className="text-xs text-muted-foreground">{adapters[printer.kind]} · {printer.dispatchOrigin ? "Direct printing enabled" : "Read only"}</p>
       {reading?.filename && <p className="mt-2 truncate text-xs text-muted-foreground" title={reading.filename}>{reading.filename}</p>}
       {percent !== null && <div className="mt-2 flex items-center gap-3">
         <div role="progressbar" aria-label={`${printer.name} print progress`} aria-valuenow={percent}
@@ -82,11 +82,11 @@ function ConnectPrinter({ orgId, setup, onClose, inventory }: {
   });
   return (
     <Dialog open onOpenChange={open => { if (!open && !add.isPending) onClose(); }}>
-      <DialogContent className="max-h-[90vh] min-w-0 overflow-y-auto">
-        <DialogTitle>{inventory ? "Connect Spoolman" : "Connect printer"}</DialogTitle>
+      <DialogContent className="max-h-[90vh] min-w-0 space-y-4 overflow-y-auto p-5">
+        <DialogTitle className="pr-10">{inventory ? "Connect Spoolman" : "Connect printer"}</DialogTitle>
         <DialogDescription>{inventory
           ? "Sync now copies active spools into this workspace. Hub never writes to Spoolman."
-          : "Everyone in this workspace can see printer status and the active filename. Hub cannot start or stop a print here."}</DialogDescription>
+          : "Everyone in this workspace can see printer status and the active filename. Direct printing requires separate approval on the Hub server."}</DialogDescription>
         {!inventory && <div className="grid gap-1.5 text-sm">Adapter
           <PrintSelect label="Adapter" value={kind} disabled={add.isPending} onChange={value => {
             setKind(value as PrinterSummary["kind"]); setSelected(""); setUsername(""); setSerial(""); add.reset();
@@ -181,7 +181,7 @@ export function PrinterFleet({ orgId, inventory = false }: { orgId: string; inve
     <section aria-label={heading} className="space-y-2 border-b border-border py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-medium">{heading} <span className="ml-1 text-xs text-muted-foreground">
-          {items.length ? (inventory ? "One-way import" : "Read only · Updates every 15 seconds") : "Optional"}
+          {items.length ? (inventory ? "One-way import" : "Updates every 15 seconds") : "Optional"}
         </span></h2>
         {setup && <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
           <Plus className="size-4" aria-hidden="true" /> {inventory ? "Connect Spoolman" : "Connect printer"}

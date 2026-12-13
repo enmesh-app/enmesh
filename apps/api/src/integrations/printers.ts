@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { PrinterStatus } from "@enmesh/shared";
 import { readLan } from "./lan.js";
 import { prusalink } from "./prusalink.js";
+import { moonrakerDispatch, prusaDispatch, type PrintDispatch } from "./dispatch.js";
 import { bambu } from "./bambu.js";
 export { allowedPrinterOrigins } from "./lan.js";
 
@@ -14,7 +15,8 @@ export interface PrinterConnection {
 }
 
 export interface PrinterAdapter {
-  status(connection: PrinterConnection): Promise<PrinterStatus>;
+  dispatch?: PrintDispatch;
+  status(connection: PrinterConnection, forDispatch?: boolean): Promise<PrinterStatus>;
 }
 
 const query = "/printer/objects/query?webhooks=state&print_stats=state,filename&virtual_sdcard=progress";
@@ -31,10 +33,11 @@ const responseSchema = z.object({
   }),
 });
 
-function parseStatus(body: unknown): PrinterStatus {
+function parseStatus(body: unknown, forDispatch: boolean): PrinterStatus {
   const parsed = responseSchema.safeParse(body);
   if (!parsed.success) return { state: "unavailable" };
   const { print_stats: job, webhooks, virtual_sdcard: card } = parsed.data.result.status;
+  if (forDispatch && (!job || webhooks?.state !== "ready")) return { state: "unavailable" };
   if (webhooks?.state === "startup") return { state: "starting" };
   if (webhooks && webhooks.state !== "ready") return { state: "error" };
   if (!job) return { state: webhooks ? "ready" : "unavailable" };
@@ -45,13 +48,14 @@ function parseStatus(body: unknown): PrinterStatus {
 }
 
 const moonraker: PrinterAdapter = {
-  async status({ orgId, origin, apiKey }) {
+  dispatch: moonrakerDispatch,
+  async status({ orgId, origin, apiKey }, forDispatch = false) {
     const reply = await readLan(orgId, origin, query, apiKey ? { "X-Api-Key": apiKey } : {});
     if (!reply.ok) return { state: reply.state };
-    const reading = parseStatus(reply.body);
+    const reading = parseStatus(reply.body, forDispatch);
     if (apiKey && reading.filename?.includes(apiKey)) delete reading.filename;
     return reading;
   },
 };
 
-export const printerAdapters = { moonraker, prusalink, bambu };
+export const printerAdapters = { moonraker, prusalink: { ...prusalink, dispatch: prusaDispatch }, bambu };
