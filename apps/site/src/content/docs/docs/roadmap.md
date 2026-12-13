@@ -13,8 +13,8 @@ Review the result before you open or download it.
 Hub can reuse a matching copy.
 The original stays intact.
 
-Next come [single plate export](https://github.com/enmesh-app/enmesh/issues/131) and [visual comparison](https://github.com/enmesh-app/enmesh/issues/132) for plates.
-Later work covers [batch conversion](https://github.com/enmesh-app/enmesh/issues/133) and [printer and material mappings](https://github.com/enmesh-app/enmesh/issues/134) across slicers.
+Hub supports [single plate export](https://github.com/enmesh-app/enmesh/issues/131) and [visual comparison](https://github.com/enmesh-app/enmesh/issues/132) for plates.
+You can also use [batch conversion](https://github.com/enmesh-app/enmesh/issues/133) and [printer and material mappings](https://github.com/enmesh-app/enmesh/issues/134) across slicers.
 
 ## Maker workflows without development tools
 

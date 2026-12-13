@@ -33,7 +33,7 @@ fn transform(n: Node<'_, '_>) -> Result<Matrix> {
     Ok(m)
 }
 
-fn position(mut xyz: [f64; 3], stack: &[Matrix]) -> Result<[f64; 3]> {
+pub(super) fn position(mut xyz: [f64; 3], stack: &[Matrix]) -> Result<[f64; 3]> {
     // 3MF uses row vectors. Apply the innermost component first.
     for m in stack.iter().rev() {
         xyz = std::array::from_fn(|i| {

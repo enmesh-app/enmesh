@@ -1,13 +1,16 @@
 import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SLICER_PROTOCOLS, type PreparedProject, type ProjectSlicer } from "@enmesh/shared";
-import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@enmesh/ui";
+import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@enmesh/ui";
 import { ArrowRight, Download, ExternalLink, LoaderCircle, TriangleAlert } from "lucide-react";
 import { api } from "../lib/api.js";
 
-const label = (id: string) => SLICER_PROTOCOLS.find(item => item.id === id)?.name ?? "Unknown source";
+import { ProjectComparison } from "./ProjectComparison.js";
+import { ProjectPresets } from "./ProjectPresets.js";
 
-function Report({ project, refresh }: { project: PreparedProject; refresh: () => void }) {
+export const label = (id: string) => SLICER_PROTOCOLS.find(item => item.id === id)?.name ?? "Unknown source";
+
+export function Report({ project, refresh, busy }: { busy?: boolean; project: PreparedProject; refresh: () => void }) {
   const { report, target, expiresAt, sizeBytes } = project;
   const [expired, setExpired] = useState(false);
   const [opened, setOpened] = useState(false);
@@ -39,6 +42,10 @@ function Report({ project, refresh }: { project: PreparedProject; refresh: () =>
           {report.paintedFaces !== null && report.paintedFaces > 0 && <p>Review the colors on {report.paintedFaces.toLocaleString()} painted triangles.</p>}
           <p className="text-muted-foreground">The copy excludes support paint, presets and toolpaths.</p>
         </div>}
+      {report.layout && report.objects !== null && <>
+        <ProjectComparison layout={report.layout} />
+        <ProjectPresets layout={report.layout} />
+      </>}
       {(report.warnings.length > 0 || report.source === "unknown") &&
         <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs leading-relaxed">
           <h3 className="flex items-center gap-2 text-sm font-semibold"><TriangleAlert className="size-4 text-amber-500" />Review before slicing</h3>
@@ -61,7 +68,7 @@ function Report({ project, refresh }: { project: PreparedProject; refresh: () =>
         </div>}
       {(expired || downloaded || opened) && <div className="flex flex-wrap items-center justify-between gap-2">
         {opened && !expired && !downloaded && <p role="status" className="text-xs">If the app did not open, use Download.</p>}
-        <Button size="sm" variant="outline" onClick={refresh}>Refresh links</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={refresh}>Refresh links</Button>
       </div>}
     </div>
   </>;
@@ -72,9 +79,10 @@ export function ProjectHandoff({ id, filename, target, close }: {
 }) {
   // Never reuse a spent desktop link when the dialog reopens.
   const session = useId();
+  const [plate, setPlate] = useState("all");
   const query = useQuery({
-    queryKey: ["prepare-3mf", id, target, session],
-    queryFn: () => api.prepareProject(id, target),
+    queryKey: ["prepare-3mf", id, target, session, plate],
+    queryFn: () => plate === "all" ? api.prepareProject(id, target) : api.prepareProject(id, target, Number(plate)),
     retry: false, gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false,
   });
   const refresh = () => void query.refetch();
@@ -84,11 +92,22 @@ export function ProjectHandoff({ id, filename, target, close }: {
         <DialogTitle>Prepare for {label(target)}</DialogTitle>
         <DialogDescription className="line-clamp-2 break-all">{filename}</DialogDescription>
       </DialogHeader>
+      {!!query.data?.report.layout?.choices.length && <div className="shrink-0 px-5">
+        <Select value={plate} onValueChange={setPlate}>
+          <SelectTrigger aria-label="Plates to prepare"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All plates</SelectItem>
+            {query.data.report.layout.choices.map(([id, name, count]) =>
+              <SelectItem key={id} value={String(id)}>Plate {id} {name} ({count})</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>}
       {query.isFetching ? <p role="status" className="flex gap-2 p-5 text-sm">
         <LoaderCircle className="size-4 motion-safe:animate-spin" />Reading the project and preparing your file…
       </p> : query.error ? <div className="min-h-0 space-y-3 overflow-y-auto p-5 text-sm">
         <p role="alert">{query.error.message}</p>
         <div className="flex flex-wrap items-center gap-4">
+          {plate !== "all" && <Button size="sm" onClick={() => setPlate("all")}>All plates</Button>}
           <Button size="sm" onClick={refresh}>Try again</Button>
           <a className="underline" href={api.fileDownloadUrl(id)} download={filename}>Download original</a>
         </div>

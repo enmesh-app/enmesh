@@ -74,7 +74,7 @@ No step starts a print.
 5. In the slicer, review plate positions, colors and material assignments.
 6. Choose your printer and material presets before you slice.
 
-If the project already matches the slicer, Hub offers the original.
+If the whole project matches the slicer, Hub offers the original.
 For a different slicer, Hub prepares a separate copy and keeps the original intact.
 For modifiers that Hub cannot convert, open the original in its own slicer.
 Unknown source means the metadata contains no clear match.
@@ -94,6 +94,50 @@ Hub needs access to the model bytes.
 Remote NAS catalog entries and sliced G-code packages do not support conversion.
 The model and any containing archive must each fit within 128 MiB.
 For unsupported projects, use Download to keep the original.
+
+### Choose a plate
+
+For a project with several plates, open All plates.
+Choose a plate by name or number.
+If any copy lacks a plate, Hub offers only the whole project.
+Hub keeps the original coordinates in the separate file.
+Arrange the parts inside the target bed before you slice.
+
+The two views show the same scale from above.
+Each box marks the space around a part.
+Hub reads the prepared file and compares it with the source.
+Amber marks a difference.
+Expand the list below the views to read changes to placement, plate, paint or material assignments.
+For large projects, Hub compares the first 200 copies.
+
+### Match local presets
+
+1. Export printer and material presets from your target slicer.
+2. In the report, expand Match local presets.
+3. Choose OrcaSlicer or Bambu Studio JSON files or a PrusaSlicer INI bundle.
+4. For each source entry, choose a target preset.
+5. Review unknown values in the slicer.
+6. Select Approve mapping for each match you want to keep.
+7. Select Download approved mappings.
+8. Use the list to select the presets in your slicer.
+
+Preset files stay in your browser.
+Hub blocks duplicate names and known material conflicts.
+Approval records names only.
+It does not change machine commands or establish that the part fits your printer.
+
+### Prepare several projects
+
+1. In Files, select up to 20 model 3MFs.
+2. Select Prepare 3MFs.
+3. Choose a target slicer.
+4. Select Prepare.
+5. For each result, select Review file and download the file you need.
+
+Hub prepares one project at a time.
+If a file fails, select Retry for that file.
+Closing the dialog stops the batch after the current project.
+These actions never start a print.
 
 ## Connect a printer
 

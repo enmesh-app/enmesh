@@ -93,7 +93,7 @@ function parseAndVerifySlicerToken(
   if (!UuidSchema.safeParse(orgId).success) {
     return null;
   }
-  const project = /^p1-(orcaslicer|bambustudio|prusaslicer)-[a-f0-9]{64}-[a-f0-9]{64}$/.test(formatCode);
+  const project = /^p1-(orcaslicer|bambustudio|prusaslicer)-(?:[1-9][0-9]{0,9}-)?[a-f0-9]{64}-[a-f0-9]{64}$/.test(formatCode);
   if (!project && formatCode !== "3mf" && formatCode !== "orig") {
     return null;
   }
@@ -226,8 +226,10 @@ filePublicDownloadRoutes.get("/:id/dl/:token/:filename", async (c) => {
       if (entry.format !== "3mf" || isGcodeFile(entry) || entry.category === "archive") {
         return c.json({ error: "The project changed. Prepare it again." }, 409);
       }
-      const target = ProjectSlicerSchema.parse(project.split("-")[1]);
-      const { bytes } = await prepareProject(driver, entry, target, project);
+      const parts = project.split("-");
+      const target = ProjectSlicerSchema.parse(parts[1]);
+      const plateId = parts.length === 5 ? Number(parts[2]) : undefined;
+      const { bytes } = await prepareProject(driver, entry, target, project, plateId);
       return new Response(new Uint8Array(bytes), {
         headers: {
           "Content-Type": "model/3mf",
@@ -718,7 +720,7 @@ fileRoutes.post("/:id/prepare-3mf", async (c) => {
   const id = UuidSchema.safeParse(c.req.param("id"));
   const input = PrepareProjectSchema.safeParse(await c.req.json().catch(() => null));
   if (!id.success || !input.success) return c.json({ error: "Choose a 3MF file and slicer." }, 400);
-  const target = input.data.slicer;
+  const { slicer: target, plateId } = input.data;
   const [row] = await withOrgTx(orgId, (tx) =>
     tx.select({ entry: fileEntries, source: storageSources }).from(fileEntries)
       .innerJoin(storageSources, and(eq(storageSources.orgId, orgId), eq(storageSources.id, fileEntries.storageSourceId)))
@@ -729,8 +731,9 @@ fileRoutes.post("/:id/prepare-3mf", async (c) => {
     return c.json({ error: "Choose a model 3MF before slicing." }, 422);
   }
   try {
-    const { bytes, report, format, cached } = await prepareProject(createStorageDriver(source), entry, target);
-    const filename = (report.original ? path.basename(entry.filename) : replaceExtension(entry.filename, "-" + target + ".3mf"))
+    const { bytes, report, format, cached } = await prepareProject(createStorageDriver(source), entry, target, undefined, plateId);
+    const suffix = plateId ? `-plate-${plateId}-${target}.3mf` : `-${target}.3mf`;
+    const filename = (report.original ? path.basename(entry.filename) : replaceExtension(entry.filename, suffix))
       .replace(/[^\w.\- ()+]/g, "_");
     const expiresAt = new Date(Date.now() + 300_000);
     const links = [0, 1].map(() => {

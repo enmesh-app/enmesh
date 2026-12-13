@@ -46,3 +46,39 @@ it("keeps original access on failure and retries without claiming a conversion f
   expect(screen.queryByText(/excludes support paint/)).toBeNull();
   prepare.mockRestore();
 });
+
+import { ProjectBatch } from "./ProjectBatch.js";
+import { differences } from "./ProjectComparison.js";
+import { presets } from "./ProjectPresets.js";
+import type { LayoutItem } from "@enmesh/shared";
+
+it("compares the reported positions, plate, paint and assignments", () => {
+  const item: LayoutItem = { object: 1, name: "base", printable: true, slots: [1], plate: 1,
+    bounds: [0, 1, 3, 4], transform: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], paint: "a", assignment: "b" };
+  expect(differences(item, item)).toEqual([]);
+  expect(differences(item, { ...item, plate: null, bounds: [0, 2, 3, 4], paint: "b", assignment: "c" }))
+    .toEqual(["Plate 1 to unknown", "Placement changed", "Paint changed", "Material, color or slot changed"]);
+});
+
+it("reads local profile names and material identity without commands", () => {
+  expect(presets('[printer:Home]\nstart_gcode = DROP\n[filament:Basic]\n[print:Fast]'))
+    .toEqual([{ kind: "printer", name: "Home" }, { kind: "material", name: "Basic" }]);
+  expect(presets('{"name":"Black","type":"filament","filament_type":["PLA"],"start_gcode":"DROP"}'))
+    .toEqual([{ kind: "material", name: "Black", material: "PLA" }]);
+  expect(() => presets('{"type":"process","name":"Quality"}')).toThrow();
+});
+
+it("continues after an error and retries just the failed project", async () => {
+  const prepare = vi.spyOn(api, "prepareProject").mockRejectedValueOnce(new Error("Busy")).mockResolvedValue(fixture);
+  render(<ProjectBatch files={[{ id: "a", filename: "base" }, { id: "b", filename: "lid" }]} close={() => {}} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("combobox"));
+  await user.click(await screen.findByRole("option", { name: "PrusaSlicer" }));
+  await user.click(screen.getByText("Prepare 2 files"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Busy");
+  expect(await screen.findByText("Review file")).toBeVisible();
+  await user.click(screen.getByText("Retry"));
+  expect(await screen.findAllByText("Review file")).toHaveLength(2);
+  expect(prepare.mock.calls.map(([id]) => id)).toEqual(["a", "b", "a"]);
+  prepare.mockRestore();
+});

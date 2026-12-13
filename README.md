@@ -59,6 +59,10 @@ You can also upload the [sample STL](docs/assets/enmesh-gear.stl?raw=true) to th
 
 ## Choose a slicer
 
+In Hub, choose one plate or prepare up to 20 projects for the same slicer.
+Compare part positions, paint and material assignments before you open a copy.
+[Match your local presets](https://enmesh.app/docs/print-queue/#match-local-presets) and download the names you approve.
+
 Studio runs OrcaSlicer or PrusaSlicer locally.
 We recommend OrcaSlicer for its preset browser.
 You can also export STL for Bambu Studio, Cura or another desktop slicer without installing a slicer on the server.

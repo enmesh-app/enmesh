@@ -55,6 +55,7 @@ import {
   User,
   Users,
 } from "lucide-react";
+import { ProjectBatch } from "./components/ProjectBatch.js";
 import { BulkFileEditor, SmartCollectionForm } from "./components/CatalogTools.js";
 import { DuplicateReview } from "./components/DuplicateReview.js";
 import { AuthScreen } from "./components/AuthScreen.js";
@@ -117,6 +118,7 @@ export function App() {
   const [collectionId, setCollectionId] = useState<string | null>(null);
   const [showCollectionForm, setShowCollectionForm] = useState(false);
   const [showBulkEditor, setShowBulkEditor] = useState(false);
+  const [batch, setBatch] = useState<FileEntryDto[]>([]);
   const [checkedFileIds, setCheckedFileIds] = useState<string[]>([]);
   const [showStorageModal, setShowStorageModal] = useState(false);
   const [showModelSetModal, setShowModelSetModal] = useState(false);
@@ -317,6 +319,7 @@ export function App() {
     return rawItems.filter((item) => !item.parentArchiveId);
   }, [rawItems, activeArchive, preferences.showArchiveContentsInline, searchQuery]);
 
+  const selectedProjects = rawItems.filter(item => checkedFileIds.includes(item.id) && item.format === "3mf" && !/\.gcode\.3mf$/i.test(item.filename));
   const columns =
     preferences.gridDensity === "compact" ? 5 : preferences.gridDensity === "spacious" ? 3 : 4;
 
@@ -357,6 +360,7 @@ export function App() {
     setPackTarget(null);
     setSelectedFile(null);
     setActiveStorageId(null);
+    setBatch([]);
     setCheckedFileIds([]);
     setCollectionId(null);
     setShowCollectionForm(false);
@@ -941,9 +945,12 @@ export function App() {
               </div>
             )}
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {tab === "files" && activeOrg?.role !== "viewer" && checkedFileIds.length > 0 && (
                 <>
+                {selectedProjects.length > 0 && <Button size="sm" variant="secondary" onClick={() => setBatch(selectedProjects)}>
+                  Prepare 3MFs ({selectedProjects.length})
+                </Button>}
                 <Button size="sm" variant="secondary" onClick={() => setShowBulkEditor(true)}>Edit selected ({checkedFileIds.length})</Button>
                 <Button size="sm" variant="secondary" onClick={() => setShowModelSetModal(true)}>
                   <Layers className="size-3.5" aria-hidden="true" />
@@ -1387,6 +1394,7 @@ export function App() {
           setCheckedFileIds([]);
           setShowCollectionForm(false);
         }} />}
+      {batch.length > 0 && <ProjectBatch files={batch} close={() => setBatch([])} />}
       {showBulkEditor && <BulkFileEditor ids={checkedFileIds} creators={creatorsQuery.data?.items ?? []}
         onClose={() => setShowBulkEditor(false)}
         onSave={() => {

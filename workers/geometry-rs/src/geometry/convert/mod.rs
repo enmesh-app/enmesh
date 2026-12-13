@@ -1,4 +1,5 @@
 //! Offline project conversion. Only rebuild known model data, never printer commands or presets.
+mod layout;
 mod metadata;
 mod model;
 mod output;
@@ -185,7 +186,7 @@ pub fn run(args: Vec<OsString>) -> Result<()> {
         println!("{USAGE}");
         return Ok(());
     }
-    let pipe = args.len() == 3 && args[2] == "--pipe";
+    let pipe = (3..=4).contains(&args.len()) && args[2] == "--pipe";
     ensure!((pipe || args.len() == 4) && args[0] == "--to", "{USAGE}");
     let target = match args[1].to_str() {
         Some("bambu") => Target::Bambu,
@@ -194,7 +195,12 @@ pub fn run(args: Vec<OsString>) -> Result<()> {
         _ => bail!("{USAGE}"),
     };
     if pipe {
-        return review::pipe(target);
+        return review::pipe(
+            target,
+            args.get(3)
+                .map(|arg| arg.to_string_lossy().parse())
+                .transpose()?,
+        );
     }
     let input = Path::new(&args[2]);
     let output = Path::new(&args[3]);

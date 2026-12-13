@@ -356,9 +356,9 @@ describe.skipIf(!dbAvailable)("Signed slicer tokens (#35) & Printbuddy handoff (
         format: "3mf", category: "mesh", sizeBytes: original.length,
       }).returning();
     });
-    const prepare = (slicer = "prusaslicer", key = orgAReadKey, id = model!.id) =>
+    const prepare = (slicer = "prusaslicer", key = orgAReadKey, id = model!.id, plateId?: number) =>
       app.request(`/api/v1/files/${id}/prepare-3mf`, { method: "POST",
-        headers: { "X-API-Key": key, "Content-Type": "application/json" }, body: JSON.stringify({ slicer }) });
+        headers: { "X-API-Key": key, "Content-Type": "application/json" }, body: JSON.stringify({ slicer, plateId }) });
     expect((await prepare("cura")).status).toBe(400);
     expect((await prepare("prusaslicer", orgBKey)).status).toBe(404);
     expect((await prepare("prusaslicer", orgAReadKey, stlFileId)).status).toBe(422);
@@ -392,6 +392,28 @@ describe.skipIf(!dbAvailable)("Signed slicer tokens (#35) & Printbuddy handoff (
     expect(orca.report.original).toBe(false);
     expect(await fs.readdir(folder)).toEqual(["fixture.3mf"]);
     expect(await fs.readFile(file)).toEqual(original);
+    const multi = buildZipArchive([
+      { ...entries[0]!, data: Buffer.from(entries[0]!.data.toString().replace("</build>",
+        '<item objectid="1" transform="1 0 0 0 1 0 0 0 1 30 0 0"/></build>')) },
+      { name: "Metadata/model_settings.config", data: Buffer.from(`<config>${[0,1].map(i =>
+        `<plate><metadata key="plater_id" value="${i+1}"/><model_instance><metadata key="object_id" value="1"/><metadata key="instance_id" value="${i}"/></model_instance></plate>`).join("")}</config>`) },
+    ]);
+    await fs.writeFile(file, multi);
+    const plate = (id: number) => prepare("bambustudio", orgAReadKey, model!.id, id);
+    expect((await plate(0)).status).toBe(400);
+    expect((await plate(3)).status).toBe(422);
+    const first = await (await plate(1)).json() as PreparedProject;
+    const second = await (await plate(2)).json() as PreparedProject;
+    expect(second.filename).toContain("-plate-2-");
+    expect(second.report).toMatchObject({ original: false, instances: 1, plates: 1 });
+    expect(second.report.layout?.after[0]?.bounds[0]).toBe(30);
+    expect(second.cached).toBe(false);
+    expect((await app.request(second.downloadPath.replace("bambustudio-2-", "bambustudio-1-"))).status).toBe(404);
+    expect((await app.request(second.downloadPath)).status).toBe(200);
+    expect((await (await plate(1)).json() as PreparedProject).cached).toBe(true);
+    expect(await fs.readFile(file)).toEqual(multi);
+    await fs.writeFile(file, original);
+    expect((await app.request(first.downloadPath)).status).toBe(409);
     const modified = buildZipArchive([...entries, {
       name: "Metadata/model_settings.config",
       data: Buffer.from('<config><object id="1"><part id="1" subtype="negative_part"/></object></config>'),

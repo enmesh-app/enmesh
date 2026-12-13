@@ -11,6 +11,7 @@ pub(super) struct Review {
     plates: Option<usize>,
     painted_faces: Option<usize>,
     filament_slots: Option<usize>,
+    layout: layout::Layout,
     warnings: Vec<String>,
 }
 
@@ -46,14 +47,23 @@ fn detect(files: &Files) -> Result<&'static str> {
 }
 
 pub(super) fn prepare(bytes: &[u8], target: Target) -> Result<(Vec<u8>, Review)> {
+    prepare_plate(bytes, target, None)
+}
+
+pub(super) fn prepare_plate(
+    bytes: &[u8],
+    target: Target,
+    plate: Option<u32>,
+) -> Result<(Vec<u8>, Review)> {
     let files = unpack(bytes)?;
     let source = detect(&files)?;
-    let original = matches!(
-        (source, target),
-        ("orcaslicer", Target::Orca)
-            | ("bambustudio", Target::Bambu)
-            | ("prusaslicer", Target::Prusa)
-    );
+    let original = plate.is_none()
+        && matches!(
+            (source, target),
+            ("orcaslicer", Target::Orca)
+                | ("bambustudio", Target::Bambu)
+                | ("prusaslicer", Target::Prusa)
+        );
     // The archive gates and source detection above are mandatory. Reading the
     // conversion model is only a best-effort summary for a native handoff.
     let inspection = model::read(&files).and_then(|mut project| {
@@ -66,6 +76,7 @@ pub(super) fn prepare(bytes: &[u8], target: Target) -> Result<(Vec<u8>, Review)>
             return Ok((bytes.to_vec(), Review {
                 source,
                 original,
+                layout: layout::Layout::default(),
                 objects: None,
                 instances: None,
                 plates: None,
@@ -76,6 +87,10 @@ pub(super) fn prepare(bytes: &[u8], target: Target) -> Result<(Vec<u8>, Review)>
         }
         Err(error) => return Err(error),
     };
+    let mut layout = layout::Layout::read(&mut project, &files);
+    if let Some(id) = plate {
+        layout::select(&mut project, id)?;
+    }
     let mut slots = HashSet::new();
     let mut painted_faces = 0;
     for object in project.objects.values() {
@@ -96,11 +111,13 @@ pub(super) fn prepare(bytes: &[u8], target: Target) -> Result<(Vec<u8>, Review)>
     } else {
         write_project(&mut project, target)?
     };
+    layout.compare(&mut project, &output, original)?;
     Ok((
         output,
         Review {
             source,
             original,
+            layout,
             objects: Some(project.objects.len()),
             instances: Some(project.instances.len()),
             plates: Some(project.plates.len()),
@@ -111,12 +128,16 @@ pub(super) fn prepare(bytes: &[u8], target: Target) -> Result<(Vec<u8>, Review)>
     ))
 }
 
-pub(super) fn pipe(target: Target) -> Result<()> {
+pub(super) fn pipe(target: Target, plate: Option<u32>) -> Result<()> {
     let mut bytes = Vec::new();
     std::io::stdin()
         .take(MAX_TOTAL + 1)
         .read_to_end(&mut bytes)?;
-    let (output, report) = prepare(&bytes, target)?;
+    let (output, report) = if plate.is_some() {
+        prepare_plate(&bytes, target, plate)?
+    } else {
+        prepare(&bytes, target)?
+    };
     serde_json::to_writer(std::io::stderr().lock(), &report)?;
     std::io::stdout().lock().write_all(&output)?;
     Ok(())
