@@ -258,6 +258,8 @@ export type PrintTarget = { fileEntryId: string; modelSetId?: never } |
   { modelSetId: string; fileEntryId?: never };
 export interface PrintBatchDto { id: string; name: string }
 export interface FilamentDto extends Omit<FilamentInput, "remainingGrams"> {
+  spoolmanId?: number | null;
+  spoolmanMissing?: boolean;
   id: string;
   remainingGrams: number | null;
 }
@@ -451,6 +453,9 @@ export const api = {
   listPrinters: () => apiFetch<PrinterDirectory>("/api/v1/printers"),
   addPrinter: (input: PrinterInput) => apiFetch<PrinterSummary>("/api/v1/printers", {
     method: "POST", body: JSON.stringify(input),
+  }),
+  syncSpoolman: (id: string) => apiFetch<{ synced: number }>(`/api/v1/printers/${id}/sync`, {
+    method: "POST", body: "{}",
   }),
   removePrinter: (id: string) => apiFetch<{ id: string }>(`/api/v1/printers/${id}`, { method: "DELETE" }),
   printerStatus: (id: string, signal: AbortSignal) =>

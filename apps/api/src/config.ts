@@ -17,6 +17,8 @@ export interface AppConfig {
   derivativesDir: string;
   allowedLibraryRoots: string[];
   printerOrigins: string;
+  bambuOrigins: string;
+  spoolmanOrigins: string;
   s3: {
     endpoint?: string;
     region: string;
@@ -67,6 +69,8 @@ export function loadConfig(): AppConfig {
     derivativesDir: path.resolve(process.env.ENMESH_DERIVATIVES_DIR ?? "./data/derivatives"),
     allowedLibraryRoots,
     printerOrigins: process.env.ENMESH_PRINTER_ORIGINS ?? "",
+    bambuOrigins: process.env.ENMESH_BAMBU_ORIGINS ?? "",
+    spoolmanOrigins: process.env.ENMESH_SPOOLMAN_ORIGINS ?? "",
     s3: {
       endpoint: process.env.S3_ENDPOINT || undefined,
       region: process.env.S3_REGION ?? "auto",

@@ -1997,7 +1997,7 @@ function IntegrationsSection({ onNotify }: { onNotify: (m: string) => void }) {
     mutationFn: () =>
       api.createIntegration({
         kind,
-        name: name || (kind === "printbuddy" ? "Printbuddy Fleet" : kind === "enmesh_studio" ? "Enmesh Studio" : "Spoolman"),
+        name: name || (kind === "printbuddy" ? "Printbuddy Fleet" : kind === "enmesh_studio" ? "Enmesh Studio" : "Custom Webhook"),
         baseUrl,
         apiKey: apiKey || undefined,
         enabled: true,
@@ -2036,8 +2036,7 @@ function IntegrationsSection({ onNotify }: { onNotify: (m: string) => void }) {
           Connected Integrations
         </h2>
         <p className="text-xs text-muted-foreground mt-1">
-          Wire Enmesh bidirectionally with Printbuddy (push-to-queue + print history), Enmesh
-          Studio, and Spoolman.
+          Connect Printbuddy and Enmesh Studio here. To import spools from Spoolman, open the Filament Library.
         </p>
       </div>
 
@@ -2121,7 +2120,6 @@ function IntegrationsSection({ onNotify }: { onNotify: (m: string) => void }) {
                     <SelectGroup>
                       <SelectItem value="printbuddy">Printbuddy (Fleet &amp; Slicer)</SelectItem>
                       <SelectItem value="enmesh_studio">Enmesh Studio (CAD Workbench)</SelectItem>
-                      <SelectItem value="spoolman">Spoolman (Filament Inventory)</SelectItem>
                       <SelectItem value="webhook">Custom Webhook</SelectItem>
                     </SelectGroup>
                   </SelectContent>

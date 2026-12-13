@@ -18,7 +18,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { DimensionsMm, ExtractedMeta, WorkspaceKeyProvider } from "@enmesh/shared";
+import type { DimensionsMm, ExtractedMeta, PrinterInput, WorkspaceKeyProvider } from "@enmesh/shared";
 
 const pgVector = customType<{ data: number[]; driverData: string; config: { dimensions: number } }>(
   {
@@ -86,12 +86,15 @@ export const workspacePrinters = pgTable("workspace_printers", {
   id: uuid("id").defaultRandom().primaryKey(),
   orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
-  kind: text("kind").$type<"moonraker">().notNull(),
+  kind: text("kind").$type<PrinterInput["kind"]>().notNull(),
+  username: text("username"),
+  serial: text("serial"),
+  syncRevision: integer("sync_revision").notNull().default(0),
   origin: text("origin").notNull(),
   encryptedKey: text("encrypted_key"),
 }, (t) => [
   uniqueIndex("workspace_printers_origin").on(t.orgId, t.origin),
-  check("workspace_printers_kind_check", sql`${t.kind} IN ('moonraker')`),
+  check("workspace_printers_kind_check", sql`${t.kind} IN ('moonraker', 'prusalink', 'bambu', 'spoolman')`),
 ]);
 
 export const workspaceProviderKeys = pgTable("workspace_provider_keys", {
@@ -593,9 +596,15 @@ export const filaments = pgTable(
     colorName: text("color_name").notNull(),
     colorHex: text("color_hex").notNull(),
     remainingGrams: doublePrecision("remaining_grams"),
+    spoolmanSource: text("spoolman_source"),
+    spoolmanId: integer("spoolman_id"),
+    spoolmanMissing: boolean("spoolman_missing").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("filaments_org_idx").on(t.orgId)],
+  (t) => [
+    index("filaments_org_idx").on(t.orgId),
+    uniqueIndex("filaments_spoolman_key").on(t.orgId, t.spoolmanSource, t.spoolmanId),
+  ],
 );
 
 export const printBatches = pgTable(

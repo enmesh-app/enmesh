@@ -11,6 +11,7 @@ import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { RERANK_SHORTLIST_LIMIT, type FetchLike, type SystemOneRequestBody } from "../ai/typesafe.js";
 import { licensePdf } from "../test/license-pdf.js";
+import * as inventory from "../integrations/spoolman.js";
 import { printerAdapters } from "../integrations/printers.js";
 import { createApp } from "../app.js";
 import { generateApiKey } from "../auth/better-auth.js";
@@ -1148,6 +1149,82 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       status.mockRestore();
       config.betterAuthSecret = savedSecret;
       config.printerOrigins = savedOrigins;
+    }
+  });
+
+  it("imports complete Spoolman snapshots by workspace and keeps local spool references", async () => {
+    const original = { spoolmanOrigins: config.spoolmanOrigins, betterAuthSecret: config.betterAuthSecret };
+    const origin = "http://192.168.7.9:7912";
+    const input = { kind: "spoolman", name: "Workshop", origin, apiKey: "fixture-only" };
+    const spool = { id: 12, filament: { name: "Sky", material: "PLA", color_hex: "123456FF", vendor: { name: "Test" } }, remaining_weight: 600 };
+    const read = vi.spyOn(inventory, "readSpools").mockResolvedValue({ spools: [spool, { ...spool, id: 13 }] });
+    const call = (path: string, method = "GET", body?: object, key = orgAFullKey) =>
+      app.request("/api/v1" + path, {
+        method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: body && JSON.stringify(body),
+      });
+    const add = async (path: string, body: object) => {
+      const res = await call(path, "POST", body);
+      expect(res.status).toBe(201);
+      return (await res.json() as { id: string }).id;
+    };
+    const list = async (key = orgAFullKey) => (await (await call("/filaments", "GET", undefined, key)).json() as {
+      items: { id: string; spoolmanId: number | null }[];
+    }).items;
+    try {
+      config.betterAuthSecret = crypto.randomBytes(32).toString("hex");
+      config.spoolmanOrigins = orgAId + "=" + origin;
+      const manual = await add("/filaments", { brand: "Test", material: "PLA", colorName: "Sky", colorHex: "#123456", remainingGrams: 45 });
+      const path = "/printers/" + await add("/printers", input);
+      expect((await call(path + "/status")).status).toBe(400);
+      expect((await call(path + "/sync", "POST", {}, orgAReadKey)).status).toBe(403);
+      expect((await call(path + "/sync", "POST", {}, orgBFullKey)).status).toBe(404);
+      expect((await app.request("/api/v1" + path + "/sync", { method: "POST", headers: { "X-API-Key": orgAFullKey } })).status).toBe(415);
+      expect(read).not.toHaveBeenCalled();
+      expect(await (await call(path + "/sync", "POST")).json()).toEqual({ synced: 2 });
+      expect(read).toHaveBeenCalledWith({ orgId: orgAId, origin, apiKey: input.apiKey });
+      const first = await list();
+      expect(first).toHaveLength(3);
+      expect(first[0]).not.toHaveProperty("spoolmanSource");
+      expect(await list(orgBFullKey)).toEqual([]);
+      const local = first.find(row => row.spoolmanId === spool.id)!;
+      expect(local).toMatchObject({ colorHex: "#123456", remainingGrams: 600, spoolmanMissing: false });
+      expect((await call("/filaments/" + local.id, "PATCH", { remainingGrams: 1 })).status).toBe(404);
+      const [file] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values({
+        orgId: orgAId, storageSourceId: orgARoSourceId, filename: "spool.stl",
+        relativePath: "spool.stl", format: "stl", category: "model",
+      }).returning({ id: fileEntries.id }));
+      const item = await add("/print-queue", { fileEntryId: file!.id, filamentId: local.id, quantity: 1 });
+      read.mockResolvedValueOnce({ error: "incomplete" });
+      expect((await call(path + "/sync", "POST")).status).toBe(502);
+      expect(await list()).toEqual(first);
+      await call(path, "DELETE");
+      const reconnect = "/printers/" + await add("/printers", input);
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      read.mockClear().mockImplementationOnce(async () => {
+        await gate;
+        return { spools: [] };
+      });
+      const slow = call(reconnect + "/sync", "POST");
+      await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+      read.mockResolvedValueOnce({ spools: [{ ...spool, remaining_weight: 333.5 }] });
+      expect((await call(reconnect + "/sync", "POST")).status).toBe(200);
+      release();
+      expect((await slow).status).toBe(409);
+      expect(await list()).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: manual, remainingGrams: 45 }),
+        expect.objectContaining({ id: local.id, remainingGrams: 333.5, spoolmanMissing: false }),
+        expect.objectContaining({ spoolmanId: 13, remainingGrams: null, spoolmanMissing: true }),
+      ]));
+      expect(await (await call("/print-queue")).json()).toMatchObject({ items: [{ id: item, filamentId: local.id }] });
+      await call(reconnect, "DELETE");
+      await call("/print-queue/" + item, "DELETE");
+      for (const row of first) await call("/filaments/" + row.id, "DELETE");
+      await withOrgTx(orgAId, tx => tx.delete(fileEntries).where(eq(fileEntries.id, file!.id)));
+    } finally {
+      Object.assign(config, original);
+      read.mockRestore();
     }
   });
 

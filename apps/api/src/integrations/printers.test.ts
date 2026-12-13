@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readSpools } from "./spoolman.js";
 import http from "node:http";
 import { once } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +12,7 @@ vi.mock("node:dns", () => ({
   },
 }));
 
+const savedInventory = config.spoolmanOrigins;
 const saved = config.printerOrigins;
 const origin = "http://192.168.7.4:7125";
 const orgId = "workshop";
@@ -34,6 +37,7 @@ async function mockPrinter(handler: http.RequestListener) {
 }
 
 afterEach(async () => {
+  config.spoolmanOrigins = savedInventory;
   config.printerOrigins = saved;
   vi.restoreAllMocks();
   if (server) {
@@ -108,5 +112,67 @@ describe("Moonraker status", () => {
     await mockPrinter(req => req.socket.destroy());
     expect(await read()).toEqual({ state: "offline" });
     expect(http.get).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("PrusaLink status", () => {
+  it("reads progress with an API key and ignores details from a different job", async () => {
+    const calls: unknown[] = [];
+    let jobId = 7;
+    await mockPrinter((req, res) => {
+      calls.push([req.method, req.url, req.headers["x-api-key"]]);
+      res.end(JSON.stringify(req.url === "/api/v1/status"
+        ? { printer: { state: "PRINTING" }, job: { id: 7, progress: 37.5 } }
+        : { id: jobId, file: { display_name: "parts/bearing.gcode" } }));
+    });
+    const status = () => printerAdapters.prusalink.status({ orgId, origin, apiKey });
+    expect(await status()).toEqual({ state: "printing", progress: 0.375, filename: "bearing.gcode" });
+    expect(calls).toEqual([["GET", "/api/v1/status", apiKey], ["GET", "/api/v1/job", apiKey]]);
+    jobId++;
+    expect(await status()).toEqual({ state: "printing", progress: 0.375 });
+  });
+
+  it("answers a Digest challenge without sending the password as an API key", async () => {
+    const calls: http.IncomingHttpHeaders[] = [];
+    await mockPrinter((req, res) => {
+      calls.push(req.headers);
+      if (!req.headers.authorization) {
+        return res.writeHead(401, { "WWW-Authenticate": 'Digest realm="Prusa", nonce="abc", qop="auth", algorithm=MD5' }).end();
+      }
+      res.end(JSON.stringify({ printer: { state: "READY" } }));
+    });
+    expect(await printerAdapters.prusalink.status({ orgId, origin, apiKey, username: "maker" })).toEqual({ state: "ready" });
+    expect(calls).toHaveLength(2);
+    expect(JSON.stringify(calls)).not.toContain(apiKey);
+    const auth = calls[1]!.authorization!;
+    const cnonce = /cnonce="(\w+)"/.exec(auth)![1]!;
+    const md5 = (s: string) => createHash("md5").update(s).digest("hex");
+    // Fixed HA1 for the test user, realm and password in this Digest challenge.
+    const expected = md5(["cb3441eb2affb3225e49a3520accc9ce", "abc", "00000001", cnonce, "auth", md5("GET:/api/v1/status")].join(":"));
+    expect(auth).toContain('response="' + expected + '"');
+  });
+});
+
+describe("Spoolman inventory", () => {
+  it("requires separate approval and reads all pages before returning active spools", async () => {
+    const calls: unknown[] = [];
+    let mode = "ok";
+    await mockPrinter((req, res) => {
+      const next = req.url?.endsWith("offset=1");
+      calls.push([req.method, req.url, req.headers["x-api-key"]]);
+      if (next && mode === "fail") return res.writeHead(503).end();
+      res.setHeader("X-Total-Count", "2");
+      res.end(JSON.stringify([{ id: next && mode !== "duplicate" ? 2 : 1, archived: !!next, filament: {} }]));
+    });
+    const readInventory = () => readSpools({ orgId, origin, apiKey });
+    expect(await readInventory()).toEqual({ error: "blocked" });
+    config.spoolmanOrigins = orgId + "=" + origin;
+    expect(await readInventory()).toEqual({ spools: [{ id: 1, archived: false, filament: {} }] });
+    expect(calls).toEqual([0, 1].map(offset =>
+      ["GET", "/api/v1/spool?allow_archived=false&sort=id:asc&limit=100&offset=" + offset, apiKey]));
+    mode = "fail";
+    expect(await readInventory()).toEqual({ error: "unavailable" });
+    mode = "duplicate";
+    expect(await readInventory()).toEqual({ error: "incomplete" });
   });
 });

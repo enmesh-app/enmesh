@@ -4,6 +4,7 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input } 
 import type { FilamentInput, PlateMetadata } from "@enmesh/shared";
 import { Plus, CircleDot } from "lucide-react";
 import { api, type FilamentDto } from "../../lib/api.js";
+import { PrinterFleet } from "./PrinterFleet.js";
 import { PrintSelect, RemovePrintRecord } from "./PrintControls.js";
 
 function FilamentEditor({
@@ -93,6 +94,7 @@ export function FilamentLibrary({
           {canWrite && <Button size="sm" onClick={() => { save.reset(); setEditor("new"); }}><Plus className="size-4" /> Add filament</Button>}
         </div>
       </header>
+      <PrinterFleet orgId={orgId} inventory />
       {query.isPending && <p role="status" className="py-4 text-sm text-muted-foreground">Loading filaments…</p>}
       {query.isError && <p role="alert" className="py-4 text-sm text-destructive">Could not load the Filament Library.</p>}
       {query.isSuccess && !query.data.items.length && (
@@ -105,12 +107,15 @@ export function FilamentLibrary({
             <div className="min-w-32 flex-1">
               <h2 className="break-words text-sm font-medium">{spool.colorName}</h2>
               <p className="text-xs text-muted-foreground">{spool.brand} {spool.material}</p>
+              {spool.spoolmanId != null && <p className="text-xs text-muted-foreground">
+                Spoolman #{spool.spoolmanId}{spool.spoolmanMissing && " · Missing from the latest sync"}
+              </p>}
             </div>
             <span className="font-mono text-xs text-muted-foreground">
               {spool.remainingGrams === null ? "Weight unknown" : `${spool.remainingGrams} g remaining`}
             </span>
             {canWrite && <div className="flex gap-1">
-              <Button variant="ghost" size="sm" onClick={() => { save.reset(); setEditor(spool); }}>Edit</Button>
+              {spool.spoolmanId == null && <Button variant="ghost" size="sm" onClick={() => { save.reset(); setEditor(spool); }}>Edit</Button>}
               <Button variant="ghost" size="sm" onClick={() => { deletion.reset(); setRemove(spool); }}>Remove</Button>
             </div>}
           </li>
