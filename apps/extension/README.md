@@ -30,8 +30,9 @@ Capture can record a noncommercial license as personal use only. It keeps commer
 1. Set `TYPESAFE_API_KEY` on the Hub server.
 2. Set `ENMESH_TYPESAFE_CAPTURE_SELECTION=true` on the Hub server.
 3. Restart Hub.
-4. In Capture, open Source and rights.
-5. Click Suggest metadata with Jev.
+4. In Hub, turn on AI for the workspace.
+5. In Capture, open Source and rights.
+6. Click Suggest metadata with Jev.
 
 When you click the button, Hub sends candidate titles and creator names to TypeSafe. It includes where each candidate appeared on the page.
 Capture shows model tier labels for review without sending them to TypeSafe. Review your license before you change usage rights.

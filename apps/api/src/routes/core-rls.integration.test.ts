@@ -2141,7 +2141,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     }
   }, 45_000);
 
-  it("limits Capture keys and commits a chunked model with source and rights once", async () => {
+  async function createCaptureClient() {
     const keyPayload = await app.request("/api/v1/api-keys", {
       method: "POST",
       headers: { "X-API-Key": orgAFullKey, "Content-Type": "application/json" },
@@ -2149,11 +2149,42 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     });
     expect(keyPayload.status).toBe(201);
     const { key } = await keyPayload.json() as { key: string };
-    const requested = (url: string, init: RequestInit = {}) => {
+    return (url: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers);
       headers.set("X-API-Key", key);
       return app.request(url, { ...init, headers });
     };
+  }
+
+  it("requires workspace AI consent before sending Capture candidates", async () => {
+    const requested = await createCaptureClient();
+    const suggest = () => requested("/api/v1/storage/captures/suggestions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ titles: ["Fixture bracket"], creators: [], merchantLabels: [] }),
+    });
+    const previous = { ...config.typesafe };
+    const provider = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 503 }));
+    try {
+      Object.assign(config.typesafe, { apiKey: "fixture", baseUrl: "https://fixture.invalid", captureSelectionEnabled: true });
+      for (const aiEnabled of [false, true, false]) {
+        await withOrgTx(orgAId, tx => tx.insert(workspaceSettings).values({ orgId: orgAId, settingsJson: { aiEnabled } })
+          .onConflictDoUpdate({ target: workspaceSettings.orgId, set: { settingsJson: { aiEnabled } } }));
+        provider.mockClear();
+        const response = await suggest();
+        expect(provider).toHaveBeenCalledTimes(aiEnabled ? 1 : 0);
+        if (aiEnabled) expect(response.status).toBe(502);
+        else expect(await response.json()).toEqual({ enabled: false });
+      }
+    } finally {
+      provider.mockRestore();
+      Object.assign(config.typesafe, previous);
+      await withOrgTx(orgAId, tx => tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgAId)));
+    }
+  });
+
+  it("limits Capture keys and commits a chunked model with source and rights once", async () => {
+    const requested = await createCaptureClient();
     const me = await requested("/api/v1/auth/me");
     expect(await me.json()).toMatchObject({ activeOrgId: orgAId, canCapture: true, organizations: [{ id: orgAId }] });
     expect((await requested("/api/v1/files")).status).toBe(403);
