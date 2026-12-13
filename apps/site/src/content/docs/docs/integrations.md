@@ -16,6 +16,13 @@ Studio uses the `/upload` and `/models` routes with a key that includes the `upl
 
 ## 2. Desktop Slicer Handoffs
 
+In Hub, choose Default desktop slicer in Settings.
+To switch for one file, use the arrow beside Open in.
+Your system needs an application that accepts the link.
+If the application does not open, select Download and import the file manually.
+
+[Compare desktop links, local slicing and file exchange](/docs/print-queue/#slicer-compatibility).
+
 Desktop slicers fetch files outside your browser session. Enmesh Hub mints single-use 5-minute download tokens (`POST /api/v1/files/:id/slicer-token`, [issue #35](https://github.com/enmesh-app/enmesh/issues/35)) and serves `GET /api/v1/files/:id/dl/:token/:filename`. Bambu Studio and OrcaSlicer handoffs can request `?format=3mf` to wrap `.stl` meshes into `.3mf` on the fly without touching disk.
 
 ## 3. Enmesh Hub to Printbuddy (Push Handoff)

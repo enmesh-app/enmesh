@@ -16,7 +16,7 @@ For a members-only page, use your signed-in browser to download the file.
 ## Design and slice in Studio
 
 [Enmesh Studio](/docs/studio/) lets you [sketch a part](/docs/studio/design-workspace/) or open a SolidCraft or STEP file without a Hub connection.
-Inspect each body and choose one body or a whole plate for OrcaSlicer.
+Inspect each body and send one body or the whole plate to [your slicer](/docs/print-queue/#slicer-compatibility).
 You can [save a revision to Hub](/docs/studio/integrations/) for later use.
 
 ## Plan a batch

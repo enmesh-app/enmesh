@@ -1,6 +1,6 @@
 ---
 title: Enmesh Studio
-description: Sketch parts without AI, inspect assemblies and review slices from OrcaSlicer.
+description: Sketch parts without AI, inspect assemblies and review G-code from your slicer.
 ---
 
 [Draw a part](/docs/studio/design-workspace/) and change its dimensions without an AI service.
@@ -10,23 +10,24 @@ An optional assistant can turn a description into an editable part.
 
 ## Quick start
 
-Install Python 3.11 or later, the SolidCraft CLI, and OrcaSlicer.
+Install Python 3.11 or later and the SolidCraft CLI.
 Studio uses these independent tools under their own licenses.
 
 Clone the [Studio repository](https://github.com/enmesh-app/enmesh-studio).
-Replace the data directory and OrcaSlicer paths with your own paths.
+Replace the data path with a private directory.
 
 ```bash
 git clone https://github.com/enmesh-app/enmesh-studio.git
 cd enmesh-studio
 python3 -m workbench \
   --data-dir /path/to/studio-data \
-  --orca /path/to/OrcaSlicer \
   --port 8765
 ```
 
 Open [Studio on this computer](http://127.0.0.1:8765/).
-Add a [slicing profile](/docs/studio/configuration/) before you prepare a slice.
+You can start with [desktop file exchange](/docs/studio/design-workspace/#use-a-desktop-slicer) and no slicer on the server.
+To slice inside Studio, [configure OrcaSlicer or PrusaSlicer](/docs/studio/configuration/#local-slicers).
+[Compare slicers](/docs/print-queue/#slicer-compatibility) before you choose.
 
 ## Make a mounting plate without AI
 
@@ -44,7 +45,7 @@ Undo reverses a drag.
 The preview does not save your changes.
 
 Select a revision to download the SolidCraft document, STEP file or STL mesh.
-To prepare G-code, select Prepare slice and choose a profile.
+Select Prepare slice and choose a local profile or Desktop slicer · file exchange.
 Review the report before you print.
 
 The [sketch editor](/docs/studio/design-workspace/#edit-features) also supports custom polygons, rectangles and circles.
@@ -72,9 +73,11 @@ Hub keeps the prior review and your print progress.
 2. Select Preview model.
 3. Select Prepare slice.
 4. Under Parts to slice, choose a body or Entire plate.
-5. Review the dimensions and select a slicer profile.
-6. Select Slice selection.
-7. Inspect the G-code and review report.
+5. Review the dimensions.
+6. For a desktop slicer, select Export selection as STL.
+
+For local slicing, choose a profile and select Slice selection.
+Inspect the G-code and review report.
 
 The [assembly preview](/docs/studio/design/#slice-an-assembly) shows the whole model.
 Plate export keeps the relative positions of all bodies.

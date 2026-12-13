@@ -13,7 +13,7 @@ Capture saves downloads to a Hub workspace.
 | --- | --- |
 | Browse an existing model collection | [Set up Hub with Docker Compose](/docs/getting-started/) |
 | Save a model from a website | [Install Capture and pair it with Hub](/docs/capture/) |
-| Measure an assembly or prepare a slice | [Run Studio with SolidCraft and OrcaSlicer](/docs/studio/) |
+| Measure an assembly or prepare a slice | [Start Studio and choose a slicer](/docs/studio/) |
 | Return to an unfinished project | [Resume a build](/docs/capture/#resume-a-build) |
 | Plan a batch or move a 3MF project between slicers | [Use Print Queue and the conversion tool](/docs/print-queue/) |
 
