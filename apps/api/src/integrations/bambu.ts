@@ -36,13 +36,18 @@ function readReport(payload: string, key: string): PrinterStatus | undefined {
 
 export const bambu: PrinterAdapter = {
   async status({ orgId, origin, apiKey, serial }) {
-    const pin = approvedBambu(orgId).get(origin);
-    if (!pin || !apiKey || !serial || !/^[a-zA-Z0-9]{6,32}$/.test(serial)) return { state: "blocked" };
+    const certificate = approvedBambu(orgId).get(origin);
+    if (!certificate || !apiKey || !serial || !/^[a-zA-Z0-9]{6,32}$/.test(serial)) return { state: "blocked" };
     const topic = "device/" + serial;
     return new Promise<PrinterStatus>(resolve => {
-      // The LAN broker has a device-specific certificate. Compare the operator's
-      // exact certificate pin before sending any MQTT bytes, including credentials.
-      const socket = tls.connect({ host: new URL(origin).hostname, port: 8883, rejectUnauthorized: false });
+      // The device certificate identifies this broker instead of a DNS name.
+      // Validate the chain against that certificate and require an exact match.
+      const socket = tls.connect({
+        host: new URL(origin).hostname, port: 8883,
+        ca: certificate.toString(), allowPartialTrustChain: true, rejectUnauthorized: true,
+        checkServerIdentity: (_host, peer) => peer.fingerprint256 === certificate.fingerprint256
+          ? undefined : new Error("Unexpected Bambu certificate."),
+      });
       const timer = setTimeout(() => finish({ state: "offline" }), 7000);
       let stage: "tls" | "auth" | "subscribe" | "report" | "done" = "tls";
       function finish(status: PrinterStatus) {
@@ -51,11 +56,10 @@ export const bambu: PrinterAdapter = {
         socket.destroy();
         resolve(status);
       }
-      socket.once("error", () => finish({ state: "offline" }));
+      socket.once("error", () => finish({ state: socket.authorizationError ? "blocked" : "offline" }));
       socket.once("close", () => finish({ state: "offline" }));
       socket.once("secureConnect", () => {
-        const actual = socket.getPeerCertificate().fingerprint256?.replaceAll(":", "").toLowerCase();
-        if (actual !== pin) return finish({ state: "blocked" });
+        if (!socket.authorized) return finish({ state: "blocked" });
         stage = "auth";
         socket.write(mqtt.generate({
           cmd: "connect", protocolVersion: 4, clean: true, keepalive: 15,

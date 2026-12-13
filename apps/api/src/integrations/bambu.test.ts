@@ -1,3 +1,4 @@
+import { X509Certificate } from "node:crypto";
 import { EventEmitter } from "node:events";
 import tls from "node:tls";
 import mqtt, { type Packet } from "mqtt-packet";
@@ -7,15 +8,15 @@ import { bambu } from "./bambu.js";
 
 const original = config.bambuOrigins;
 const origin = "mqtts://192.168.7.6:8883";
-const pin = "af".repeat(32);
+const trusted = new X509Certificate(tls.rootCertificates[0]!);
 const connection = { origin, orgId: "workshop", serial: "ABC123", apiKey: "fixture-code" };
 
-function broker(fingerprint256 = pin, returnCode = 0) {
-  config.bambuOrigins = "workshop=" + origin + "#" + pin;
+function broker(fingerprint256 = trusted.fingerprint256, returnCode = 0) {
+  config.bambuOrigins = "workshop=" + origin + "#" + trusted.raw.toString("base64");
   const sent: Packet[] = [];
   const parser = mqtt.parser();
   const socket = Object.assign(new EventEmitter(), {
-    getPeerCertificate: () => ({ fingerprint256 }),
+    authorized: false, authorizationError: undefined as Error | undefined,
     destroy: vi.fn(),
     write: (data: Buffer) => parser.parse(data),
   });
@@ -34,8 +35,12 @@ function broker(fingerprint256 = pin, returnCode = 0) {
       }
     });
   });
-  vi.spyOn(tls, "connect").mockImplementation((() => {
-    queueMicrotask(() => socket.emit("secureConnect"));
+  vi.spyOn(tls, "connect").mockImplementation(((options: tls.ConnectionOptions) => {
+    expect(options).toMatchObject({ ca: trusted.toString(), rejectUnauthorized: true, allowPartialTrustChain: true });
+    socket.authorizationError = options.checkServerIdentity!("192.168.7.6", { fingerprint256 } as tls.PeerCertificate);
+    socket.authorized = !socket.authorizationError;
+    queueMicrotask(() => socket.authorizationError
+      ? socket.emit("error", socket.authorizationError) : socket.emit("secureConnect"));
     return socket;
   }) as unknown as typeof tls.connect);
   return sent;
@@ -56,7 +61,7 @@ describe("Bambu LAN", () => {
   });
 
   it("stops after a rejected access code", async () => {
-    const sent = broker(pin, 5);
+    const sent = broker(undefined, 5);
     expect(await bambu.status(connection)).toEqual({ state: "unauthorized" });
     expect(sent).toHaveLength(1);
   });

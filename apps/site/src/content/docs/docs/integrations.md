@@ -134,25 +134,33 @@ If the active filename is absent, Hub requests `/api/v1/job`.
 ### Bambu LAN
 
 Hub uses MQTT over TLS on port 8883.
-A fingerprint identifies the TLS certificate of one printer.
-Use a trusted source to get the SHA-256 fingerprint of your printer certificate.
+Hub trusts only the public certificate for the selected printer.
+Get that certificate from a trusted source. Never use a private key.
 
-1. On the Hub server, set `ENMESH_BAMBU_ORIGINS`.
-2. Replace the example workspace ID, private IPv4 address, and fingerprint with your values.
+1. Save the printer certificate as `printer.pem` on a computer with OpenSSL.
+2. Convert the certificate to one line of Base64 text.
 
-```dotenv
-ENMESH_BAMBU_ORIGINS=ba759108-e102-4d17-9732-805ab765f9c0=mqtts://192.168.1.43:8883#0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+```sh
+openssl x509 -in printer.pem -outform DER | openssl base64 -A
 ```
 
-3. Restart the Hub API.
-4. In Print Queue, select Connect printer.
-5. Select Bambu LAN and enter a printer name.
-6. Select the approved address.
-7. Enter the printer serial number and LAN access code.
-8. Select Connect printer.
+3. On the Hub server, set `ENMESH_BAMBU_ORIGINS`.
+4. Replace the example workspace ID and private IPv4 address.
+5. Replace `CERTIFICATE` with the complete output from step 2.
+
+```dotenv
+ENMESH_BAMBU_ORIGINS=ba759108-e102-4d17-9732-805ab765f9c0=mqtts://192.168.1.43:8883#CERTIFICATE
+```
+
+6. Restart the Hub API.
+7. In Print Queue, select Connect printer.
+8. Select Bambu LAN and enter a printer name.
+9. Select the approved address.
+10. Enter the printer serial number and LAN access code.
+11. Select Connect printer.
 
 If the certificate changes, Hub blocks the connection before it sends the access code.
-Make sure that the new certificate belongs to the printer before you update the fingerprint.
+Make sure that the new certificate belongs to the printer before you replace the saved certificate.
 Hub requests a status report with `pushall`. It sends no print commands.
 
 ## 8. Import active spools from Spoolman

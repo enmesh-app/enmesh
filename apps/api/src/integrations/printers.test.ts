@@ -147,7 +147,8 @@ describe("PrusaLink status", () => {
     const auth = calls[1]!.authorization!;
     const cnonce = /cnonce="(\w+)"/.exec(auth)![1]!;
     const md5 = (s: string) => createHash("md5").update(s).digest("hex");
-    const expected = md5([md5("maker:Prusa:" + apiKey), "abc", "00000001", cnonce, "auth", md5("GET:/api/v1/status")].join(":"));
+    // Fixed HA1 for the test user, realm and password in this Digest challenge.
+    const expected = md5(["cb3441eb2affb3225e49a3520accc9ce", "abc", "00000001", cnonce, "auth", md5("GET:/api/v1/status")].join(":"));
     expect(auth).toContain('response="' + expected + '"');
   });
 });

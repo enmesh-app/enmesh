@@ -1,3 +1,4 @@
+import { X509Certificate } from "node:crypto";
 import { lookup } from "node:dns";
 import http from "node:http";
 import https from "node:https";
@@ -37,16 +38,21 @@ export function allowedPrinterOrigins(orgId: string, inventory = false): string[
   return [...origins];
 }
 
-// Bambu printers use a self-signed TLS certificate. The operator pins its SHA-256 digest.
+// Trust only the certificate selected by the operator for this workspace and broker.
 export function approvedBambu(orgId: string) {
-  const approved = new Map<string, string>();
-  for (const entry of config.bambuOrigins.split(",")) {
-    const [workspace, spec, extra] = entry.trim().split("=");
-    if (workspace !== orgId || !spec || extra !== undefined) continue;
-    const match = /^(mqtts:\/\/([0-9.]+):8883)#([a-fA-F0-9:]+)$/.exec(spec);
+  const approved = new Map<string, X509Certificate>();
+  for (const pair of config.bambuOrigins.split(",")) {
+    const entry = pair.trim();
+    if (!entry.startsWith(orgId + "=")) continue;
+    const spec = entry.slice(orgId.length + 1);
+    const match = /^(mqtts:\/\/([0-9.]+):8883)#([A-Za-z0-9+/]{1,16384}={0,2})$/.exec(spec);
     if (!match || !isIPv4(match[2]!) || !lan.check(match[2]!)) continue;
-    const digest = match[3]!.replaceAll(":", "").toLowerCase();
-    if (digest.length === 64) approved.set(match[1]!, digest);
+    try {
+      const certificate = new X509Certificate(Buffer.from(match[3]!, "base64"));
+      if (certificate.raw.toString("base64") === match[3]) approved.set(match[1]!, certificate);
+    } catch {
+      // Ignore malformed entries. Never fall back to an unverified connection.
+    }
   }
   return approved;
 }
