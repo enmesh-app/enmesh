@@ -360,3 +360,32 @@ fn native_modifiers_survive_without_weakening_conversion_or_archive_checks() {
     let unsafe_archive = archive(&[(ROOT, &files[MAIN]), ("../escape", "bad")]);
     assert!(review::prepare(&unsafe_archive, Target::Orca).is_err());
 }
+
+#[test]
+fn extracts_one_plate_and_compares_the_actual_copy() {
+    let input = vendor(true, CONFIG);
+    for target in [Target::Orca, Target::Bambu, Target::Prusa] {
+        let (bytes, report) = review::prepare_plate(&input, target, Some(2)).unwrap();
+        let result = read(&bytes);
+        assert_eq!(result.instances.len(), 1);
+        assert_eq!(
+            result.instances[0].transform,
+            read(&input).instances[1].transform
+        );
+        assert_eq!(result.plates[0].instances, [(8, 0)]);
+        assert_eq!(result.plates[0].id, 2);
+        let report = serde_json::to_value(report).unwrap();
+        assert_eq!(report["original"], false);
+        assert_eq!(report["layout"]["choices"][0][1], "A & B");
+        assert_eq!(
+            report["layout"]["after"],
+            serde_json::to_value(layout::describe(&result).unwrap()).unwrap()
+        );
+        assert_eq!(report["layout"]["after"][0]["plate"], 2);
+        assert!(!report.to_string().contains("DROP"));
+    }
+    assert!(review::prepare_plate(&input, Target::Orca, Some(3)).is_err());
+    let partial = vendor(true,&CONFIG.replace(r#"<model_instance><metadata key="object_id" value="8"/><metadata key="instance_id" value="1"/></model_instance>"#,""));
+    assert!(review::prepare_plate(&partial, Target::Orca, Some(1)).is_err());
+    assert_eq!(read(&input).instances.len(), 2);
+}

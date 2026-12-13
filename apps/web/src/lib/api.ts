@@ -570,10 +570,10 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(patch),
     }),
-  prepareProject: (id: string, slicer: ProjectSlicer) =>
+  prepareProject: (id: string, slicer: ProjectSlicer, plateId?: number) =>
     apiFetch<PreparedProject>(`/api/v1/files/${id}/prepare-3mf`, {
       method: "POST",
-      body: JSON.stringify({ slicer }),
+      body: JSON.stringify({ slicer, plateId }),
     }),
   createSlicerToken: (
     id: string,

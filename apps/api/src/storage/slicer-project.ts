@@ -15,10 +15,11 @@ export class ProjectError extends Error {
 }
 
 // No shell, user paths, database credentials or writable library access in the converter.
-function convert(input: Buffer, target: ProjectSlicer): Promise<Omit<Result, "format">> {
+function convert(input: Buffer, target: ProjectSlicer, plateId?: number): Promise<Omit<Result, "format">> {
   const executable = process.env.ENMESH_GEOMETRY_BIN || "enmesh-geometry-worker";
   const linux = process.platform === "linux";
   const args = ["convert-3mf", "--to", commands[target], "--pipe"];
+  if (plateId !== undefined) args.push(String(plateId));
   return new Promise((resolve, reject) => {
     const child = execFile(linux ? "prlimit" : executable,
       linux ? ["--as=2147483648", "--", executable, ...args] : args, {
@@ -77,7 +78,7 @@ async function bounded(stream: ReturnType<StorageDriver["readStream"]>) {
 }
 
 // Like PDF extraction, this is a bounded, request-scoped operation. No background job or sidecar.
-export async function prepareProject(driver: StorageDriver, entry: Entry, target: ProjectSlicer, expected?: string) {
+export async function prepareProject(driver: StorageDriver, entry: Entry, target: ProjectSlicer, expected?: string, plateId?: number) {
   if (active >= 2) throw new ProjectError("The converter is busy. Try again shortly.", 503);
   active++;
   try {
@@ -94,8 +95,8 @@ export async function prepareProject(driver: StorageDriver, entry: Entry, target
       input = await bounded(openArchiveMemberFromBuffer(entry.relativePath, input, entry.innerPath));
     }
     const digest = createHash("sha256").update(input).digest("hex");
-    const key = [version, entry.orgId, entry.id, target, digest].join(":");
-    const prefix = [version, target, digest].join("-");
+    const prefix = [version, target, ...(plateId === undefined ? [] : [plateId]), digest].join("-");
+    const key = [entry.orgId, entry.id, prefix].join(":");
     const changed = new ProjectError("The project changed. Prepare it again before opening it.", 409);
     if (expected && !expected.startsWith(prefix + "-")) throw changed;
     const hit = cache.get(key);
@@ -103,7 +104,7 @@ export async function prepareProject(driver: StorageDriver, entry: Entry, target
       if (expected && hit.result.format !== expected) throw changed;
       return { ...hit.result, cached: true };
     }
-    const converted = await convert(input, target);
+    const converted = await convert(input, target, plateId);
     const format = prefix + "-" + createHash("sha256").update(converted.bytes).digest("hex");
     if (expected && format !== expected) throw changed;
     const result = { ...converted, format };
