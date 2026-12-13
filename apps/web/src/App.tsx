@@ -208,6 +208,9 @@ export function App() {
     const unsubscribe = subscribeLiveEvents((evt) => {
       setLastEvent(evt);
       if (evt.type === "thumbnail.ready" || evt.type === "job.completed") {
+        if (evt.fileEntryId) {
+          void queryClient.invalidateQueries({ queryKey: ["file-detail", evt.fileEntryId] });
+        }
         void queryClient.invalidateQueries({ queryKey: ["files"] });
         void queryClient.invalidateQueries({ queryKey: ["jobs"] });
         void queryClient.invalidateQueries({ queryKey: ["storage-sources"] });

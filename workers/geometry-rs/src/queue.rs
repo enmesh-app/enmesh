@@ -99,18 +99,18 @@ pub async fn complete_job(pool: &PgPool, job: &ClaimedJob, message: &str) -> Res
     .execute(pool)
     .await?;
 
-    notify_event(
-        pool,
-        json!({
-            "type": "job.completed",
-            "orgId": job.org_id,
-            "jobId": job.id,
-            "progress": 100,
-            "message": message,
-            "timestamp": Utc::now().to_rfc3339(),
-        }),
-    )
-    .await?;
+    let mut event = json!({
+        "type": "job.completed",
+        "orgId": job.org_id,
+        "jobId": job.id,
+        "progress": 100,
+        "message": message,
+        "timestamp": Utc::now().to_rfc3339(),
+    });
+    if let Some(file_id) = job.payload_json.get("fileEntryId").and_then(Value::as_str) {
+        event["fileEntryId"] = json!(file_id);
+    }
+    notify_event(pool, event).await?;
 
     Ok(())
 }
