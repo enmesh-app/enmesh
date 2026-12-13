@@ -88,7 +88,13 @@ try {
     await fill("Name", "Attach cover");
     await dialog.getByText("Requires · 0").click();
     await dialog.getByRole("checkbox", { name: "Cover", exact: true }).check();
+    await dialog.getByLabel("Optional", { exact: true }).check();
     await apply();
+    await click("Skip");
+    await dialog.getByRole("article").filter({ hasText: "Attach cover" }).getByRole("button", { name: "Edit", exact: true }).click();
+    await dialog.getByLabel("Optional", { exact: true }).uncheck();
+    await apply();
+    assert.equal(builds[0].plan.requirements[1].status, "open");
     await click("Complete step");
     await click("Reopen step");
     await click("Complete step");
@@ -128,9 +134,3 @@ try {
 } finally {
   await browser.close();
 }
-    await dialog.getByLabel("Optional", { exact: true }).check();
-    await apply();
-    await click("Skip");
-    await dialog.getByRole("article").filter({ hasText: "Attach cover" }).getByRole("button", { name: "Edit", exact: true }).click();
-    await dialog.getByLabel("Optional", { exact: true }).uncheck();
-    assert.equal(builds[0].plan.requirements[1].status, "open");
