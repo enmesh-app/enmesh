@@ -38,9 +38,20 @@ const comparison = z.strictObject({
   id: z.uuid(), first: feature, second: feature, tolerance: z.number().nonnegative().optional(), evidence: key.optional(),
 }).refine(row => row.tolerance === undefined || !!row.evidence);
 export type Feature = z.infer<typeof feature>;
+const studioId = z.string().regex(/^[a-f0-9]{32}$/);
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+export const StudioReviewSchema = z.strictObject({
+  format: z.literal("enmesh.studio.review.v1"),
+  project: studioId, revision: studioId, job: studioId, sha256: digest, gcode: digest,
+  name: label, variant: label.nullable(), profile: label,
+  decision: z.enum(["reviewed", "revise"]), findings: z.int().nonnegative(),
+});
+export type StudioReview = z.infer<typeof StudioReviewSchema>;
+const linkedReview = z.strictObject({ part: label, review: StudioReviewSchema });
 export const BuildPlanSchema = z.strictObject({
   name: label,
   baseline: z.int().nonnegative(),
+  studioReviews: z.array(linkedReview).max(250).optional(),
   measurements: z.array(comparison).max(200).default([]),
   reviews: z.array(z.strictObject({ key, action: z.enum(["accept", "skip"]) })).max(5000).default([]),
   matches: z.array(match).max(2000).default([]),

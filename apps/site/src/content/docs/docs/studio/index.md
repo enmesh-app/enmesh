@@ -51,6 +51,21 @@ The [sketch editor](/docs/studio/design-workspace/#edit-features) also supports 
 Try a [hardware pocket](/docs/studio/design-workspace/#size-a-pocket) or [test a fit](/docs/studio/design-workspace/#test-a-fit) before you print the full part.
 Measure your hardware and allow space for cables and fasteners.
 
+## Fit a part to your hardware
+
+[Link dimensions](/docs/studio/design-workspace/#link-profiles) to keep bolt holes a fixed distance from the edges of a plate.
+[Round the corners or add a counterbore](/docs/studio/design-workspace/#shape-the-solid).
+For an existing SC or STEP part, [save a variant](/docs/studio/design-workspace/#adapt-an-existing-part) and keep the original.
+
+[Compare the case and lid](/docs/studio/design-workspace/#review-a-case-and-lid) against your printer limits.
+The review uses outer bounds and wall samples.
+Measure critical faces and print a test piece.
+
+After you slice, [export the review](/docs/studio/design-workspace/#record-a-slice-review-in-hub) and open a named build in Hub.
+Under Studio reviews, choose the JSON file.
+Review changes to the part and accept the revision that you want.
+Hub keeps the prior review and your print progress.
+
 ## Slice an assembly
 
 1. Import a SolidCraft or STEP file.

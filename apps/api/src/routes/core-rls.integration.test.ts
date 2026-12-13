@@ -2290,7 +2290,10 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       const counts = countedPlan(data.builds[0]!.plan, data.attempts);
       expect(counts.requirements.map(r => r.have)).toEqual([4, 1, 0]);
       const c = crypto.randomUUID();
-      const dependent = { ...plan, requirements: [...plan.requirements,
+      const studioReviews = [{ part: "A", review: { format: "enmesh.studio.review.v1", project: "a".repeat(32),
+        revision: "b".repeat(32), job: "c".repeat(32), sha256: "1".repeat(64), gcode: "2".repeat(64),
+        name: "Case", variant: "Low", profile: "Example", decision: "reviewed", findings: 2 } }];
+      const dependent = { ...plan, studioReviews, requirements: [...plan.requirements,
         { id: c, name: "Cap", fileId, kind: "part", prerequisites: [a, b] }] };
       expect((await call(guide + "/builds", { id: build, revision: 1, plan: dependent }, "PUT")).status).toBe(200);
       const another = await (await send({ id: crypto.randomUUID(), plate: "Plate 11", revision: 2,
@@ -2299,6 +2302,8 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       await call("/print-queue/" + another.queueId, undefined, "DELETE");
       const lost = await (await call(guide, undefined, "GET")).json() as import("@enmesh/shared").ProjectData;
       expect(lost.attempts.at(-1)?.status).toBe("unknown");
+      expect(lost.builds[0]!.plan.studioReviews).toEqual(studioReviews);
+      expect(countedPlan(lost.builds[0]!.plan, lost.attempts).requirements.map(r => r.have)).toEqual([4, 1, 0, 0]);
       expect((await call(root + "/outcome", { attemptId: another.id, status: "failed" })).status).toBe(200);
       expect(external).not.toHaveBeenCalled();
       for (const target of [queueId, retry.queueId]) await call("/print-queue/" + target, undefined, "DELETE");
