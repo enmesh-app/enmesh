@@ -101,6 +101,9 @@ storageRoutes.post("/:id/scan", async (c) => {
   );
 
   if (!source) return c.json({ error: "Storage source not found" }, 404);
+  if (source.configJson.nasSync === true) {
+    return c.json({ error: "Run NAS sync on the computer that mounts the library." }, 409);
+  }
 
   const job = await enqueueJob({
     orgId,

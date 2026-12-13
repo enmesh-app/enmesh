@@ -45,7 +45,7 @@ async function listQueue(orgId: string, batchId?: string) {
     candidate: {
       filename: fileEntries.filename, category: fileEntries.category, sizeBytes: fileEntries.sizeBytes,
       sha256: fileEntries.sha256, parentArchiveId: fileEntries.parentArchiveId,
-      innerPath: fileEntries.innerPath, trashState: fileEntries.trashState,
+      innerPath: fileEntries.innerPath, trashState: fileEntries.trashState, nasSeenIn: fileEntries.nasSeenIn,
     },
     modelName: modelSets.name,
     filamentName: filaments.colorName,
@@ -61,7 +61,7 @@ async function listQueue(orgId: string, batchId?: string) {
       batchId === "none" ? isNull(printQueueItems.batchId) : batchId ? eq(printQueueItems.batchId, batchId) : undefined,
     )).orderBy(asc(printQueueItems.createdAt), asc(printQueueItems.id)));
   return rows.map(({ item, candidate, ...labels }) => ({
-    ...item, ...labels, dispatchSha256: candidate && dispatchDigest(candidate),
+    ...item, ...labels, dispatchSha256: candidate && !candidate.nasSeenIn ? dispatchDigest(candidate) : null,
     dispatchRecoverable: item.dispatchState === "unknown" || (item.dispatchState === "sending" &&
       item.dispatchAt !== null && item.dispatchAt.getTime() < Date.now() - DISPATCH_RECOVERY_MS),
   }));

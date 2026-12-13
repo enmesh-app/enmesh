@@ -1,4 +1,4 @@
-import { CAPTURE_SCOPE } from "@enmesh/shared";
+import { CAPTURE_SCOPE, NAS_SYNC_PATH, NAS_SYNC_SCOPE } from "@enmesh/shared";
 import crypto from "node:crypto";
 import type { Context, Next } from "hono";
 import { and, eq, isNull } from "drizzle-orm";
@@ -22,6 +22,7 @@ export interface AuthPrincipal {
   orgId: string;
   orgRole: "owner" | "admin" | "member" | "viewer";
   apiKeyScopes?: string[];
+  nasLibrary?: string;
 }
 
 export function hasRequiredScopes(
@@ -148,6 +149,16 @@ export async function requireAuth(c: Context<{ Variables: AppVariables }>, next:
     }
 
     const scopes = Array.isArray(keyRow.scopes) ? keyRow.scopes : [];
+    if (scopes.includes(NAS_SYNC_SCOPE)) {
+      if (scopes.length !== 1 || c.req.method !== "POST" || c.req.path !== NAS_SYNC_PATH ||
+          (requestedOrgId && requestedOrgId !== keyRow.orgId)) {
+        return c.json({ error: "This key only permits NAS sync in its workspace." }, 403);
+      }
+      const membership = await resolveUserOrg(keyRow.userId, keyRow.orgId);
+      if (membership?.role !== "owner" && membership?.role !== "admin") {
+        return c.json({ error: "The NAS key owner needs workspace administrator access." }, 403);
+      }
+    }
     if (scopes.includes(CAPTURE_SCOPE)) {
       const path = c.req.path;
       const isCaptureRequest =
@@ -180,6 +191,7 @@ export async function requireAuth(c: Context<{ Variables: AppVariables }>, next:
       orgId: keyRow.orgId,
       orgRole: "admin",
       apiKeyScopes: scopes,
+      nasLibrary: scopes.includes(NAS_SYNC_SCOPE) ? keyRow.name : undefined,
     });
     return next();
   }

@@ -725,6 +725,7 @@ duplicateRoutes.get("/", async (c) => {
         sizeBytes: fileEntries.sizeBytes,
         dimensionsMm: fileEntries.dimensionsMm,
         thumbnailKey: fileEntries.thumbnailKey,
+        nasSeenIn: fileEntries.nasSeenIn,
         extractedMetaJson: fileEntries.extractedMetaJson,
       })
       .from(duplicateGroupItems)

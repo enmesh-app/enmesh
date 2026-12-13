@@ -367,6 +367,7 @@ dependencies = [
  "quick-xml",
  "reqwest",
  "roxmltree",
+ "rustix",
  "serde",
  "serde_json",
  "sevenz-rust",

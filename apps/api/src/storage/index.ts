@@ -9,7 +9,7 @@ import yauzl from "yauzl";
 import { config } from "../config.js";
 import { LocalStorageDriver } from "./local.js";
 import { S3StorageDriver } from "./s3.js";
-import type { StorageDriver } from "./types.js";
+import { ReadOnlyStorageError, type StorageDriver } from "./types.js";
 
 const execFileAsync = promisify(execFile);
 const MAX_ARCHIVE_MEMBER_BYTES = 128 * 1024 * 1024;
@@ -26,6 +26,16 @@ export interface StorageSourceRecord {
 }
 
 export function createStorageDriver(source: StorageSourceRecord): StorageDriver {
+  // No local path exists for a remote catalog. Never fall back to the Hub data directory.
+  if (source.configJson.nasSync === true) {
+    const unavailable = async (): Promise<never> => { throw new ReadOnlyStorageError("The original stays on the NAS."); };
+    return {
+      kind: "local_ro", isReadOnly: true,
+      readStream: unavailable, readBytes: unavailable, stat: unavailable,
+      async *listObjects() { throw new ReadOnlyStorageError("Run the scanner on the NAS."); },
+      writeBytes: unavailable, moveRecoverably: unavailable, deleteObject: unavailable,
+    };
+  }
   if (source.kind === "local_ro" || source.kind === "local_rw") {
     const rootPath = String(source.configJson.rootPath ?? config.dataDir);
     return new LocalStorageDriver(rootPath, source.kind);

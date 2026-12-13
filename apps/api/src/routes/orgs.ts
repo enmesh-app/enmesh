@@ -1,9 +1,9 @@
 import { Hono } from "hono";
-import { and, desc, eq, isNull } from "drizzle-orm";
-import { CAPTURE_SCOPE, CreateOrganizationSchema } from "@enmesh/shared";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { CAPTURE_SCOPE, CreateOrganizationSchema, NAS_SYNC_SCOPE } from "@enmesh/shared";
 import { z } from "zod";
 import { generateApiKey } from "../auth/better-auth.js";
-import { requireAuth, type AppVariables } from "../auth/middleware.js";
+import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
 import { config } from "../config.js";
 import { apiKeys, db, memberships, organizations, storageSources, withOrgTx } from "../db/index.js";
 
@@ -123,7 +123,11 @@ orgRoutes.get("/api-keys", async (c) => {
 });
 
 orgRoutes.post("/api-keys", async (c) => {
-  const { orgId, userId } = c.get("principal");
+  const principal = c.get("principal");
+  const { orgId, userId } = principal;
+  if (!hasRequiredScopes(principal, ["write"])) {
+    return c.json({ error: "You need write access to issue keys." }, 403);
+  }
   const body = await c.req.json().catch(() => null);
   const parsed = CreateApiKeySchema.safeParse(body);
   if (!parsed.success) {
@@ -133,9 +137,26 @@ orgRoutes.post("/api-keys", async (c) => {
   if (parsed.data.scopes.includes(CAPTURE_SCOPE) && parsed.data.scopes.length !== 1) {
     return c.json({ error: "A Capture API key must use only the Capture scope." }, 400);
   }
+  const nas = parsed.data.scopes.includes(NAS_SYNC_SCOPE);
+  if (nas) {
+    if (principal.orgRole !== "admin" && principal.orgRole !== "owner") {
+      return c.json({ error: "Only a workspace administrator can pair a NAS." }, 403);
+    }
+    if (parsed.data.scopes.length !== 1 || !parsed.data.name.trim() || /[\u0000-\u001f]/.test(parsed.data.name)) {
+      return c.json({ error: "Use a library name and only the NAS sync permission." }, 400);
+    }
+    parsed.data.name = parsed.data.name.trim();
+  }
   const { rawKey, prefix, hash } = generateApiKey();
-  const [created] = await withOrgTx(orgId, (tx) =>
-    tx
+  const created = await withOrgTx(orgId, async (tx) => {
+    if (nas) {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${orgId}), hashtext(${parsed.data.name}))`);
+      const [active] = await tx.select({ id: apiKeys.id }).from(apiKeys)
+        .where(and(eq(apiKeys.orgId, orgId), eq(apiKeys.name, parsed.data.name), isNull(apiKeys.revokedAt),
+          sql`${apiKeys.scopes} @> '["nas:sync"]'`)).limit(1);
+      if (active) return null;
+    }
+    const [key] = await tx
       .insert(apiKeys)
       .values({
         orgId,
@@ -151,8 +172,10 @@ orgRoutes.post("/api-keys", async (c) => {
         keyPrefix: apiKeys.keyPrefix,
         scopes: apiKeys.scopes,
         createdAt: apiKeys.createdAt,
-      }),
-  );
+      });
+    return key;
+  });
+  if (!created) return c.json({ error: "Revoke the existing NAS key for this library first." }, 409);
 
   return c.json({ ...created, key: rawKey }, 201);
 });

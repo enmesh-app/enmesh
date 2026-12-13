@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { NAS_SYNC_PATH } from "@enmesh/shared";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
@@ -16,6 +17,7 @@ import { ingestRoutes } from "./routes/ingest.js";
 import { manyfoldRoutes } from "./routes/manyfold.js";
 import { mcpRoutes } from "./routes/mcp.js";
 import { modelSetRoutes } from "./routes/model-sets.js";
+import { nasRoutes } from "./routes/nas-sync.js";
 import { orgRoutes } from "./routes/orgs.js";
 import { printerRoutes } from "./routes/printers.js";
 import { printHistoryRoutes } from "./routes/print-history.js";
@@ -81,6 +83,7 @@ export function createApp(): Hono {
   app.route("/api/v1/files", filePublicDownloadRoutes);
 
   // Authenticated tenant-scoped API routes
+  app.route(NAS_SYNC_PATH, nasRoutes);
   app.route("/api/v1/mcp", mcpRoutes);
   app.route("/api/v1", orgRoutes);
   app.route("/api/v1", settingsRoutes);

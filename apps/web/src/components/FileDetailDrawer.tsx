@@ -98,7 +98,7 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
     queryKey: ["file-detail", file.id],
     refetchInterval: ({ state }) => {
       const current = state.data?.entry ?? file;
-      return isGcodeFile(current) && current.extractedMetaJson.gcode?.sha256 !== current.sha256
+      return !current.nasSeenIn && isGcodeFile(current) && current.extractedMetaJson.gcode?.sha256 !== current.sha256
         && state.dataUpdateCount < 12 ? 3000 : false;
     },
     queryFn: () => api.getFile(file.id),
@@ -149,8 +149,9 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
   });
 
   const downloadUrl = api.fileDownloadUrl(entry.id);
-  const isGcodeAsset = isGcodeFile(entry);
-  const hasPreview = !isGcodeAsset && (is3DViewableFormat(entry.format) || Boolean(entry.extractedMetaJson.webDerivativeKey));
+  const remote = Boolean(entry.nasSeenIn);
+  const isGcodeAsset = !remote && isGcodeFile(entry);
+  const hasPreview = !remote && !isGcodeAsset && (is3DViewableFormat(entry.format) || Boolean(entry.extractedMetaJson.webDerivativeKey));
   const screenshots = useQuery({
     queryKey: ["screenshots", entry.id], queryFn: () => api.listScreenshots(entry.id),
     enabled: hasPreview,
@@ -221,7 +222,7 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return (await res.text()).slice(0, 32_000);
     },
-    enabled: isTextDocument,
+    enabled: !remote && isTextDocument,
   });
 
   const meta = entry.extractedMetaJson ?? {};
@@ -277,7 +278,15 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
 
         {/* Scrollable Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-5 flex flex-col gap-5">
-          {isGcodeAsset ? (
+          {remote ? (
+            <div className="flex shrink-0 flex-col items-center gap-3 rounded-xl border border-border bg-background/60 p-4">
+              {entry.thumbnailKey && (
+                <img src={api.fileThumbnailUrl(entry.id)} alt={entry.filename} width={256} height={256}
+                  className="max-w-full rounded-lg" />
+              )}
+              <p className="text-sm text-muted-foreground">The original file stays on your NAS.</p>
+            </div>
+          ) : isGcodeAsset ? (
             <LayerPreview key={entry.id + entry.sha256} file={entry} />
           ) : hasPreview ? (
             <>
@@ -355,7 +364,7 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
           {isGcodeAsset && canWrite && entry.sha256 && <SliceLink key={entry.id + entry.sha256} file={entry} />}
 
           {/* Action Bar: Download + Primary Slicer + Slicer DropdownMenu */}
-          <div className="flex flex-wrap items-center gap-2">
+          {!remote && <div className="flex flex-wrap items-center gap-2">
             <a href={downloadUrl} download={entry.filename}>
               <Button variant="primary" size="sm">
                 <Download className="size-3.5" aria-hidden="true" />
@@ -441,7 +450,7 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
                 )}
               </>
             )}
-          </div>
+          </div>}
 
           {/* Geometry Metrics */}
           {!isGcodeAsset && <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

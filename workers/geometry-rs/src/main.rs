@@ -6,6 +6,8 @@ mod dedup;
 mod formats;
 mod geometry;
 mod handlers;
+#[cfg(unix)]
+mod nas_sync;
 mod queue;
 mod s3_range;
 mod vision;
@@ -29,6 +31,12 @@ use crate::queue::{claim_next_job, complete_job, fail_job};
 async fn main() -> Result<()> {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("convert-3mf")) {
         return geometry::convert::run(std::env::args_os().skip(2).collect());
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("sync-nas")) {
+        #[cfg(unix)]
+        return nas_sync::run(std::env::args_os().skip(2).collect()).await;
+        #[cfg(not(unix))]
+        anyhow::bail!("Run NAS sync on Linux or macOS.");
     }
     let _ = dotenvy::dotenv();
     tracing_subscriber::fmt()

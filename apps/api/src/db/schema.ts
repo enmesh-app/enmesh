@@ -224,12 +224,17 @@ export const storageSources = pgTable(
     scanScheduleCron: text("scan_schedule_cron"),
     aiOptIn: boolean("ai_opt_in").notNull().default(false),
     aiConfigJson: jsonb("ai_config_json").$type<Record<string, unknown>>().notNull().default({}),
+    nasRunId: uuid("nas_run_id"),
     lastScannedAt: timestamp("last_scanned_at", { withTimezone: true }),
     fileCount: integer("file_count").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("storage_sources_org_idx").on(t.orgId)],
+  (t) => [
+    index("storage_sources_org_idx").on(t.orgId),
+    uniqueIndex("nas_sync_library_name").on(t.orgId, t.name)
+      .where(sql`${t.kind} = 'local_ro' AND ${t.configJson} @> '{"nasSync":true}'`),
+  ],
 );
 
 export const fileEntries = pgTable(
@@ -267,6 +272,8 @@ export const fileEntries = pgTable(
     trashState: text("trash_state").$type<"trashing" | "trashed" | "restoring">(),
     isHidden: boolean("is_hidden").notNull().default(false),
     mtimeMs: bigint("mtime_ms", { mode: "number" }),
+    nasSeenIn: uuid("nas_seen_in"),
+    nasMissing: boolean("nas_missing").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

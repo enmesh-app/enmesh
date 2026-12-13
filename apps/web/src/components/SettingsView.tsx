@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CAPTURE_SCOPE,
+  NAS_SYNC_SCOPE,
   LICENSE_TAXONOMY,
   SEARCH_EMBEDDING_DEFAULT_MODELS,
   SLICER_PROTOCOLS,
@@ -1327,20 +1328,24 @@ function LibrariesScannerSection({
                     </Badge>
                   </div>
                   <p className="text-[11px] text-muted-foreground font-mono truncate tabular-nums mt-0.5">
-                    {String(src.configJson.rootPath ?? src.configJson.s3Bucket ?? "")} ({src.fileCount}{" "}
+                    {src.configJson.nasSync === true ? "NAS sync" : String(src.configJson.rootPath ?? src.configJson.s3Bucket ?? "")} ({src.fileCount}{" "}
                     entries)
                   </p>
                 </div>
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => triggerScan.mutate(src.id)}
-                disabled={triggerScan.isPending}
-              >
-                <RefreshCw className="size-3.5" aria-hidden="true" />
-                Scan Now
-              </Button>
+              {src.configJson.nasSync === true ? (
+                <span className="text-xs text-muted-foreground">Run sync on the NAS host</span>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => triggerScan.mutate(src.id)}
+                  disabled={triggerScan.isPending}
+                >
+                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                  Scan Now
+                </Button>
+              )}
             </div>
           ))}
         </CardContent>
@@ -2186,15 +2191,14 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
 
   const createKey = useMutation({
     mutationFn: () => {
-      const scopes =
-        scopePreset === "capture"
-          ? [CAPTURE_SCOPE]
-          : scopePreset === "read_only"
-            ? ["read"]
-            : scopePreset === "studio_upload"
-              ? ["upload", "write"]
-              : ["read", "write", "upload"];
-      return api.createApiKey(name, scopes);
+      const presets: Record<string, string[]> = {
+        nas: [NAS_SYNC_SCOPE],
+        capture: [CAPTURE_SCOPE],
+        read_only: ["read"],
+        studio_upload: ["upload", "write"],
+        read_write: ["read", "write", "upload"],
+      };
+      return api.createApiKey(name, presets[scopePreset]!);
     },
     onSuccess: (created) => {
       setName("");
@@ -2203,6 +2207,7 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
       void queryClient.invalidateQueries({ queryKey: ["api-keys"] });
       onNotify("API key created");
     },
+    onError: error => onNotify(error.message),
   });
 
   const revokeKey = useMutation({
@@ -2282,6 +2287,7 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
                   <SelectGroup>
                     <SelectItem value="read_write">Read, Write &amp; Upload</SelectItem>
                     <SelectItem value="capture">Enmesh Capture only</SelectItem>
+                    <SelectItem value="nas">NAS sync only</SelectItem>
                     <SelectItem value="studio_upload">Studio Upload (Manyfold &amp; Ingest)</SelectItem>
                     <SelectItem value="read_only">Read Only (Printbuddy Browse)</SelectItem>
                   </SelectGroup>
@@ -2291,7 +2297,9 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
           </CardContent>
           <CardFooter>
             <span className="text-xs text-muted-foreground">
-              Send via <code>X-API-Key</code> or <code>Authorization: Bearer</code>.
+              {scopePreset === "nas"
+                ? "Use the key label as the library name. Sync sends file details and thumbnails. Originals stay on the NAS."
+                : <>Send via <code>X-API-Key</code> or <code>Authorization: Bearer</code>.</>}
             </span>
             <Button type="submit" size="sm" disabled={createKey.isPending}>
               {createKey.isPending ? "Creating…" : "Create API Key"}

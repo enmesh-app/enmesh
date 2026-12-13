@@ -117,6 +117,17 @@ describe("SettingsView forms and Radix primitives", () => {
     });
   });
 
+  it("creates a dedicated NAS key with a library label", async () => {
+    const user = userEvent.setup();
+    renderSettings("api-keys");
+    await user.type(screen.getByLabelText("Key label"), "Workshop");
+    await user.click(screen.getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "NAS sync only" }));
+    expect(screen.getByText(/Originals stay on the NAS/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create API Key" }));
+    await waitFor(() => expect(mockFns.createApiKey).toHaveBeenCalledWith("Workshop", ["nas:sync"]));
+  });
+
   it("submits the Integrations form with expected payload", async () => {
     const user = userEvent.setup();
     const onNotify = vi.fn();
