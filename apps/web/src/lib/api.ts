@@ -1,5 +1,6 @@
 import type {
-  GuideData,
+  ProjectData,
+  Build,
   GcodePreview,
   GcodeRevision,
   LinkGcode,
@@ -604,7 +605,11 @@ export const api = {
   },
   createModelSet: (input: CreateModelSetInput) =>
     apiFetch<ModelSetDto>("/api/v1/model-sets", { method: "POST", body: JSON.stringify(input) }),
-  guide: (id: string) => apiFetch<GuideData>(`/api/v1/model-sets/${id}/guide`),
+  guide: (id: string) => apiFetch<ProjectData>(`/api/v1/model-sets/${id}/guide`),
+  saveBuild: (id: string, { id: buildId, revision, plan }: Omit<Build, "updatedAt">) =>
+    apiFetch<Build>(`/api/v1/model-sets/${id}/guide/builds`, {
+      method: "PUT", body: JSON.stringify({ id: buildId, revision, plan }),
+    }),
   packRoles: (id: string, offset: number) =>
     apiFetch<PackRolePage>(`/api/v1/model-sets/${id}/pack-roles?offset=${offset}`),
   suggestPackRoles: (id: string, offset: number) =>

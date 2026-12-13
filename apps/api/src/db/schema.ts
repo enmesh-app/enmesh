@@ -781,3 +781,16 @@ export const guideSources = pgTable("guide_sources", {
   primaryKey({ columns: [t.orgId, t.modelSetId, t.version] }),
   foreignKey({ columns: [t.orgId, t.modelSetId], foreignColumns: [modelSets.orgId, modelSets.id] }).onDelete("cascade"),
 ]);
+
+export const namedBuilds = pgTable("named_builds", {
+  orgId: uuid("org_id").notNull(),
+  modelSetId: uuid("model_set_id").notNull(),
+  id: uuid("id").notNull(),
+  revision: integer("revision").notNull(),
+  plan: jsonb("plan").$type<import("@enmesh/shared").BuildPlan>().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}, t => [
+  primaryKey({ columns: [t.orgId, t.modelSetId, t.id] }),
+  foreignKey({ columns: [t.orgId, t.modelSetId], foreignColumns: [modelSets.orgId, modelSets.id] }).onDelete("cascade"),
+  uniqueIndex("named_build_name").on(t.orgId, t.modelSetId, sql`lower(${t.plan}->>'name')`),
+]);

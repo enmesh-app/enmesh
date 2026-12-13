@@ -1347,7 +1347,7 @@ export function App() {
         source={queueSource} onClose={() => setQueueSource(null)} />}
       {sliceTarget && <SliceHistory orgId={activeOrg?.id ?? me.activeOrgId} target={sliceTarget}
         onClose={() => setSliceTarget(null)} onOpen={(file) => { setSliceTarget(null); setSelectedFile(file); }} />}
-      {guide && guide.orgId === currentOrgId && <ProjectGuide {...guide} onClose={() => setGuide(undefined)} />}
+      {guide && guide.orgId === currentOrgId && <ProjectGuide canWrite={activeOrg?.role !== "viewer"} {...guide} onClose={() => setGuide(undefined)} />}
       {packTarget && <PackRolesDialog orgId={activeOrg?.id ?? me.activeOrgId}
         id={packTarget.id} name={packTarget.name} onClose={() => setPackTarget(null)} />}
 

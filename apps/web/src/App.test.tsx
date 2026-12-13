@@ -194,7 +194,7 @@ vi.mock("./lib/api.js", async () => {
       }),
       listFiles: (...args: unknown[]) => listFilesMock(...args),
       guide: vi.fn(async () => ({
-        files: [mockState.files[0]], records: [{ version: 1, capturedAt: "2026-12-01",
+        builds: [], files: [mockState.files[0]], records: [{ version: 1, capturedAt: "2026-12-01",
           source: { url: "https://www.printables.com/model/123-test/comments", section: "replies", coverage: "partial",
             items: [{ kind: "reply", id: "1", text: "Yes", question: "Use the small one?", reviewContext: true }] } }],
       })),
@@ -282,7 +282,9 @@ describe("App catalog search and three-part rights badges", () => {
     expect(await screen.findByText("partial")).toBeVisible();
     await user.click(screen.getByText(/Designer replies · 1/));
     expect(screen.getByText(/Question for context only/)).toBeVisible();
-    expect(screen.getByRole("link", { name: /Designer reply/ })).toHaveAttribute("rel", "noreferrer");
+    for (const link of screen.getAllByRole("link", { name: /Designer reply/ })) {
+      expect(link).toHaveAttribute("rel", "noreferrer");
+    }
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

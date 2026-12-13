@@ -8,3 +8,5 @@ export * from "./printing.js";
 export * from "./license-review.js";
 export * from "./nas-sync.js";
 export * from "./guide-source.js";
+export * from "./build-guide.js";
+export * from "./build-rules.js";

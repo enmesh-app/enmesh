@@ -2187,6 +2187,31 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     ] });
   });
 
+  it("keeps each named build guide independent and rejects stale updates", async () => {
+    const [set] = await withOrgTx(orgAId, tx => tx.insert(modelSets)
+      .values({ orgId: orgAId, name: "Local guide" }).returning());
+    const endpoint = "/api/v1/model-sets/" + set!.id + "/guide";
+    const first = crypto.randomUUID(), second = crypto.randomUUID();
+    const submit = (id: string, name: string, revision = 0, changes = {}, key = orgAFullKey) =>
+      app.request(endpoint + "/builds", { method: "PUT", headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: JSON.stringify({ id, revision, plan: { name, baseline: 0, ...changes } }) });
+    expect((await submit(first, "Kitchen", 0, {}, orgBFullKey)).status).toBe(404);
+    expect((await submit(first, "Kitchen", 0, {}, orgAReadKey)).status).toBe(403);
+    expect((await submit(first, "Kitchen")).status).toBe(201);
+    expect((await submit(second, "kitchen")).status).toBe(409);
+    expect((await submit(second, "Shop")).status).toBe(201);
+    const matches = [{ evidence: "manual", part: "Bracket", revision: "v1" }];
+    expect((await submit(first, "Kitchen", 1, { matches })).status).toBe(200);
+    expect((await submit(first, "Kitchen", 1, { notes: "Stale" })).status).toBe(409);
+    const read = async () => (await (await app.request(endpoint, { headers: { "X-API-Key": orgAReadKey } })).json()) as {
+      builds: { id: string; revision: number; plan: { matches: unknown[] } }[] };
+    expect((await read()).builds).toMatchObject([
+      { id: first, revision: 2, plan: { matches, notes: "" } }, { id: second, revision: 1, plan: { matches: [] } },
+    ]);
+    expect((await submit(first, "Kitchen", 2, { matches: [] })).status).toBe(200);
+    expect((await read()).builds[0]?.plan.matches).toEqual([]);
+  });
+
   it("requires workspace AI consent before sending Capture candidates", async () => {
     const requested = await createCaptureClient();
     const suggest = () => requested("/api/v1/storage/captures/suggestions", {

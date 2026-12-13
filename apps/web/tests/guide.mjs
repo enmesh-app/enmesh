@@ -25,11 +25,30 @@ try {
     page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
     page.on("requestfailed", r => errors.push(r.url()));
     page.on("response", r => { if (r.status() >= 400) errors.push(r.url()); });
+    const builds = [];
+    await page.route("**/api/v1/model-sets/*/guide/builds", route => {
+      const input = route.request().postDataJSON();
+      const saved = { ...input, revision: input.revision + 1, updatedAt: new Date().toISOString() };
+      builds.splice(0, 1, saved);
+      return route.fulfill({ json: saved });
+    });
     await page.route("**/api/v1/model-sets/*/guide", route => route.fulfill({ json: {
-      records, files: [{ id: "one", filename: files[0], format: "stl" }],
+      records, builds, files: [{ id: "one", filename: files[0], format: "stl" }],
     } }));
     await page.goto("http://127.0.0.1:15423/tests/guide.html");
     const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Build name").fill("First build");
+    await dialog.getByRole("button", { name: "Create build" }).click();
+    await dialog.getByRole("button", { name: "Match to part" }).first().click();
+    await dialog.getByLabel("Part", { exact: true }).fill("Chassis");
+    await dialog.getByLabel("Version", { exact: true }).fill("v13");
+    await dialog.getByRole("button", { name: "Confirm match" }).click();
+    await dialog.getByText(/Your match · v13/).waitFor();
+    await page.reload();
+    await dialog.getByText(/Your match · v13/).waitFor();
+    await dialog.getByRole("button", { name: "Remove match" }).click();
+    await dialog.getByText("Unassigned", { exact: true }).waitFor();
+    assert.deepEqual(builds[0].plan.matches, []);
     const summary = dialog.getByText("Designer replies · 1");
     await summary.focus();
     await page.keyboard.press("Enter");
