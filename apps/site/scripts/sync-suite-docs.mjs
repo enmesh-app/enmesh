@@ -222,12 +222,12 @@ async function main() {
 
     const mdFrontmatter = [
       "---",
+      `# Auto-synced from ${STUDIO_REPO}/${page.source}. Edit upstream in enmesh-studio.`,
       `title: ${yamlEscape(page.title)}`,
       `description: ${yamlEscape(page.description)}`,
       `editUrl: ${yamlEscape(editUrl)}`,
       "---",
       "",
-      `<!-- Auto-synced from ${STUDIO_REPO}/${page.source}. Edit upstream in enmesh-studio. -->`,
       "",
     ].join("\n");
 

@@ -11,7 +11,7 @@ export const getStaticPaths = (async () =>
 export const GET: APIRoute<InferGetStaticPropsType<typeof getStaticPaths>> = ({ site, params, props }) => {
   const url = new URL(`/${params.guide}/`, site);
   if (!props.body) throw new Error(`Missing Markdown for ${url}`);
-  const body = props.body.replace(/<!--[\s\S]*?-->/g, "").trim();
+  const body = props.body.trim();
   return new Response(`# ${props.title}\n\n[Read on Enmesh](${url})\n\n${body}\n`, {
     headers: { "Content-Type": "text/markdown; charset=utf-8" },
   });

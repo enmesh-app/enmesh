@@ -19,6 +19,7 @@ assert.deepEqual(links.sort(), guides.map((path) => `${site}${path}index.md`).so
 for (const path of guides) {
   const markdown = read(`${path}index.md`);
   assert.match(markdown, /^# .+/);
+  assert.doesNotMatch(markdown, /Auto-synced from enmesh-app\//);
   assert.ok(markdown.includes(`[Read on Enmesh](${site}${path})`), path);
   assert.ok(read(`${path}index.html`).includes(`rel="canonical" href="${site}${path}"`), path);
 }
