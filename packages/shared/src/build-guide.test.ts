@@ -60,3 +60,16 @@ it("keeps a manually cleared version unknown without hiding the designer's claim
   expect(row.revision).toBeUndefined();
   expect(row.explicit).toBe("16");
 });
+
+it("rejects invalid Studio references and excludes executable artifact data", () => {
+  const review = { format: "enmesh.studio.review.v1", project: "a".repeat(32), revision: "b".repeat(32),
+    job: "c".repeat(32), sha256: "1".repeat(64), gcode: "2".repeat(64),
+    variant: null, name: "Case", profile: "Example", decision: "reviewed", findings: 2 };
+  const parse = (patch: object) => BuildPlanSchema.safeParse({
+    name: "Kit", baseline: 0, studioReviews: [{ part: "Base", review: { ...review, ...patch } }],
+  }).success;
+  expect(parse({})).toBe(true);
+  for (const patch of [{ revision: "" }, { sha256: "x".repeat(64) }, { decision: "printed" }, { url: "https://example.com" }]) {
+    expect(parse(patch)).toBe(false);
+  }
+});

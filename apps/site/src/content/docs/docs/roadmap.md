@@ -11,9 +11,9 @@ These four milestones focus on the steps from a sketch or download to a physical
 Each workflow must work without AI.
 
 1. [Interactive modeling](https://github.com/enmesh-app/enmesh-studio/issues/42) is available on the main branch. [Move a profile](/docs/studio/design-workspace/#model-a-part-interactively) and measure the result before you save.
-2. [Mechanical design](https://github.com/enmesh-app/enmesh-studio/issues/43) will link dimensions and add sketch constraints and common operations such as fillets and hole patterns.
-3. [Adaptation](https://github.com/enmesh-app/enmesh-studio/issues/44) will let you adjust imported designs for real hardware and save reusable variants.
-4. [Manufacturing readiness](https://github.com/enmesh-app/enmesh-studio/issues/45) will help you inspect fit, printability and part alignment. Hub build guides will track your chosen revisions.
+2. [Mechanical design](https://github.com/enmesh-app/enmesh-studio/issues/43) supports [linked dimensions and constraints](/docs/studio/design-workspace/#link-profiles), fillets and hole patterns.
+3. [Adaptation](https://github.com/enmesh-app/enmesh-studio/issues/44) lets you [fit a design to hardware](/docs/studio/design-workspace/#adapt-an-existing-part) and save variants alongside the original.
+4. [Manufacturing readiness](https://github.com/enmesh-app/enmesh-studio/issues/45) includes [fit and wall estimates](/docs/studio/design-workspace/#review-a-case-and-lid). You can [link a slice review](/docs/studio/design-workspace/#record-a-slice-review-in-hub) to a named Hub build.
 
 ## Available on the main branches
 

@@ -9,6 +9,7 @@ import { Corrections } from "./guide/Corrections.js";
 import { ResumeCard } from "./guide/ResumeCard.js";
 import { SourceReview } from "./guide/SourceReview.js";
 import { PlateHistory } from "./guide/PlateHistory.js";
+import { StudioReviews } from "./guide/StudioReviews.js";
 import { Workbench } from "./guide/Workbench.js";
 import { FeatureComparison } from "./guide/FeatureComparison.js";
 import { Choice, field } from "./guide/fields.js";
@@ -97,6 +98,7 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite, buildId }: {
               options={data!.builds.map(b => [b.id, b.plan.name])} onChange={setSelected} />}
             {active && data && editor && review && <>
               <ResumeCard key={active.id} editor={editor} build={active} attempts={attempts} changes={review.changes.length} />
+              <StudioReviews key={"studio-" + active.id + active.revision} editor={editor} />
               <SourceReview key={"changes-" + active.id} editor={editor} all={data} builds={data.builds} review={review} />
             </>}
             <Corrections key={active?.id} data={current} editor={editor} />

@@ -18,6 +18,7 @@ export function ResumeCard({ editor, build, attempts, changes }: {
     const target = document.getElementById(state.next.target);
     if (target) { target.tabIndex = -1; target.focus(); target.scrollIntoView({ block: "start" }); }
   };
+  const currentReviews = new Map(plan.studioReviews?.map(row => [row.part, row.review]));
   const pending = state.unknown[0];
   const failed = state.failed.length;
   const sources = new Map(currentSources(editor.data.records).flatMap(s => s.entries).map(e => [evidenceId(e), e]));
@@ -34,6 +35,10 @@ export function ResumeCard({ editor, build, attempts, changes }: {
       <h3 className="font-semibold">Needs review</h3>
       {pending && <p className="text-amber-800 dark:text-amber-300">{pending.plate} · outcome unknown · last {pending.status} on {stamp(pending.updatedAt)}</p>}
       <p>{state.missing.length} missing items · {changes} source changes · {state.blockers.length} open issues</p>
+      {[...currentReviews].map(([part, review]) => (
+        <p key={part}>Studio · {part} · {review.variant ?? review.name} · {review.revision.slice(0, 8)} · {
+          review.decision === "revise" ? "Needs changes" : "Slice reviewed"} · {review.findings} findings</p>
+      ))}
       {failed > 0 && <p>{failed} failed attempts in history</p>}
     </div>
     <div className="grid min-w-0 gap-1">
