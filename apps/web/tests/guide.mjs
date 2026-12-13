@@ -26,6 +26,33 @@ try {
     page.on("requestfailed", r => errors.push(r.url()));
     page.on("response", r => { if (r.status() >= 400) errors.push(r.url()); });
     const builds = [];
+    const attempts = [];
+    const queue = [];
+    await page.route("**/api/v1/print-batches", route => route.fulfill({ json: { items: [] } }));
+    await page.route("**/api/v1/print-queue", route => route.fulfill({ json: { items: queue } }));
+    await page.route("**/api/v1/print-queue/*", route => {
+      const input = route.request().postDataJSON();
+      const id = route.request().url().split("/").pop();
+      attempts.find(a => a.queueId === id).status = input.status;
+      queue.find(q => q.id === id).status = input.status;
+      return route.fulfill({ json: {} });
+    });
+    await page.route("**/api/v1/model-sets/*/guide/*/queue", route => {
+      const input = route.request().postDataJSON();
+      const attempt = { ...input, buildId: builds[0].id, status: "queued", number: 1, queueId: input.id,
+        outputs: input.outputs.map(o => ({ ...o, name: "Cover", digest: "hash151" })),
+        updatedAt: new Date().toISOString(), usable: [] };
+      attempts.push(attempt);
+      queue.push({ id: attempt.id, fileEntryId: attempt.fileId, status: "queued", quantity: attempt.copies });
+      return route.fulfill({ json: attempt });
+    });
+    await page.route("**/api/v1/model-sets/*/guide/*/outcome", route => {
+      const input = route.request().postDataJSON();
+      const attempt = attempts.find(a => a.id === input.attemptId);
+      Object.assign(attempt, input);
+      queue.find(q => q.id === attempt.queueId).status = input.status;
+      return route.fulfill({ json: attempt });
+    });
     await page.route("**/api/v1/model-sets/*/guide/builds", route => {
       const input = route.request().postDataJSON();
       const saved = { ...input, revision: input.revision + 1, updatedAt: new Date().toISOString() };
@@ -35,7 +62,7 @@ try {
       return route.fulfill({ json: saved });
     });
     await page.route("**/api/v1/model-sets/*/guide", route => route.fulfill({ json: {
-      records, builds, files: Array.from({ length: 152 }, (_, i) => ({
+      records, builds, attempts, files: Array.from({ length: 152 }, (_, i) => ({
         id: "abbc7fb6-de59-4112-9428-" + String(i).padStart(12, "0"),
         filename: i === 151 ? files[0] : "part_" + i + ".stl", format: "stl", sha256: "hash" + i,
       })),
@@ -83,7 +110,22 @@ try {
     assert.equal(await dialog.getByLabel("Required", { exact: true }).inputValue(), "2");
     assert.equal(await dialog.getByRole("combobox", { name: "Selected file" }).innerText(), files[0]);
     await apply();
+    await click("Plan a plate");
+    await click("Cancel");
+    assert.equal(attempts.length, 0);
+    await click("Plan a plate");
+    await dialog.getByRole("combobox", { name: "File to queue" }).click();
+    await page.getByRole("option", { name: files[0] }).click();
+    await fill("Plate name or number", "Plate 10");
+    await fill("Cover · 2 remaining", "2");
+    await click("Add to queue");
+    await click("Mark as printing");
+    await click("Partial result");
+    await fill("Cover · usable out of 2", "1");
+    await click("Save usable quantities");
+    await dialog.getByText(/1 on hand · 2 required · 1 to print/).waitFor();
     await click("Mark on hand");
+    await dialog.getByText(/2 on hand · 2 required · 0 to print/).waitFor();
     await click("Add step");
     await fill("Name", "Attach cover");
     await dialog.getByText("Requires · 0").click();

@@ -3,12 +3,14 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { hasRequiredScopes, type AppVariables } from "../auth/middleware.js";
 import { buildFields, buildRoutes } from "./named-builds.js";
-import { namedBuilds, fileEntries, guideSources, modelSetItems, modelSets, withOrgTx } from "../db/index.js";
+import { attemptRoutes } from "./build-attempts.js";
+import { buildAttempts, namedBuilds, fileEntries, guideSources, modelSetItems, modelSets, withOrgTx } from "../db/index.js";
 import { availableBytes, visibleFile } from "./file-visibility.js";
 
 export const guideRoutes = new Hono<{ Variables: AppVariables }>();
 
 guideRoutes.route("/", buildRoutes);
+guideRoutes.route("/", attemptRoutes);
 
 guideRoutes.get("/:id/guide", async c => {
   const principal = c.get("principal");
@@ -34,7 +36,10 @@ guideRoutes.get("/:id/guide", async c => {
     const builds = await tx.select(buildFields).from(namedBuilds)
       .where(and(eq(namedBuilds.orgId, orgId), eq(namedBuilds.modelSetId, set.id)))
       .orderBy(desc(namedBuilds.updatedAt));
-    return { records, files, builds };
+    const attempts = await tx.select().from(buildAttempts)
+      .where(and(eq(buildAttempts.orgId, orgId), eq(buildAttempts.modelSetId, set.id)))
+      .orderBy(asc(buildAttempts.createdAt), asc(buildAttempts.number));
+    return { records, files, builds, attempts };
   });
   if (!data) return c.json({ error: "Model Set unavailable." }, 404);
   return c.json(data);

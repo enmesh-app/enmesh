@@ -794,3 +794,26 @@ export const namedBuilds = pgTable("named_builds", {
   foreignKey({ columns: [t.orgId, t.modelSetId], foreignColumns: [modelSets.orgId, modelSets.id] }).onDelete("cascade"),
   uniqueIndex("named_build_name").on(t.orgId, t.modelSetId, sql`lower(${t.plan}->>'name')`),
 ]);
+
+export const buildAttempts = pgTable("build_attempts", {
+  orgId: uuid("org_id").notNull(),
+  modelSetId: uuid("model_set_id").notNull(),
+  buildId: uuid("build_id").notNull(),
+  id: uuid("id").notNull().defaultRandom(),
+  queueId: uuid("queue_id").notNull(),
+  number: integer("number").notNull().default(1),
+  fileId: uuid("file_id").notNull(),
+  plate: text("plate").notNull(),
+  copies: integer("copies").notNull(),
+  outputs: jsonb("outputs").$type<import("@enmesh/shared").Output[]>().notNull(),
+  usable: jsonb("usable").$type<import("@enmesh/shared").Attempt["usable"]>().notNull().default([]),
+  status: text("status").$type<import("@enmesh/shared").Attempt["status"]>().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}, t => [
+  primaryKey({ columns: [t.orgId, t.id] }),
+  foreignKey({ columns: [t.orgId, t.modelSetId, t.buildId],
+    foreignColumns: [namedBuilds.orgId, namedBuilds.modelSetId, namedBuilds.id] }).onDelete("cascade"),
+  uniqueIndex("build_attempts_number").on(t.orgId, t.queueId, t.number),
+  index("build_attempts_project").on(t.orgId, t.modelSetId, t.buildId),
+]);

@@ -231,6 +231,7 @@ export function PrintQueueView({
                           <span className="size-3 shrink-0 rounded-full border border-border" style={{ background: item.filamentColor ?? undefined }} />
                           {item.filamentMaterial} {item.filamentName}
                         </p>}
+                        {item.partial && <p className="text-xs text-amber-700 dark:text-amber-300">Partial plate · usable {item.partial}</p>}
                         {item.notes && <p className="break-words text-xs text-muted-foreground">{item.notes}</p>}
                         <DispatchDetails item={item} canResolve={!!directory.data?.setup?.canResolveDispatch}
                           onResolve={() => setDispatch(item)} />

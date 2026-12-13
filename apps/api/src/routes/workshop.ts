@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, isNull, or } from "drizzle-orm";
+import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
@@ -10,7 +10,7 @@ import {
 } from "@enmesh/shared";
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
 import {
-  fileEntries, filaments, modelSets, plateFilaments, printBatches, printQueueItems, withOrgTx,
+  buildAttempts, fileEntries, filaments, modelSets, plateFilaments, printBatches, printQueueItems, withOrgTx,
 } from "../db/index.js";
 import { dispatchDigest, clearDispatch } from "./dispatch.js";
 import { printTargetsExist } from "./print-history.js";
@@ -40,6 +40,11 @@ async function batchExists(tx: OrgTx, orgId: string, batchId?: string | null) {
 async function listQueue(orgId: string, batchId?: string) {
   const rows = await withOrgTx(orgId, (tx) => tx.select({
     item: printQueueItems,
+    partial: sql<string | null>`(SELECT string_agg((part->>'name') || ' × ' || (good->>'quantity'), ', ')
+      FROM ${buildAttempts} a, jsonb_array_elements(a.outputs) part, jsonb_array_elements(a.usable) good
+      WHERE a.org_id = ${printQueueItems.orgId} AND a.queue_id = ${printQueueItems.id} AND a.status = 'partial'
+      AND part->>'part' = good->>'part'
+      AND NOT EXISTS (SELECT FROM ${buildAttempts} b WHERE b.org_id = a.org_id AND b.queue_id = a.queue_id AND b.number > a.number))`,
     batchName: printBatches.name,
     filename: fileEntries.filename,
     candidate: {
@@ -140,6 +145,11 @@ workshopRoutes.patch("/print-queue/:id", async (c) => {
       return { message: "This move is unavailable. Start or requeue the item first.", status: 409 } as const;
     }
     const quantity = input.quantity ?? item.quantity;
+    const [linked] = await tx.select({ id: buildAttempts.id }).from(buildAttempts)
+      .where(and(eq(buildAttempts.orgId, orgId), eq(buildAttempts.queueId, item.id))).limit(1);
+    if (linked && (quantity !== item.quantity || (input.completedCount !== undefined && input.completedCount !== item.completedCount))) {
+      return { message: "Record usable parts in the build guide. Queue extra copies separately.", status: 409 } as const;
+    }
     let completedCount = input.completedCount ?? item.completedCount;
     if (status === "done") completedCount = quantity;
     if (status === "queued" && current.data === "done") completedCount = 0;

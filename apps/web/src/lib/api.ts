@@ -1,5 +1,6 @@
 import type {
   ProjectData,
+  Outcome, QueueBuild, Attempt,
   Build,
   GcodePreview,
   GcodeRevision,
@@ -269,6 +270,7 @@ export interface FilamentDto extends Omit<FilamentInput, "remainingGrams"> {
   remainingGrams: number | null;
 }
 export interface QueueItemDto {
+  partial?: string | null;
   dispatchVersion: string;
   dispatchRecoverable: boolean;
   dispatchSha256: string | null;
@@ -606,6 +608,10 @@ export const api = {
   createModelSet: (input: CreateModelSetInput) =>
     apiFetch<ModelSetDto>("/api/v1/model-sets", { method: "POST", body: JSON.stringify(input) }),
   guide: (id: string) => apiFetch<ProjectData>(`/api/v1/model-sets/${id}/guide`),
+  queueBuild: (model: string, build: string, input: QueueBuild) =>
+    apiFetch<Attempt>(`/api/v1/model-sets/${model}/guide/${build}/queue`, { method: "POST", body: JSON.stringify(input) }),
+  buildOutcome: (model: string, build: string, input: Outcome) =>
+    apiFetch<Attempt>(`/api/v1/model-sets/${model}/guide/${build}/outcome`, { method: "POST", body: JSON.stringify(input) }),
   saveBuild: (id: string, { id: buildId, revision, plan }: Omit<Build, "updatedAt">) =>
     apiFetch<Build>(`/api/v1/model-sets/${id}/guide/builds`, {
       method: "PUT", body: JSON.stringify({ id: buildId, revision, plan }),
