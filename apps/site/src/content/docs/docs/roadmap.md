@@ -5,6 +5,16 @@ description: See what you can use on the main branches and which hardware test r
 
 The [Enmesh Suite Roadmap](https://github.com/orgs/enmesh-app/projects/1) tracks issues across Hub, Capture, and Studio.
 
+## Studio roadmap for printable parts
+
+These four milestones focus on the steps from a sketch or download to a physical build.
+Each workflow must work without AI.
+
+1. [Interactive modeling](https://github.com/enmesh-app/enmesh-studio/issues/42) is available on the main branch. [Move a profile](/docs/studio/design-workspace/#model-a-part-interactively) and measure the result before you save.
+2. [Mechanical design](https://github.com/enmesh-app/enmesh-studio/issues/43) will link dimensions and add sketch constraints and common operations such as fillets and hole patterns.
+3. [Adaptation](https://github.com/enmesh-app/enmesh-studio/issues/44) will let you adjust imported designs for real hardware and save reusable variants.
+4. [Manufacturing readiness](https://github.com/enmesh-app/enmesh-studio/issues/45) will help you inspect fit, printability and part alignment. Hub build guides will track your chosen revisions.
+
 ## Available on the main branches
 
 ### Design printable parts without AI
