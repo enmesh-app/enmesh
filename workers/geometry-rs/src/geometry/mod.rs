@@ -1,4 +1,5 @@
 pub mod cad;
+pub mod convert;
 pub mod descriptor;
 pub mod fbx;
 pub mod fusion;
