@@ -50,6 +50,7 @@ function Answer({ item, change, disabled }: {
 export function Workbench({ editor }: { editor: Editor }) {
   const { plan, data, disabled, save } = editor;
   const [editing, edit] = useState<Requirement | Decision>();
+  const [answerDraft, setAnswerDraft] = useState<Decision>();
   const [preview, setPreview] = useState<BuildPlan>();
   const [inspect, setInspect] = useState(false);
   const [search, setSearch] = useState("");
@@ -124,12 +125,15 @@ export function Workbench({ editor }: { editor: Editor }) {
       {changes.map((change, i) => <p key={i}>{change}</p>)}
       <p className="text-xs text-muted-foreground">Hub keeps inactive answers and completed work. Review any conflicts before you continue.</p>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={disabled} onClick={() => { save(preview); setPreview(undefined); edit(undefined); }}>Apply changes</Button>
+        <Button size="sm" disabled={disabled} onClick={() => save(preview)}>Apply changes</Button>
         <Button size="sm" variant="outline" onClick={() => setPreview(undefined)}>Back</Button>
       </div>
     </section>;
   }
-  if (editing) return <ItemEditor editor={editor} initial={editing} submit={setPreview} close={() => edit(undefined)} />;
+  if (editing) return <ItemEditor editor={editor} initial={editing} submit={draft => {
+    edit([...draft.decisions, ...draft.requirements].find(row => row.id === editing.id));
+    setPreview(draft);
+  }} close={() => edit(undefined)} />;
   return <section className="grid min-w-0 gap-3 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">Workbench</h3>
@@ -160,9 +164,12 @@ export function Workbench({ editor }: { editor: Editor }) {
           <h4 className="font-semibold">{q.name} · {q.answers.join(", ") || "Open"} {q.unit}</h4>
           {explain(q)}
           {!!dependencies.length && <p className="text-xs">Affects · {dependencies.map(d => d.name).join(", ")}</p>}
-          {!disabled && <details>
+          {!disabled && <details open={answerDraft?.id === q.id}>
             <summary className="cursor-pointer text-primary">Choose or edit</summary>
-            <Answer item={q} change={next => setPreview({ ...plan, decisions: plan.decisions.map(row => row.id === q.id ? next : row) })} disabled={disabled} />
+            <Answer item={answerDraft?.id === q.id ? answerDraft : q} change={next => {
+              setAnswerDraft(next);
+              setPreview({ ...plan, decisions: plan.decisions.map(row => row.id === q.id ? next : row) });
+            }} disabled={disabled} />
             <Button size="sm" variant="outline" className="mt-2" onClick={() => edit(q)}>Edit question</Button>
           </details>}
         </div>;

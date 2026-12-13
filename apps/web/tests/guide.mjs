@@ -77,6 +77,11 @@ try {
     await page.getByRole("option", { name: files[0] }).click();
     await fill("Storage location", "Blue bin");
     await fill("Required", "2");
+    await click("Review changes");
+    await click("Back");
+    assert.equal(await dialog.getByLabel("Storage location").inputValue(), "Blue bin");
+    assert.equal(await dialog.getByLabel("Required", { exact: true }).inputValue(), "2");
+    assert.equal(await dialog.getByRole("combobox", { name: "Selected file" }).innerText(), files[0]);
     await apply();
     await click("Mark on hand");
     await click("Add step");
