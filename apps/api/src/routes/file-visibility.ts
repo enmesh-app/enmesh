@@ -6,7 +6,7 @@ export function visibleFile() {
 }
 
 export function availableBytes() {
-  return sql`${fileEntries.trashState} IS NULL AND NOT EXISTS (
+  return sql`${fileEntries.nasSeenIn} IS NULL AND ${fileEntries.trashState} IS NULL AND NOT EXISTS (
     SELECT 1 FROM file_entries parent WHERE parent.id = ${fileEntries.parentArchiveId}
       AND parent.org_id = ${fileEntries.orgId} AND parent.trash_state IS NOT NULL
   )`;

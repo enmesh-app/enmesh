@@ -197,6 +197,7 @@ export interface StorageSourceDto {
 }
 
 export interface FileEntryDto {
+  nasSeenIn?: string | null;
   id: string;
   orgId: string;
   storageSourceId: string;
@@ -321,6 +322,7 @@ export interface JobDto {
 }
 
 export interface DuplicateMember {
+  nasSeenIn?: string | null;
   fileEntryId: string;
   filename: string;
   relativePath: string;

@@ -42,7 +42,7 @@ function ComparisonPane({
   children?: React.ReactNode;
 }) {
   const meta = member.extractedMetaJson;
-  const native = is3DViewableFormat(member.format);
+  const native = !member.nasSeenIn && is3DViewableFormat(member.format);
   const dims = member.dimensionsMm;
   return (
     <section className="min-w-0 flex flex-col gap-3">

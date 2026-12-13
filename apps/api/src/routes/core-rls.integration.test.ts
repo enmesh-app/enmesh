@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import crypto from "node:crypto";
+import { promisify } from "node:util";
 import { once } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -1989,6 +1991,155 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       vi.unstubAllGlobals();
     }
   });
+
+  it("isolates NAS keys, validates input and reconciles only a completed scan", async () => {
+    const name = "NAS test library";
+    const post = (url: string, token: string, body: unknown, orgId = orgAId) => app.request(url, {
+      method: "POST",
+      headers: { "X-API-Key": token, "X-Enmesh-Org-Id": orgId, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const issue = (token: string, scopes = ["nas:sync"]) => post("/api/v1/api-keys", token, { name, scopes });
+    expect((await issue(orgAReadKey)).status).toBe(403);
+    expect((await issue(orgAFullKey, ["nas:sync", "write"])).status).toBe(400);
+    const { key, id } = await (await issue(orgAFullKey)).json() as { key: string; id: string };
+    expect((await issue(orgAFullKey)).status).toBe(409);
+    const url = "/api/v1/nas-sync";
+    const sync = (body: unknown) => post(url, key, body);
+    const start = async () => {
+      const response = await sync({ action: "start" });
+      expect(response.status).toBe(200);
+      return (await response.json() as { runId: string }).runId;
+    };
+    for (const token of [orgAFullKey, orgAReadKey]) {
+      expect((await post(url, token, { action: "start" })).status).toBe(403);
+    }
+    expect((await post(url, key, { action: "start" }, orgBId)).status).toBe(403);
+    expect((await issue(key)).status).toBe(403);
+    expect((await post("/api/v1/storage-sources/upload", key, {})).status).toBe(403);
+    expect((await app.request("/api/v1/files", { headers: { "X-API-Key": key } })).status).toBe(403);
+    const runId = await start();
+    const file = { action: "file", runId, relativePath: "parts/gear.stl", sizeBytes: 123, mtimeMs: 8, sha256: "a".repeat(64) };
+    for (const relativePath of ["../gear.stl", "/etc/x.stl", "C:\\x.stl", ".private/gear.stl", "a//gear.stl", "a/../gear.stl"]) {
+      expect((await sync({ ...file, relativePath })).status).toBe(400);
+    }
+    expect((await sync({ ...file, orgId: orgBId })).status).toBe(400);
+    expect((await sync({ ...file, bytes: "raw-data" })).status).toBe(400);
+    expect((await sync(file)).status).toBe(200);
+    expect((await sync(file)).status).toBe(200);
+    expect((await sync({ ...file, relativePath: "plate.3mf" })).status).toBe(200);
+    const preview = { action: "preview", runId, relativePath: file.relativePath, dimensionsMm: { x: 1, y: 2, z: 3 },
+      sha256: file.sha256, png: Buffer.from("not a thumbnail").toString("base64") };
+    expect((await sync(preview)).status).toBe(400);
+    expect((await sync({ action: "finish", runId, count: 1 })).status).toBe(409);
+    expect((await sync({ action: "finish", runId, count: 2 })).status).toBe(200);
+    const [source] = await withOrgTx(orgAId, tx => tx.select().from(storageSources)
+      .where(and(eq(storageSources.orgId, orgAId), eq(storageSources.name, name))));
+    expect(source).toMatchObject({ kind: "local_ro", configJson: { nasSync: true }, fileCount: 2 });
+    expect(source!.configJson).not.toHaveProperty("rootPath");
+    const files = async (token = orgAFullKey) => {
+      const response = await app.request(`/api/v1/files?storageSourceId=${source!.id}`, { headers: { "X-API-Key": token } });
+      return (await response.json() as { items: {id: string; filename: string; sha256: string}[] }).items;
+    };
+    expect(await files(orgBFullKey)).toHaveLength(0);
+    expect((await post(`/api/v1/storage-sources/${source!.id}/scan`, orgAFullKey, {})).status).toBe(409);
+    const original = (await files()).find(f => f.filename === "gear.stl")!;
+    const abandoned = await start();
+    expect((await sync({ ...file, runId: abandoned })).status).toBe(200);
+    const next = await start();
+    expect((await sync({ action: "finish", runId: abandoned, count: 1 })).status).toBe(409);
+    expect((await sync({ action: "finish", runId: next, count: 0 })).status).toBe(409);
+    expect(await files()).toHaveLength(2);
+    const sha256 = "b".repeat(64);
+    expect((await sync({ ...file, runId: next, sha256 })).status).toBe(200);
+    expect((await sync({ action: "finish", runId: next, count: 1 })).status).toBe(200);
+    expect(await files()).toMatchObject([{ id: original.id, sha256 }]);
+    expect((await sync({ ...file, runId: next })).status).toBe(409);
+    expect((await app.request(`/api/v1/api-keys/${id}`, {
+      method: "DELETE", headers: { "X-API-Key": orgAFullKey },
+    })).status).toBe(200);
+    expect((await sync({ action: "start" })).status).toBe(401);
+    const rotated = await (await issue(orgAFullKey)).json() as { key: string };
+    const resumed = await (await post(url, rotated.key, { action: "start" })).json() as { runId: string };
+    expect((await post(url, rotated.key, { ...file, runId: resumed.runId, relativePath: "plate.3mf" })).status).toBe(200);
+    expect((await post(url, rotated.key, { action: "finish", runId: resumed.runId, count: 1 })).status).toBe(200);
+    expect(await files()).toMatchObject([{ filename: "plate.3mf" }]);
+  });
+
+  const nasWorker = process.env.ENMESH_NAS_TEST_BIN;
+  it.skipIf(!nasWorker)("syncs NAS metadata and thumbnails over HTTP without changing the read-only tree", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "enmesh-nas-"));
+    const sub = path.join(root, "parts");
+    const model = path.join(sub, "sample.stl");
+    const outside = path.join(orgAInboxDir, "outside.stl");
+    const original = makeBinaryStl();
+    tempDirs.push(root);
+    await fs.mkdir(sub);
+    await fs.writeFile(model, original, { mode: 0o444 });
+    await fs.writeFile(outside, original);
+    await fs.symlink(outside, path.join(sub, "escape.stl"));
+    await fs.symlink(orgAInboxDir, path.join(sub, "escape-dir"));
+    await fs.writeFile(path.join(root, ".hidden.stl"), original, { mode: 0o444 });
+    await fs.writeFile(path.join(root, "readme.txt"), "private placeholder", { mode: 0o444 });
+    await fs.chmod(sub, 0o555);
+    await fs.chmod(root, 0o555);
+    const snapshot = async () => Promise.all(["", ...await fs.readdir(root, { recursive: true })].sort().map(async entry => {
+      const p = path.join(root, entry);
+      const stat = await fs.lstat(p);
+      return [entry, stat.mode, stat.size, stat.mtimeMs, stat.ctimeMs, stat.isFile() ? await fs.readFile(p) : null];
+    }));
+    const requests: string[] = [];
+    const listener = serve({ hostname: "127.0.0.1", port: 0, fetch: async request => {
+      requests.push(await request.clone().text());
+      return app.fetch(request);
+    } });
+    const oldDir = config.derivativesDir;
+    try {
+      config.derivativesDir = await fs.mkdtemp(path.join(os.tmpdir(), "enmesh-nas-derivatives-"));
+      tempDirs.push(config.derivativesDir);
+      if (!listener.listening) await once(listener, "listening");
+      const addr = listener.address();
+      if (!addr || typeof addr === "string") throw new Error("Hub did not start");
+      const name = "HTTP NAS fixture";
+      const issued = await app.request("/api/v1/api-keys", {
+        method: "POST", headers: { "X-API-Key": orgAFullKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ name, scopes: ["nas:sync"] }),
+      });
+      expect(issued.status).toBe(201);
+      const { key } = await issued.json() as { key: string };
+      const run = () => promisify(execFile)(nasWorker!, ["sync-nas", "--hub", `http://127.0.0.1:${addr.port}`, root],
+        { env: { ENMESH_NAS_KEY: key }, timeout: 15_000 });
+      const before = await snapshot();
+      expect((await run()).stdout).toContain("Indexed 2 files. Sent 1 thumbnails.");
+      expect(await snapshot()).toEqual(before);
+      expect((await run()).stdout).toContain("Indexed 2 files. Sent 0 thumbnails.");
+      expect(await snapshot()).toEqual(before);
+      const traffic = requests.join("\n");
+      for (const secret of [root, outside, "private placeholder", original.toString("base64"), key]) {
+        expect(traffic.includes(secret)).toBe(false);
+      }
+      const [source] = await withOrgTx(orgAId, tx => tx.select().from(storageSources)
+        .where(and(eq(storageSources.orgId, orgAId), eq(storageSources.name, name))));
+      const entries = await withOrgTx(orgAId, tx => tx.select().from(fileEntries)
+        .where(and(eq(fileEntries.orgId, orgAId), eq(fileEntries.storageSourceId, source!.id))));
+      expect(entries.map(e => e.relativePath).sort()).toEqual(["parts/sample.stl", "readme.txt"]);
+      const file = entries.find(e => e.filename === "sample.stl")!;
+      expect(file).toMatchObject({ sha256: crypto.createHash("sha256").update(original).digest("hex"),
+        dimensionsMm: { x: 10, y: 10, z: 0 }, sizeBytes: original.length });
+      const get = (suffix: string, token = orgAReadKey) =>
+        app.request(`/api/v1/files/${file.id}/${suffix}`, { headers: { "X-API-Key": token } });
+      expect((await get("download")).status).toBe(404);
+      expect((await get("thumbnail", orgBFullKey)).status).toBe(404);
+      const thumb = await get("thumbnail");
+      expect(thumb.status).toBe(200);
+      expect(await sharp(Buffer.from(await thumb.arrayBuffer())).metadata()).toMatchObject({ format: "webp", width: 256 });
+    } finally {
+      config.derivativesDir = oldDir;
+      listener.close();
+      await fs.chmod(root, 0o755);
+      await fs.chmod(sub, 0o755);
+    }
+  }, 45_000);
 
   it("limits Capture keys and commits a chunked model with source and rights once", async () => {
     const keyPayload = await app.request("/api/v1/api-keys", {

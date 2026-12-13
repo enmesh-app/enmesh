@@ -74,6 +74,19 @@ const SAMPLE_FILE: FileEntryDto = {
 };
 
 describe("FileDetailDrawer layer preview", () => {
+  it("shows a NAS thumbnail without controls that need the original", async () => {
+    const file = { ...SAMPLE_FILE, nasSeenIn: "scan", thumbnailKey: "preview.webp" };
+    vi.mocked(api.getFile).mockResolvedValue({ entry: file, children: [], licenseDocuments: [] });
+    render(<QueryClientProvider client={new QueryClient()}>
+      <FileDetailDrawer file={file} preferences={UserPreferencesSchema.parse({})} canWrite={true}
+        onClose={vi.fn()} onSelectChild={vi.fn()} onNotify={vi.fn()} />
+    </QueryClientProvider>);
+    expect(await screen.findByText(/original file stays on your NAS/)).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: file.filename })).toHaveAttribute("src", api.fileThumbnailUrl(file.id));
+    expect(screen.queryByTestId("three-viewer-stub")).toBeNull();
+    expect(screen.queryByText(/Download|Open in OrcaSlicer/)).toBeNull();
+  });
+
   it("opens a sliced 3MF as layers and keeps revision controls out of the viewer role", async () => {
     const sha256 = "a".repeat(64);
     const file = {

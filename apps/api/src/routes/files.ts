@@ -614,7 +614,7 @@ fileRoutes.get("/:id/thumbnail", async (c) => {
 
   const [entry] = await withOrgTx(orgId, (tx) =>
     tx
-      .select({ thumbnailKey: fileEntries.thumbnailKey })
+      .select({ thumbnailKey: fileEntries.thumbnailKey, nasSeenIn: fileEntries.nasSeenIn })
       .from(fileEntries)
       .where(and(eq(fileEntries.id, id), eq(fileEntries.orgId, orgId)))
       .limit(1),
@@ -632,7 +632,7 @@ fileRoutes.get("/:id/thumbnail", async (c) => {
       status: 200,
       headers: {
         "Content-Type": contentType,
-        "Cache-Control": "public, max-age=86400",
+        "Cache-Control": entry.nasSeenIn ? "private, no-cache" : "public, max-age=86400",
       },
     });
   } catch {

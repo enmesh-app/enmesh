@@ -1082,7 +1082,7 @@ export function App() {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  if (item.category === "archive") {
+                                  if (item.category === "archive" && !item.nasSeenIn) {
                                     setArchiveTrail((prev) => [...prev, item]);
                                   } else {
                                     setSelectedFile(item);
@@ -1196,7 +1196,7 @@ export function App() {
                                   </p>
                                   <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono tabular-nums">
                                     <span className="truncate">
-                                      {item.extractedMetaJson.gcode && item.extractedMetaJson.gcode.sha256 === item.sha256
+                                      {item.nasSeenIn ? "NAS sync" : item.extractedMetaJson.gcode && item.extractedMetaJson.gcode.sha256 === item.sha256
                                         ? `${item.extractedMetaJson.gcode.layerCount} layers`
                                         : item.dimensionsMm
                                           ? `${Math.round(item.dimensionsMm.x)}×${Math.round(item.dimensionsMm.y)}×${Math.round(item.dimensionsMm.z)} mm`

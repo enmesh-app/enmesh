@@ -126,20 +126,22 @@ export function StorageModal({ open, sources, jobs, onClose, onOpenFullSettings 
                       </Badge>
                     </div>
                     <p className="text-[11px] text-muted-foreground truncate font-mono tabular-nums mt-0.5">
-                      {String(src.configJson.rootPath ?? src.configJson.s3Bucket ?? "")} ({src.fileCount}{" "}
+                      {src.configJson.nasSync === true ? "NAS sync" : String(src.configJson.rootPath ?? src.configJson.s3Bucket ?? "")} ({src.fileCount}{" "}
                       entries)
                     </p>
                   </div>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => scanMutation.mutate(src.id)}
-                  disabled={scanMutation.isPending}
-                >
-                  <RefreshCw className="size-3.5" aria-hidden="true" />
-                  Scan
-                </Button>
+                {src.configJson.nasSync !== true && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => scanMutation.mutate(src.id)}
+                    disabled={scanMutation.isPending}
+                  >
+                    <RefreshCw className="size-3.5" aria-hidden="true" />
+                    Scan
+                  </Button>
+                )}
               </div>
             ))}
           </div>
