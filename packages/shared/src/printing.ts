@@ -85,18 +85,29 @@ export type PrintStats = { succeeded: number; failed: number; cancelled: number 
 
 export const PrinterInputSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  kind: z.literal("moonraker"),
+  kind: z.enum(["moonraker", "prusalink", "bambu", "spoolman"]),
+  serial: z.string().regex(/^[a-zA-Z0-9]{6,32}$/).optional(),
+  username: z.string().regex(/^[a-zA-Z0-9._@-]{1,80}$/).optional(),
   origin: z.string().max(300).url(),
   apiKey: z.string().min(1).max(512).regex(/^[!-~]+$/).optional(),
-}).strict();
+}).strict().refine(input => {
+  if (input.username && (input.kind !== "prusalink" || !input.apiKey)) return false;
+  if (input.kind === "bambu") return !!input.serial && !!input.apiKey;
+  return !input.serial;
+});
 export type PrinterInput = z.infer<typeof PrinterInputSchema>;
 export type PrinterSummary = Pick<PrinterInput, "name" | "kind"> & { id: string };
 export type PrinterDirectory = {
   items: PrinterSummary[];
-  setup?: { availableOrigins: string[]; storageReady: boolean };
+  setup?: {
+    availableOrigins: string[];
+    bambuOrigins: string[];
+    spoolmanOrigins: string[];
+    storageReady: boolean;
+  };
 };
 export type PrinterStatus = {
-  state: "ready" | "idle" | "printing" | "paused" | "complete" | "cancelled" | "error"
+  state: "ready" | "busy" | "attention" | "idle" | "printing" | "paused" | "complete" | "cancelled" | "error"
     | "starting" | "offline" | "blocked" | "unauthorized" | "unavailable" | "key_unreadable";
   filename?: string;
   progress?: number;

@@ -1,6 +1,6 @@
 ---
-title: Printbuddy, Studio, and Moonraker Integrations
-description: Connect Hub to Studio and Printbuddy. Read Moonraker status in Print Queue.
+title: Printer, Inventory, Printbuddy, and Studio Integrations
+description: Connect Hub to Studio and Printbuddy. Read printer status and import Spoolman inventory.
 ---
 
 Configure external connections under `Settings` -> `Integrations` and issue scoped `enm_...` API keys under `Settings` -> `API Keys`. Every outbound probe sets `redirect: "manual"` so API keys never forward to another host.
@@ -110,3 +110,80 @@ It leaves the printer and queue unchanged.
 Automated tests use a simulated Moonraker server.
 The browser test covers the status refresh, rejected keys, and manual batches.
 These tests do not establish compatibility with a physical printer.
+
+## 7. Read PrusaLink and Bambu LAN status
+
+Both adapters follow the same workspace rules as Moonraker.
+Set a private `BETTER_AUTH_SECRET` on the Hub server before you save credentials.
+Only workspace owners and administrators can manage connections.
+
+### PrusaLink
+
+1. Add the printer address to `ENMESH_PRINTER_ORIGINS` as described in section 6.
+2. Restart the Hub API.
+3. In Print Queue, select Connect printer.
+4. Select PrusaLink and enter a printer name.
+5. Select the approved address.
+6. For HTTP Digest authentication, enter the PrusaLink username and password.
+7. For API key authentication, leave the username blank and enter the key instead.
+8. Select Connect printer.
+
+Hub reads the printer state and job progress from `/api/v1/status`.
+If the active filename is absent, Hub requests `/api/v1/job`.
+
+### Bambu LAN
+
+Hub uses MQTT over TLS on port 8883.
+A fingerprint identifies the TLS certificate of one printer.
+Use a trusted source to get the SHA-256 fingerprint of your printer certificate.
+
+1. On the Hub server, set `ENMESH_BAMBU_ORIGINS`.
+2. Replace the example workspace ID, private IPv4 address, and fingerprint with your values.
+
+```dotenv
+ENMESH_BAMBU_ORIGINS=ba759108-e102-4d17-9732-805ab765f9c0=mqtts://192.168.1.43:8883#0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+```
+
+3. Restart the Hub API.
+4. In Print Queue, select Connect printer.
+5. Select Bambu LAN and enter a printer name.
+6. Select the approved address.
+7. Enter the printer serial number and LAN access code.
+8. Select Connect printer.
+
+If the certificate changes, Hub blocks the connection before it sends the access code.
+Make sure that the new certificate belongs to the printer before you update the fingerprint.
+Hub requests a status report with `pushall`. It sends no print commands.
+
+## 8. Import active spools from Spoolman
+
+Only a workspace owner or administrator can start a sync. Hub does not import spools automatically.
+Hub never writes to Spoolman.
+The Filament Library also works without Spoolman.
+
+1. On the Hub server, set `ENMESH_SPOOLMAN_ORIGINS` with the workspace ID and Spoolman address.
+2. Use the same network rules as in section 6.
+
+```dotenv
+ENMESH_SPOOLMAN_ORIGINS=ba759108-e102-4d17-9732-805ab765f9c0=http://192.168.1.44:7912
+```
+
+3. Restart the Hub API.
+4. In the Filament Library, select Connect Spoolman.
+5. Enter a connection name and select the approved address.
+6. If the server requires an API key, enter it.
+7. Select Connect Spoolman.
+8. Select Sync now.
+
+Hub updates imported spools by server address and spool ID.
+It keeps manual entries and existing assignments.
+If a spool disappears, Hub marks it as missing and clears its last weight.
+If a page fails or the inventory exceeds 5,000 spools, Hub keeps the previous inventory.
+To change imported data, edit it in Spoolman and sync again.
+Disconnect removes the saved credentials and leaves the imported spools in Hub.
+
+### Test coverage
+
+Tests use simulated PrusaLink, Bambu LAN, and Spoolman services.
+They cover authentication, job progress, certificate mismatches, and incomplete imports.
+These tests do not establish compatibility with physical printers or a live Spoolman installation.

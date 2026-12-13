@@ -1,0 +1,74 @@
+import { EventEmitter } from "node:events";
+import tls from "node:tls";
+import mqtt, { type Packet } from "mqtt-packet";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { config } from "../config.js";
+import { bambu } from "./bambu.js";
+
+const original = config.bambuOrigins;
+const origin = "mqtts://192.168.7.6:8883";
+const pin = "af".repeat(32);
+const connection = { origin, orgId: "workshop", serial: "ABC123", apiKey: "fixture-code" };
+
+function broker(fingerprint256 = pin, returnCode = 0) {
+  config.bambuOrigins = "workshop=" + origin + "#" + pin;
+  const sent: Packet[] = [];
+  const parser = mqtt.parser();
+  const socket = Object.assign(new EventEmitter(), {
+    getPeerCertificate: () => ({ fingerprint256 }),
+    destroy: vi.fn(),
+    write: (data: Buffer) => parser.parse(data),
+  });
+  const send = (packet: Packet) => socket.emit("data", mqtt.generate(packet));
+  parser.on("packet", packet => {
+    sent.push(packet);
+    queueMicrotask(() => {
+      if (packet.cmd === "connect") send({ cmd: "connack", returnCode, sessionPresent: false });
+      if (packet.cmd === "subscribe") send({ cmd: "suback", messageId: 1, granted: [0] });
+      if (packet.cmd === "publish") {
+        const report = { cmd: "publish", topic: "device/ABC123/report", qos: 0, retain: false, dup: false,
+          payload: JSON.stringify({ print: { gcode_state: "IDLE" } }) } as const;
+        send({ ...report, topic: "device/OTHER/report" });
+        send({ ...report, retain: true });
+        send({ ...report, payload: JSON.stringify({ print: { gcode_state: "PAUSE", mc_percent: 64, subtask_name: "arm" } }) });
+      }
+    });
+  });
+  vi.spyOn(tls, "connect").mockImplementation((() => {
+    queueMicrotask(() => socket.emit("secureConnect"));
+    return socket;
+  }) as unknown as typeof tls.connect);
+  return sent;
+}
+
+afterEach(() => {
+  config.bambuOrigins = original;
+  vi.restoreAllMocks();
+});
+
+describe("Bambu LAN", () => {
+  it("blocks other workspaces and sends no credentials on certificate mismatch", async () => {
+    const sent = broker("cd".repeat(32));
+    expect(await bambu.status({ ...connection, orgId: "different" })).toEqual({ state: "blocked" });
+    expect(tls.connect).not.toHaveBeenCalled();
+    expect(await bambu.status(connection)).toEqual({ state: "blocked" });
+    expect(sent).toEqual([]);
+  });
+
+  it("stops after a rejected access code", async () => {
+    const sent = broker(pin, 5);
+    expect(await bambu.status(connection)).toEqual({ state: "unauthorized" });
+    expect(sent).toHaveLength(1);
+  });
+
+  it("requests only a status snapshot and ignores stale or unrelated reports", async () => {
+    const sent = broker();
+    expect(await bambu.status(connection)).toEqual({ state: "paused", filename: "arm", progress: 0.64 });
+    expect(sent).toMatchObject([
+      { cmd: "connect", username: "bblp", password: Buffer.from(connection.apiKey) },
+      { cmd: "subscribe", qos: 1, subscriptions: [{ topic: "device/ABC123/report", qos: 0 }] },
+      { cmd: "publish", topic: "device/ABC123/request",
+        payload: Buffer.from(JSON.stringify({ pushing: { sequence_id: "0", command: "pushall" } })) },
+    ]);
+  });
+});

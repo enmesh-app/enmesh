@@ -195,7 +195,7 @@ workshopRoutes.get("/filaments", async (c) => {
   const items = await withOrgTx(orgId, (tx) => tx.select().from(filaments)
     .where(eq(filaments.orgId, orgId))
     .orderBy(asc(filaments.material), asc(filaments.brand), asc(filaments.colorName), asc(filaments.id)));
-  return c.json({ items });
+  return c.json({ items: items.map(({ spoolmanSource: _, ...spool }) => spool) });
 });
 
 workshopRoutes.post("/filaments", async (c) => {
@@ -212,7 +212,7 @@ workshopRoutes.patch("/filaments/:id", async (c) => {
   const parsed = UpdateFilamentSchema.safeParse(await c.req.json().catch(() => null));
   if (!id.success || !parsed.success) return c.json({ error: "Invalid filament update." }, 400);
   const [row] = await withOrgTx(orgId, (tx) => tx.update(filaments).set(parsed.data)
-    .where(and(eq(filaments.orgId, orgId), eq(filaments.id, id.data))).returning());
+    .where(and(eq(filaments.orgId, orgId), eq(filaments.id, id.data), isNull(filaments.spoolmanId))).returning());
   return row ? c.json(row) : c.json({ error: "Filament not found." }, 404);
 });
 

@@ -7,10 +7,12 @@ import { api } from "../../lib/api.js";
 import { PrintSelect, RemovePrintRecord } from "./PrintControls.js";
 
 const labels: Record<PrinterStatus["state"], string> = {
-  ready: "Ready", idle: "Idle", printing: "Printing", paused: "Paused", complete: "Complete", cancelled: "Cancelled",
+  busy: "Busy", attention: "Needs attention", ready: "Ready", idle: "Idle", printing: "Printing", paused: "Paused", complete: "Complete", cancelled: "Cancelled",
   error: "Printer error", starting: "Starting", offline: "Offline", blocked: "Address blocked",
   unauthorized: "Key required or rejected", unavailable: "Status unavailable", key_unreadable: "Saved key unreadable",
 };
+
+const adapters = { moonraker: "Moonraker", prusalink: "PrusaLink", bambu: "Bambu LAN", spoolman: "Spoolman" };
 
 function PrinterCard({ orgId, printer, onRemove }: {
   orgId: string; printer: PrinterSummary; onRemove?: () => void;
@@ -37,6 +39,7 @@ function PrinterCard({ orgId, printer, onRemove }: {
           <Unplug className="size-4" aria-hidden="true" />
         </Button>}
       </div>
+      <p className="text-xs text-muted-foreground">{adapters[printer.kind]}</p>
       {reading?.filename && <p className="mt-2 truncate text-xs text-muted-foreground" title={reading.filename}>{reading.filename}</p>}
       {percent !== null && <div className="mt-2 flex items-center gap-3">
         <div role="progressbar" aria-label={`${printer.name} print progress`} aria-valuenow={percent}
@@ -49,16 +52,27 @@ function PrinterCard({ orgId, printer, onRemove }: {
   );
 }
 
-function ConnectPrinter({ orgId, setup, onClose }: {
+function ConnectPrinter({ orgId, setup, onClose, inventory }: {
+  inventory: boolean;
   orgId: string; setup: NonNullable<PrinterDirectory["setup"]>; onClose: () => void;
 }) {
   const client = useQueryClient();
-  const [origin, setOrigin] = useState(setup.availableOrigins[0] ?? "");
+  const [kind, setKind] = useState<PrinterSummary["kind"]>(inventory ? "spoolman" : "moonraker");
+  const [username, setUsername] = useState("");
+  const [serial, setSerial] = useState("");
+  const [selected, setSelected] = useState("");
+  const origins = inventory ? setup.spoolmanOrigins : kind === "bambu" ? setup.bambuOrigins : setup.availableOrigins;
+  const origin = origins.includes(selected) ? selected : origins[0] ?? "";
+  const addressLabel = inventory ? "Spoolman address" : "Printer address";
+  const variable = inventory ? "ENMESH_SPOOLMAN_ORIGINS" : kind === "bambu" ? "ENMESH_BAMBU_ORIGINS" : "ENMESH_PRINTER_ORIGINS";
+  const requiresKey = kind === "bambu" || (kind === "prusalink" && !!username);
   const [name, setName] = useState("");
   const keyInput = useRef<HTMLInputElement>(null);
   const add = useMutation({
     mutationFn: () => api.addPrinter({
-      name, kind: "moonraker", origin, apiKey: keyInput.current?.value.trim() || undefined,
+      name, kind, origin, apiKey: keyInput.current?.value.trim() || undefined,
+      username: kind === "prusalink" && username ? username : undefined,
+      serial: kind === "bambu" ? serial : undefined,
     }),
     gcTime: 0,
     onSuccess: async () => {
@@ -69,32 +83,47 @@ function ConnectPrinter({ orgId, setup, onClose }: {
   return (
     <Dialog open onOpenChange={open => { if (!open && !add.isPending) onClose(); }}>
       <DialogContent className="max-h-[90vh] min-w-0 overflow-y-auto">
-        <DialogTitle>Connect Moonraker</DialogTitle>
-        <DialogDescription>Everyone in this workspace can see printer status and the active filename. Hub cannot start or stop a print here.</DialogDescription>
+        <DialogTitle>{inventory ? "Connect Spoolman" : "Connect printer"}</DialogTitle>
+        <DialogDescription>{inventory
+          ? "Sync now copies active spools into this workspace. Hub never writes to Spoolman."
+          : "Everyone in this workspace can see printer status and the active filename. Hub cannot start or stop a print here."}</DialogDescription>
+        {!inventory && <div className="grid gap-1.5 text-sm">Adapter
+          <PrintSelect label="Adapter" value={kind} disabled={add.isPending} onChange={value => {
+            setKind(value as PrinterSummary["kind"]); setSelected(""); setUsername(""); setSerial(""); add.reset();
+          }} options={Object.entries(adapters).filter(([value]) => value !== "spoolman").map(([value, label]) => ({ value, label }))} />
+        </div>}
         {!origin ? <div className="min-w-0 space-y-2 break-words text-sm">
-          <p>No unused addresses are available. Ask your server administrator to add this workspace and the printer address to <code className="break-all">ENMESH_PRINTER_ORIGINS</code>.</p>
+          <p>No unused addresses are available. Ask your server administrator to add this workspace and the address to <code className="break-all">{variable}</code>.</p>
           <p className="break-all font-mono text-xs text-muted-foreground">Workspace ID · {orgId}</p>
           <Button size="sm" variant="outline" onClick={onClose}>Close</Button>
         </div> : <form className="grid min-w-0 gap-4 text-sm" onSubmit={event => {
           event.preventDefault();
           add.mutate();
         }}>
-          <label className="grid gap-1.5">Printer name
-            <Input value={name} required maxLength={80} onChange={event => setName(event.target.value)} placeholder="Workshop printer" />
+          <label className="grid gap-1.5">{inventory ? "Connection name" : "Printer name"}
+            <Input value={name} required maxLength={80} onChange={event => setName(event.target.value)} placeholder={inventory ? "Workshop spools" : "Workshop printer"} />
           </label>
-          <div className="grid min-w-0 gap-1.5">Printer address
-            <PrintSelect label="Printer address" value={origin} onChange={setOrigin}
-              options={setup.availableOrigins.map(value => ({ value, label: value }))} />
+          <div className="grid min-w-0 gap-1.5">{addressLabel}
+            <PrintSelect label={addressLabel} value={origin} onChange={setSelected} disabled={add.isPending}
+              options={origins.map(value => ({ value, label: value }))} />
           </div>
-          <label className="grid gap-1.5">Moonraker API key (optional)
-            <Input ref={keyInput} key={origin} name="key" type="password" autoComplete="new-password" maxLength={512} disabled={!setup.storageReady} />
+          {kind === "prusalink" && <label className="grid gap-1.5">PrusaLink username
+            <Input value={username} pattern="[a-zA-Z0-9._@\-]+" maxLength={80} placeholder="Leave blank for API key authentication"
+              onChange={event => setUsername(event.target.value)} />
+          </label>}
+          {kind === "bambu" && <label className="grid gap-1.5">Printer serial number
+            <Input required value={serial} pattern="[a-zA-Z0-9]{6,32}" onChange={event => setSerial(event.target.value.trim())} />
+          </label>}
+          <label className="grid gap-1.5">{kind === "bambu" ? "LAN access code" :
+            requiresKey ? "PrusaLink password" : adapters[kind] + " API key (optional)"}
+            <Input ref={keyInput} key={kind + origin + requiresKey} name="key" required={requiresKey} type="password" autoComplete="new-password" maxLength={512} disabled={!setup.storageReady} />
           </label>
           {!setup.storageReady && <p className="text-xs text-muted-foreground">Set a private BETTER_AUTH_SECRET on the Hub server to store a key.</p>}
-          {origin.startsWith("http:") && <p className="text-xs text-amber-500">HTTP sends the key in plain text. Use HTTPS or a trusted private network.</p>}
+          {origin.startsWith("http:") && !requiresKey && <p className="text-xs text-amber-500">HTTP sends the key in plain text. Use HTTPS or a trusted private network.</p>}
           {add.error && <p role="alert" className="text-xs text-destructive">{add.error.message}</p>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" disabled={add.isPending} onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={add.isPending || !name.trim()}>Connect printer</Button>
+            <Button type="submit" disabled={add.isPending || !name.trim() || (requiresKey && !setup.storageReady)}>{inventory ? "Connect Spoolman" : "Connect printer"}</Button>
           </div>
         </form>}
       </DialogContent>
@@ -102,7 +131,34 @@ function ConnectPrinter({ orgId, setup, onClose }: {
   );
 }
 
-export function PrinterFleet({ orgId }: { orgId: string }) {
+function InventoryCard({ orgId, connection, onRemove }: {
+  orgId: string; connection: PrinterSummary; onRemove?: () => void;
+}) {
+  const client = useQueryClient();
+  const sync = useMutation({
+    mutationFn: () => api.syncSpoolman(connection.id),
+    onSuccess: async () => {
+      await Promise.all(["filaments", "plate-filaments", "print-queue", "print-runs"].map(
+        key => client.invalidateQueries({ queryKey: [key, orgId] }),
+      ));
+    },
+  });
+  return <article className="min-w-0 rounded-xl border border-border bg-card p-3 text-sm">
+    <div className="flex flex-wrap items-center gap-2">
+      <h3 className="min-w-20 flex-1 truncate font-medium">{connection.name}</h3>
+      {onRemove && <>
+        <Button size="sm" disabled={sync.isPending} onClick={() => sync.mutate()}>{sync.isPending ? "Syncing…" : "Sync now"}</Button>
+        <Button size="icon" variant="ghost" disabled={sync.isPending} aria-label={`Disconnect ${connection.name}`} onClick={onRemove}>
+          <Unplug className="size-4" aria-hidden="true" />
+        </Button>
+      </>}
+    </div>
+    {sync.isSuccess && <p role="status" className="text-xs text-muted-foreground">Active spools synced · {sync.data.synced}</p>}
+    {sync.error && <p role="alert" className="text-xs text-destructive">{sync.error.message}</p>}
+  </article>;
+}
+
+export function PrinterFleet({ orgId, inventory = false }: { orgId: string; inventory?: boolean }) {
   const client = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<PrinterSummary | null>(null);
@@ -114,27 +170,34 @@ export function PrinterFleet({ orgId }: { orgId: string }) {
       setRemoving(null);
     },
   });
+  if (directory.isError && inventory) return <p role="status">Spoolman unavailable. You can still use the library.</p>;
   if (directory.isError) return <p role="status" className="pt-3 text-xs text-muted-foreground">Printer status unavailable. You can still use the queue.</p>;
   if (!directory.data) return null;
-  const { items, setup } = directory.data;
+  const { setup } = directory.data;
+  const items = directory.data.items.filter(item => (item.kind === "spoolman") === inventory);
+  const heading = inventory ? "Spoolman inventory" : "Printer status";
   if (!items.length && !setup) return null;
   return (
-    <section aria-label="Printer status" className="space-y-2 border-b border-border py-3">
+    <section aria-label={heading} className="space-y-2 border-b border-border py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-medium">Printer status <span className="ml-1 text-xs text-muted-foreground">
-          {items.length ? "Read only · Updates every 15 seconds" : "Optional"}
+        <h2 className="text-sm font-medium">{heading} <span className="ml-1 text-xs text-muted-foreground">
+          {items.length ? (inventory ? "One-way import" : "Read only · Updates every 15 seconds") : "Optional"}
         </span></h2>
         {setup && <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
-          <Plus className="size-4" aria-hidden="true" /> Connect printer
+          <Plus className="size-4" aria-hidden="true" /> {inventory ? "Connect Spoolman" : "Connect printer"}
         </Button>}
       </div>
       {!!items.length && <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-        {items.map(printer => <PrinterCard key={printer.id} printer={printer} orgId={orgId}
-          onRemove={setup ? () => { remove.reset(); setRemoving(printer); } : undefined} />)}
+        {items.map(printer => {
+          const onRemove = setup ? () => { remove.reset(); setRemoving(printer); } : undefined;
+          return inventory ? <InventoryCard key={printer.id} connection={printer} orgId={orgId} onRemove={onRemove} />
+            : <PrinterCard key={printer.id} printer={printer} orgId={orgId} onRemove={onRemove} />;
+        })}
       </div>}
-      {setup && adding && <ConnectPrinter orgId={orgId} setup={setup} onClose={() => setAdding(false)} />}
+      {setup && adding && <ConnectPrinter inventory={inventory} orgId={orgId} setup={setup} onClose={() => setAdding(false)} />}
       {removing && <RemovePrintRecord title={`Disconnect ${removing.name}?`}
-        description="Hub removes the connection and saved key. The printer and queue stay unchanged."
+        description={inventory ? "Hub removes the connection and saved key. Imported spools stay in the library."
+          : "Hub removes the connection and saved key. The printer and queue stay unchanged."}
         pending={remove.isPending} error={remove.error?.message}
         onClose={() => setRemoving(null)} onRemove={() => remove.mutate(removing.id)} />}
     </section>
