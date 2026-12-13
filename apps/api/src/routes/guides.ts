@@ -1,11 +1,14 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { hasRequiredScopes, type AppVariables } from "../auth/middleware.js";
-import { fileEntries, guideSources, modelSetItems, modelSets, withOrgTx } from "../db/index.js";
+import { buildFields, buildRoutes } from "./named-builds.js";
+import { namedBuilds, fileEntries, guideSources, modelSetItems, modelSets, withOrgTx } from "../db/index.js";
 import { availableBytes, visibleFile } from "./file-visibility.js";
 
 export const guideRoutes = new Hono<{ Variables: AppVariables }>();
+
+guideRoutes.route("/", buildRoutes);
 
 guideRoutes.get("/:id/guide", async c => {
   const principal = c.get("principal");
@@ -28,7 +31,10 @@ guideRoutes.get("/:id/guide", async c => {
       .from(modelSetItems).innerJoin(fileEntries, eq(modelSetItems.fileEntryId, fileEntries.id))
       .where(and(eq(modelSetItems.modelSetId, set.id), eq(fileEntries.orgId, orgId), availableBytes(), visibleFile()))
       .orderBy(modelSetItems.sortOrder, fileEntries.id);
-    return { records, files };
+    const builds = await tx.select(buildFields).from(namedBuilds)
+      .where(and(eq(namedBuilds.orgId, orgId), eq(namedBuilds.modelSetId, set.id)))
+      .orderBy(desc(namedBuilds.updatedAt));
+    return { records, files, builds };
   });
   if (!data) return c.json({ error: "Model Set unavailable." }, 404);
   return c.json(data);

@@ -1,21 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
-import { currentSources, type Evidence, type GuideData } from "@enmesh/shared";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@enmesh/ui";
+import { useState } from "react";
+import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
+import { BuildPlanSchema, type Build, type BuildPlan, type ProjectData, currentSources, type Evidence, type GuideData } from "@enmesh/shared";
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from "@enmesh/ui";
 import { api } from "../lib/api.js";
 
-export function Citation({ entry }: { entry: Evidence }) {
-  const { item, capturedAt, url, section } = entry;
-  return (
-    <div className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-      <a className="text-primary underline" href={item.url ?? url} target="_blank" rel="noreferrer">
-        {section === "replies" ? item.url ? "Designer reply" : "Designer reply (thread)" :
-          section === "files" ? "Source listing" : "Designer description"}
-      </a>
-      {item.date && <span>{item.date}</span>}
-      <span>Saved {new Date(capturedAt).toLocaleDateString()}</span>
-    </div>
-  );
-}
+import { Citation } from "./guide/Citation.js";
+import { Corrections } from "./guide/Corrections.js";
+import { Choice, field } from "./guide/fields.js";
 
 function SourceRow({ entry }: { entry: Evidence }) {
   const { item } = entry;
@@ -60,21 +51,59 @@ export function SourceLibrary({ data }: { data: GuideData }) {
   );
 }
 
-export function ProjectGuide({ orgId, id, name, onClose }: {
-  orgId: string; id: string; name: string; onClose: () => void;
+export function ProjectGuide({ orgId, id, name, onClose, canWrite }: {
+  orgId: string; id: string; name: string; onClose: () => void; canWrite: boolean;
 }) {
-  const query = useQuery({ queryKey: ["guide", orgId, id], queryFn: () => api.guide(id), refetchOnMount: "always" });
+  const client = useQueryClient();
+  const key = ["guide", orgId, id];
+  const query = useQuery({ queryKey: key, queryFn: () => api.guide(id), refetchOnMount: "always", refetchOnWindowFocus: false });
+  const [selected, setSelected] = useState("");
+  const [nameInput, setNameInput] = useState("");
+  const data = query.data;
+  const active = data?.builds.find(b => b.id === selected) ?? data?.builds[0];
+  const write = useMutation({
+    mutationFn: (build: Omit<Build, "updatedAt">) => api.saveBuild(id, build),
+    onSuccess: saved => {
+      client.setQueryData<ProjectData>(key, old => old && ({ ...old, builds: [saved, ...old.builds.filter(b => b.id !== saved.id)] }));
+      setSelected(saved.id);
+      setNameInput("");
+    },
+  });
+  const current = data && active ? { ...data, records: data.records.filter(row => row.version <= active.plan.baseline) } : data;
+  const editor = active && current ? { data: current, plan: active.plan, disabled: !canWrite || write.isPending,
+    save: (plan: BuildPlan) => write.mutate({ id: active.id, revision: active.revision, plan }) } : undefined;
   return (
-    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+    <Dialog open onOpenChange={open => { if (!open && !write.isPending) onClose(); }}>
       <DialogContent className="flex max-h-[92dvh] min-w-0 flex-col gap-4 overflow-hidden p-4 sm:max-w-3xl sm:p-6">
         <div className="min-w-0 shrink-0 pr-6">
           <DialogTitle className="truncate">{name}</DialogTitle>
           <DialogDescription>Build guide</DialogDescription>
+          {write.error && <p role="alert" className="text-sm text-destructive">{write.error.message}</p>}
         </div>
         <div className="grid min-h-0 min-w-0 gap-5 overflow-y-auto px-1 pb-1 [overflow-wrap:anywhere]">
           {query.isLoading && <p role="status">Loading sources…</p>}
           {query.error && <p role="alert">{query.error.message}</p>}
-          {query.data && <SourceLibrary data={query.data} />}
+          {current && <>
+            {active && <Choice label="Named build" value={active.id} disabled={write.isPending}
+              options={current.builds.map(b => [b.id, b.plan.name])} onChange={setSelected} />}
+            {active && data?.records.some(r => r.version > active.plan.baseline) &&
+              <p role="status" className="text-sm">New source material is available. This build still uses the original evidence.</p>}
+            <Corrections key={active?.id} data={current} editor={editor} />
+            {canWrite && <details open={!active} className="text-sm">
+              <summary className="cursor-pointer font-semibold">New build</summary>
+              <form className="mt-2 flex flex-wrap gap-2" onSubmit={event => {
+                event.preventDefault();
+                if (!nameInput.trim()) return;
+                write.mutate({ id: crypto.randomUUID(), revision: 0,
+                  plan: BuildPlanSchema.parse({ name: nameInput, baseline: data?.records.at(-1)?.version ?? 0 }) });
+              }}>
+                <input aria-label="Build name" placeholder="Build name" className={field + " flex-1 basis-44"}
+                  required maxLength={250} value={nameInput} onChange={event => setNameInput(event.target.value)} />
+                <Button type="submit" disabled={write.isPending}>Create build</Button>
+              </form>
+            </details>}
+            <SourceLibrary data={current} />
+          </>}
           <p className="text-xs text-muted-foreground">Model Set ID for Capture · <code className="select-all">{id}</code></p>
         </div>
       </DialogContent>

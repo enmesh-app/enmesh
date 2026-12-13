@@ -86,3 +86,23 @@ Capture uses the designer account to identify replies.
 For a short reply, Capture can include the direct question for context.
 Review the question before you rely on the answer.
 The guide works without AI.
+
+## Review corrections
+
+In the guide, read Corrections and warnings.
+Hub looks for dates, update headings, warnings, and designer replies.
+This list can miss instructions.
+Compare the original statements before you choose a part.
+
+1. Enter a name under New build.
+2. Select Create build.
+3. On a correction, select Match to part.
+4. Enter the part name.
+5. If you know the revision, enter it under Version.
+6. Select Confirm match.
+
+A date alone does not identify a revision.
+Hub groups similar filenames as suggestions.
+A group can contain several formats for the same part.
+Use Remove match to undo your decision.
+Each build keeps its own matches and a copy of the source history.
