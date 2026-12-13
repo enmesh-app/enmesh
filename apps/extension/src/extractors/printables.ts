@@ -118,10 +118,12 @@ export function readPrintables(expected: string): GuideSource | undefined {
       if (!visible(el) || el.parentElement?.closest("tr") || (el.matches("p") && el.closest("li,blockquote"))) continue;
       if (items.length >= 1500) { partial = true; break; }
       const copy = el.cloneNode(true) as Element;
-      copy.querySelectorAll("script,style,template,ol,ul,[hidden],[aria-hidden=true]").forEach(node => node.remove());
-      copy.querySelectorAll("br").forEach(node => node.replaceWith(" "));
       const row = el.matches("tr");
-      const text = clean(row ? [...copy.children].map(cell => cell.textContent).join(" | ") : copy.textContent);
+      copy.querySelectorAll("script,style,template,[hidden],[aria-hidden=true]").forEach(node => node.remove());
+      if (row) copy.querySelectorAll("li,p").forEach(node => { node.before(" "); node.after(" "); });
+      else copy.querySelectorAll("ol,ul").forEach(node => node.remove());
+      copy.querySelectorAll("br").forEach(node => node.replaceWith(" "));
+      const text = clean(row ? [...copy.children].map(cell => cell.textContent?.trim()).join(" | ") : copy.textContent);
       if (!text) continue;
       const links = [];
       for (const anchor of copy.querySelectorAll("a[href]")) {

@@ -44,6 +44,7 @@ function setStatus(id: string, message: string, isError = false) {
 }
 
 let guide: SourcePage["guide"];
+const picker = byId<HTMLSelectElement>("guide-section");
 const target = input("guide-target");
 const saveGuide = byId<HTMLButtonElement>("save-guide");
 const targetKey = (workspaceId: string, url: string) => "guide|" + workspaceId + "|" + projectKey(url);
@@ -66,7 +67,7 @@ saveGuide.addEventListener("click", async () => {
     setStatus("guide-status", "Enter the Model Set ID from the build guide.", true);
     return;
   }
-  busy = saveGuide.disabled = target.disabled = workspace.disabled = forgetButton.disabled = addButton.disabled = true;
+  busy = picker.disabled = saveGuide.disabled = target.disabled = workspace.disabled = forgetButton.disabled = addButton.disabled = true;
   try {
     const saved = await saveGuideSource(connection, id, guide);
     setStatus("guide-status", saved.status === "saved" ? "Section saved in Hub." : "Hub already has this section.");
@@ -74,7 +75,7 @@ saveGuide.addEventListener("click", async () => {
   } catch (error) {
     setStatus("guide-status", errorText(error) + " Check the project and workspace.", true);
   } finally {
-    busy = saveGuide.disabled = target.disabled = workspace.disabled = forgetButton.disabled = addButton.disabled = false;
+    busy = picker.disabled = saveGuide.disabled = target.disabled = workspace.disabled = forgetButton.disabled = addButton.disabled = false;
   }
 });
 
@@ -305,15 +306,25 @@ async function initialize() {
   const source = (await browser.storage.session.get(id))[id] as SourcePage | undefined;
   await browser.storage.session.remove(id);
   if (!source) return;
-  guide = source.guide;
-  if (guide) {
+  const pages = source.sections ?? (source.guide ? [source.guide] : []);
+  function preview(index: number) {
+    guide = pages[index];
+    if (!guide) return;
+    setStatus("guide-status", "");
     byId("guide-summary").textContent = guide.section + " · " + guide.coverage + " · " + guide.items.length + " entries";
     byId("guide-preview").replaceChildren(...guide.items.map(item => {
       const row = document.createElement("li");
       row.textContent = ("folder" in item && item.folder ? item.folder + "/" : "") + item.text +
-        (item.kind === "reply" && item.question ? " (Question for context: " + item.question + ")" : "");
+        (item.kind === "profile" ? " · " + item.authorRole + (item.plateCount ? " · Plates: " + item.plateCount : "") : "") +
+        (item.kind === "reply" && item.reviewContext ? (item.question ? " (Question for context: " + item.question + ")" : " (Context unclear)") : "");
       return row;
     }));
+  }
+  if (pages.length) {
+    byId("guide-picker").hidden = pages.length < 2;
+    picker.replaceChildren(...pages.map(page => new Option(page.section, page.section)));
+    picker.addEventListener("change", () => preview(picker.selectedIndex));
+    preview(0);
     void showGuide();
   }
   sourceCandidates = source.candidates;

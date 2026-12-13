@@ -10,6 +10,10 @@ export function projectKey(input?: string | null) {
       const id = url.pathname.match(/^\/(?:[a-z]{2}\/)?model\/(\d+)(?=-|\/|$)/)?.[1];
       if (id) return "printables:" + id;
     }
+    if (/^(www\.)?makerworld\.com$/.test(url.hostname)) {
+      const id = url.pathname.match(/^\/(?:[a-z]{2}(?:-[a-zA-Z]{2})?\/)?models\/(\d+)(?=-|\/|$)/)?.[1];
+      if (id) return "makerworld:" + id;
+    }
   } catch { /* The source can be absent or a local file. */ }
 }
 
@@ -47,16 +51,24 @@ const file = z.strictObject({
   folder: text(500).optional(),
   format: text(32).optional(),
 });
+const profile = z.strictObject({
+  ...common, kind: z.literal("profile"),
+  authorRole: z.enum(["designer", "contributor", "unknown"]),
+  plateCount: z.int().min(1).max(10000).optional(),
+  profileId: z.string().regex(/^\d{1,24}$/).optional(),
+});
 const page = {
   url: link,
   coverage: z.enum(["unavailable", "partial", "empty", "complete"]),
 };
 export const GuideSourceSchema = z.discriminatedUnion("section", [
   z.strictObject({ ...page, section: z.literal("description"), items: z.array(block).max(1500) }),
+  z.strictObject({ ...page, section: z.literal("profiles"), items: z.array(profile).max(500) }),
   z.strictObject({ ...page, section: z.literal("files"), items: z.array(file).max(1500) }),
   z.strictObject({ ...page, section: z.literal("replies"), items: z.array(reply).max(500) }),
 ]).refine(source => {
   const key = projectKey(source.url);
+  if (source.section === "profiles" && !key?.startsWith("makerworld:")) return false;
   return !!key && source.items.every(item => !item.url || projectKey(item.url) === key)
     && new Set(source.items.map(item => item.id)).size === source.items.length
     && (source.coverage === "partial" || (source.coverage === "complete") === !!source.items.length);
@@ -70,7 +82,9 @@ export type GuideData = { records: SourceRecord[]; files: GuideFile[] };
 export type Evidence = { item: SourceItem; version: number; capturedAt: string; url: string; section: GuideSource["section"] };
 
 export function currentSources(records: SourceRecord[]) {
-  return (["description", "files", "replies"] as const).map(section => {
+  const sections: GuideSource["section"][] = ["description", "files", "replies"];
+  if (records.some(r => r.source.section === "profiles")) sections.push("profiles");
+  return sections.map(section => {
     const seen = new Map<string, Evidence>();
     let coverage: GuideSource["coverage"] | undefined;
     for (const { source, version, capturedAt, retained } of records) {

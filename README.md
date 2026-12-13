@@ -12,7 +12,7 @@ A self-hosted workshop for 3D printing.
 | :---: | :---: | :---: |
 | ![Solid teal gear](apps/site/public/models/gear-solid.webp) | ![Gear mesh](apps/site/public/models/gear-wire.webp) | ![Partial print](apps/site/public/models/gear-layers.webp) |
 
-[Download the demo gear](docs/assets/enmesh-gear.stl?raw=true) to compare it with these [reference renders](https://github.com/enmesh-app/enmesh/issues/103) for the viewer upgrade.
+[Download the demo gear](docs/assets/enmesh-gear.stl?raw=true) and open it in Hub to compare the live model with these reference images.
 
 </div>
 
@@ -100,16 +100,20 @@ Follow the [development guide](https://enmesh.app/docs/local-development/) for d
 See the [architecture guide](https://enmesh.app/docs/architecture/) for storage, workspaces, and background jobs.
 [Studio](https://github.com/enmesh-app/enmesh-studio) has its own repository.
 
+## Pick up a build after a break
+
+Open a [build guide](https://enmesh.app/docs/capture/#plan-a-build) from a Model Set.
+Start with local files or save project details from Printables or MakerWorld.
+Each named build keeps its own decisions, part revisions, supplies, and assembly progress.
+You can use the guide without AI or a printer connection.
+
+Suppose you finished nine plates and started plate 10 before you left.
+When you [return](https://enmesh.app/docs/capture/#resume-a-build), Hub asks what happened to plate 10.
+Record the usable parts and see what remains.
+Open All decisions to see why you chose each variant.
+You decide which source changes to accept and [what to queue](https://enmesh.app/docs/print-queue/).
+
 ## Roadmap
-
-Today, [Print Queue](https://enmesh.app/docs/print-queue/) tracks batches, quantities, and job results.
-We plan to add the following features in order.
-
-1. [Hub](https://github.com/enmesh-app/enmesh/issues/103) and [Studio](https://github.com/enmesh-app/enmesh-studio/issues/34) will share the visual style of the gear above.
-2. [Build guides](https://github.com/enmesh-app/enmesh/issues/105) will work with local files and [Printables](https://github.com/enmesh-app/enmesh/issues/106) projects.
-   Each build will keep its own [part choices and revisions](https://github.com/enmesh-app/enmesh/issues/112), supplies, and progress.
-   When you [return to a build](https://github.com/enmesh-app/enmesh/issues/113), you will see what you finished, what needs review, and what to do next.
-3. [MakerWorld imports](https://github.com/enmesh-app/enmesh/issues/108) will bring projects into the same guide.
 
 See the [public roadmap](https://enmesh.app/docs/roadmap/) or track [individual issues](https://github.com/orgs/enmesh-app/projects/1) on GitHub.
 

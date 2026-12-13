@@ -14,9 +14,9 @@ it("preserves source order, nested lists, dates and safe links without browser c
   const page = read("?token=secret", `<div class="match-editor-width"><div class="user-inserted">
     <h2>Updates</h2><p><time datetime="2025-04-10">April 10</time> Use Base_v2.stl
     <a href="/model/12-other?session=secret">upstream</a><a href="javascript:alert(0)">ignore</a></p>
-    <ol><li>One<ul><li>Optional</li></ul></li></ol><table><tr><td>Braces</td><td>2</td></tr></table>
+    <ol><li>One<ul><li>Optional</li></ul></li></ol><table><tr><td>Braces</td><td><ol><li>Fit</li><li>Tighten</li></ol></td></tr></table>
     </div></div>`);
-  expect(page.items.map(row => row.text)).toEqual(["Updates", "April 10 Use Base_v2.stl upstreamignore", "One", "Optional", "Braces | 2"]);
+  expect(page.items.map(row => row.text)).toEqual(["Updates", "April 10 Use Base_v2.stl upstreamignore", "One", "Optional", "Braces | Fit Tighten"]);
   expect(page.items[1]).toMatchObject({ date: "2025-04-10", links: [{ label: "upstream", url: "https://www.printables.com/model/12-other" }] });
   expect(page.items[3]).toMatchObject({ kind: "bullet", depth: 2 });
   expect(JSON.stringify(page)).not.toContain("secret");
