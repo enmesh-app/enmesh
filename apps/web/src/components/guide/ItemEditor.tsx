@@ -23,8 +23,9 @@ export function ItemEditor({ editor, initial, submit, close }: {
       updated.decisions = plan.decisions.some(q => q.id === item.id) ?
         plan.decisions.map(q => q.id === item.id ? decision : q) : [...plan.decisions, decision];
     } else {
+      const requirement = !item.optional && item.status === "skip" ? { ...item, status: "open" as const } : item;
       updated.requirements = plan.requirements.some(r => r.id === item.id) ?
-        plan.requirements.map(r => r.id === item.id ? item : r) : [...plan.requirements, item];
+        plan.requirements.map(r => r.id === item.id ? requirement : r) : [...plan.requirements, requirement];
     }
     const result = BuildPlanSchema.safeParse(updated);
     if (!result.success) { setInvalid(true); return; }
