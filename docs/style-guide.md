@@ -63,3 +63,14 @@ Keep AI off by default. If AI is off, unavailable, or unconfigured, keep core wo
 Support Ollama and OpenAI-compatible endpoints for generation tasks that use a shared API. Make the endpoint and model choice explicit. Require separate workspace consent before sending thumbnails to a model.
 
 Use Jev-style decision models for bounded tasks such as comparing two candidate thumbnails. A decision model returns an advisory result in a set format. The application applies its own permissions and rules before it changes data. If the model is off or unavailable, keep a manual review path.
+
+## 7. Maker workflows
+
+Every maker workflow must be available through the application.
+Routine use must never require a development environment.
+Command-line tools can support automation and advanced use.
+
+Start each maker guide with the steps in the application.
+Give makers an install path that needs no source build.
+Keep server setup, automation and contributor instructions separate.
+Test the documented path from a maker account before release.

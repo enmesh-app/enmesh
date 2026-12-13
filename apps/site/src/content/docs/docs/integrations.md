@@ -17,7 +17,8 @@ Studio uses the `/upload` and `/models` routes with a key that includes the `upl
 ## 2. Desktop Slicer Handoffs
 
 In Hub, choose Default desktop slicer in Settings.
-To switch for one file, use the arrow beside Open in.
+To switch for one file, use the arrow beside the slicer name.
+For [3MF projects](/docs/print-queue/#move-a-3mf-project-between-slicers), review the copy before you open it.
 Your system needs an application that accepts the link.
 If the application does not open, select Download and import the file manually.
 

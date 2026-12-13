@@ -5,6 +5,29 @@ description: See what you can use on the main branches and which hardware test r
 
 The [Enmesh Suite Roadmap](https://github.com/orgs/enmesh-app/projects/1) tracks issues across Hub, Capture, and Studio.
 
+## Slicer interoperability
+
+[Prepare a 3MF in Hub](https://github.com/enmesh-app/enmesh/issues/128) is the first release.
+Hub reads the source metadata and prepares a file for [your slicer](/docs/print-queue/#move-a-3mf-project-between-slicers).
+Review the result before you open or download it.
+Hub can reuse a matching copy.
+The original stays intact.
+
+Next come [single plate export](https://github.com/enmesh-app/enmesh/issues/131) and [visual comparison](https://github.com/enmesh-app/enmesh/issues/132) for plates.
+Later work covers [batch conversion](https://github.com/enmesh-app/enmesh/issues/133) and [printer and material mappings](https://github.com/enmesh-app/enmesh/issues/134) across slicers.
+
+## Maker workflows without development tools
+
+The December 13 audit covered 20 public guides and the linked worker instructions.
+These gaps remain open.
+
+- [Pair and refresh a remote NAS catalog](https://github.com/enmesh-app/enmesh/issues/129) without a source build.
+- [Install Capture](https://github.com/enmesh-app/enmesh/issues/130) without Node or a temporary browser installation.
+- [Start Studio](https://github.com/enmesh-app/enmesh-studio/issues/52) without a source checkout.
+- [Return a desktop edit](https://github.com/enmesh-app/enmesh-studio/issues/53) without managing session files.
+
+Server deployment, credentials, proxy configuration and developer tools belong in separate operator and contributor guides.
+
 ## Studio roadmap for printable parts
 
 These four milestones focus on the steps from a sketch or download to a physical build.

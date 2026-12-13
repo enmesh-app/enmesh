@@ -116,10 +116,19 @@ jobs:
             sudo apt-get install -y --no-install-recommends poppler-utils util-linux
           fi
 
+      - name: Cache converter dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: hub-converter
+
+      - name: Build the converter for Hub integration tests
+        run: cargo build --locked -p enmesh-geometry-worker
+
       - name: Run unit & PostgreSQL RLS integration tests
         env:
           DATABASE_URL: postgres://enmesh:enmesh_dev_password@localhost:5432/enmesh
           ENMESH_REQUIRE_DB_TESTS: "1"
+          ENMESH_GEOMETRY_BIN: ${{ github.workspace }}/target/debug/enmesh-geometry-worker
           ENMESH_STUDIO_DIR: ${{ github.workspace }}/.suite-sources/enmesh-studio
         run: pnpm test
 

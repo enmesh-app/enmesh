@@ -28,6 +28,10 @@ pnpm db:migrate
 ## Run Services in Dev Mode
 
 ```bash
+# For source builds, point the API at the local 3MF converter.
+cargo build --locked -p enmesh-geometry-worker
+export ENMESH_GEOMETRY_BIN="$PWD/target/debug/enmesh-geometry-worker"
+
 # Terminal 1: Hono API (http://localhost:3000) and Vite React SPA (http://localhost:5173)
 pnpm dev
 

@@ -1,3 +1,4 @@
+import { ProjectHandoff } from "./ProjectHandoff.js";
 import { LayerPreview } from "./LayerPreview.js";
 import { SliceLink } from "./SliceRevisions.js";
 import { useEffect, useState } from "react";
@@ -11,6 +12,7 @@ import {
   is3DViewableFormat,
   isGcodeFile,
   type PrintbuddyHandoffResponse,
+  type ProjectSlicer,
   type SlicerId,
   type UsageRightsStatus,
   type UserPreferences,
@@ -196,6 +198,13 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
     },
   });
 
+  const [handoff, setHandoff] = useState<{ id: string; target: ProjectSlicer }>();
+  const project = entry.format === "3mf" && !isGcodeAsset && !remote;
+  function chooseSlicer(target: SlicerId) {
+    if (project && target !== "cura") setHandoff({ id: entry.id, target });
+    else openInSlicer.mutate(target);
+  }
+
   const sendToPrintbuddy = useMutation({
     mutationFn: () =>
       api.handoffToPrintbuddy(entry.id, {
@@ -229,6 +238,7 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
   const unit = preferences.measurementUnit;
   const primarySlicer =
     SLICER_PROTOCOLS.find((s) => s.id === preferences.defaultSlicer) ?? SLICER_PROTOCOLS[0]!;
+  const prepare = project && primarySlicer.id !== "cura";
   const rightsMeta = getUsageRightsOption(entry.usageRights);
   const selectedRightsMeta = getUsageRightsOption(usageRights);
 
@@ -381,11 +391,11 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
                   size="sm"
                   className="rounded-r-none border-r-0"
                   disabled={openInSlicer.isPending}
-                  title={`Open directly in ${primarySlicer.name}`}
-                  onClick={() => openInSlicer.mutate(primarySlicer.id)}
+                  title={`${prepare ? "Review for" : "Open directly in"} ${primarySlicer.name}`}
+                  onClick={() => chooseSlicer(primarySlicer.id)}
                 >
                   <ExternalLink className="size-3.5" aria-hidden="true" />
-                  {openInSlicer.isPending ? "Preparing…" : `Open in ${primarySlicer.name}`}
+                  {openInSlicer.isPending ? "Preparing…" : `${prepare ? "Prepare for" : "Open in"} ${primarySlicer.name}`}
                 </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -405,7 +415,7 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
                       {SLICER_PROTOCOLS.map((slicer) => (
                         <DropdownMenuItem
                           key={slicer.id}
-                          onSelect={() => openInSlicer.mutate(slicer.id)}
+                          onSelect={() => chooseSlicer(slicer.id)}
                         >
                           <ExternalLink
                             className="size-3.5 text-muted-foreground"
@@ -423,6 +433,11 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
+            )}
+
+            {project && handoff?.id === entry.id && (
+              <ProjectHandoff key={entry.id} id={entry.id} filename={entry.filename}
+                target={handoff.target} close={() => setHandoff(undefined)} />
             )}
 
             {printbuddyIntegration && canSendToPrintbuddy && (

@@ -1,3 +1,4 @@
+import type { PreparedProject } from "@enmesh/shared";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import http from "node:http";
@@ -329,6 +330,82 @@ describe.skipIf(!dbAvailable)("Signed slicer tokens (#35) & Printbuddy handoff (
     while (tempDirs.length > 0) {
       await fs.rm(tempDirs.pop()!, { recursive: true, force: true }).catch(() => undefined);
     }
+  });
+
+  it.skipIf(!process.env.ENMESH_GEOMETRY_BIN)("prepares read-only projects with the real worker and binds links to the reviewed output", async () => {
+    const entries = [
+      { name: "3D/3dmodel.model", data: Buffer.from(`<model unit="millimeter">
+        <metadata name="Application">BambuStudio-02.00</metadata>
+        <resources><object id="1"><mesh><vertices>
+        <vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/><vertex x="0" y="0" z="0"/>
+        </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources>
+        <build><item objectid="1"/></build></model>`) },
+      { name: "Metadata/plate_1.gcode", data: Buffer.from("G1 X10") },
+    ];
+    const original = buildZipArchive(entries);
+    const folder = await fs.mkdtemp(path.join(os.tmpdir(), "enmesh-project-ro-"));
+    tempDirs.push(folder);
+    const file = path.join(folder, "fixture.3mf");
+    await fs.writeFile(file, original);
+    const [model] = await withOrgTx(orgAId, async tx => {
+      const [source] = await tx.insert(storageSources).values({
+        orgId: orgAId, name: "Project library", kind: "local_ro", configJson: { rootPath: folder },
+      }).returning();
+      return tx.insert(fileEntries).values({
+        orgId: orgAId, storageSourceId: source!.id, filename: "fixture.3mf", relativePath: "fixture.3mf",
+        format: "3mf", category: "mesh", sizeBytes: original.length,
+      }).returning();
+    });
+    const prepare = (slicer = "prusaslicer", key = orgAReadKey, id = model!.id) =>
+      app.request(`/api/v1/files/${id}/prepare-3mf`, { method: "POST",
+        headers: { "X-API-Key": key, "Content-Type": "application/json" }, body: JSON.stringify({ slicer }) });
+    expect((await prepare("cura")).status).toBe(400);
+    expect((await prepare("prusaslicer", orgBKey)).status).toBe(404);
+    expect((await prepare("prusaslicer", orgAReadKey, stlFileId)).status).toBe(422);
+
+    const response = await prepare();
+    expect(response.status).toBe(201);
+    const project = await response.json() as PreparedProject;
+    expect(project).toMatchObject({ target: "prusaslicer", cached: false,
+      report: { source: "bambustudio", original: false, instances: 1, objects: 1 } });
+    expect(project.report.warnings.join(" ")).toContain("PrusaSlicer 3");
+    expect(project.slicerUri.startsWith("prusaslicer://")).toBe(true);
+    const desktop = new URL(decodeURIComponent(project.slicerUri.split("file=")[1]!)).pathname;
+    expect(desktop).not.toBe(project.downloadPath);
+    expect((await app.request(desktop.replace("prusaslicer", "orcaslicer"))).status).toBe(404);
+    expect((await app.request(desktop, { method: "HEAD" })).status).toBe(200);
+    const bytes = Buffer.from(await (await app.request(desktop)).arrayBuffer());
+    expect((await app.request(desktop)).status).toBe(404);
+    expect(bytes.equals(original)).toBe(false);
+    expect(bytes.includes(Buffer.from("plate_1.gcode"))).toBe(false);
+    expect(bytes.includes(Buffer.from("Slic3r_PE_model.config"))).toBe(true);
+    expect(Buffer.from(await (await app.request(project.downloadPath)).arrayBuffer())).toEqual(bytes);
+    const again = await (await prepare()).json() as PreparedProject;
+    expect(again.cached).toBe(true);
+    expect(again.downloadPath).not.toBe(project.downloadPath);
+    const native = await (await prepare("bambustudio")).json() as PreparedProject;
+    expect(native.cached).toBe(false);
+    expect(native.report.original).toBe(true);
+    expect(Buffer.from(await (await app.request(native.downloadPath)).arrayBuffer())).toEqual(original);
+    const orca = await (await prepare("orcaslicer")).json() as PreparedProject;
+    expect(orca.cached).toBe(false);
+    expect(orca.report.original).toBe(false);
+    expect(await fs.readdir(folder)).toEqual(["fixture.3mf"]);
+    expect(await fs.readFile(file)).toEqual(original);
+    const modified = buildZipArchive([...entries, {
+      name: "Metadata/model_settings.config",
+      data: Buffer.from('<config><object id="1"><part id="1" subtype="negative_part"/></object></config>'),
+    }]);
+    await fs.writeFile(file, modified);
+    const withModifier = await (await prepare("bambustudio")).json() as PreparedProject;
+    expect(withModifier.report).toMatchObject({ original: true, objects: null });
+    expect(withModifier.cached).toBe(false);
+    expect(Buffer.from(await (await app.request(withModifier.downloadPath)).arrayBuffer())).toEqual(modified);
+    expect((await prepare("orcaslicer")).status).toBe(422);
+    await fs.writeFile(file, "changed");
+    expect((await app.request(again.downloadPath)).status).toBe(409);
+    expect((await prepare()).status).toBe(422);
+    expect(await fs.readFile(file, "utf8")).toBe("changed");
   });
 
   it("mints single-use signed slicer tokens, converts STL->3MF on the fly, and enforces expiry & cross-org isolation", async () => {
