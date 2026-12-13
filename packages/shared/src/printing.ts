@@ -82,3 +82,22 @@ export const PrintHistoryQuerySchema = z.object({
 export type CreatePrintRun = z.infer<typeof CreatePrintRunSchema>;
 export type UpdatePrintRun = z.infer<typeof UpdatePrintRunSchema>;
 export type PrintStats = { succeeded: number; failed: number; cancelled: number };
+
+export const PrinterInputSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  kind: z.literal("moonraker"),
+  origin: z.string().max(300).url(),
+  apiKey: z.string().min(1).max(512).regex(/^[!-~]+$/).optional(),
+}).strict();
+export type PrinterInput = z.infer<typeof PrinterInputSchema>;
+export type PrinterSummary = Pick<PrinterInput, "name" | "kind"> & { id: string };
+export type PrinterDirectory = {
+  items: PrinterSummary[];
+  setup?: { availableOrigins: string[]; storageReady: boolean };
+};
+export type PrinterStatus = {
+  state: "ready" | "idle" | "printing" | "paused" | "complete" | "cancelled" | "error"
+    | "starting" | "offline" | "blocked" | "unauthorized" | "unavailable" | "key_unreadable";
+  filename?: string;
+  progress?: number;
+};

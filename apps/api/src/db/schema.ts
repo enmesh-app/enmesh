@@ -82,6 +82,18 @@ export const workspaceSettings = pgTable("workspace_settings", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const workspacePrinters = pgTable("workspace_printers", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  kind: text("kind").$type<"moonraker">().notNull(),
+  origin: text("origin").notNull(),
+  encryptedKey: text("encrypted_key"),
+}, (t) => [
+  uniqueIndex("workspace_printers_origin").on(t.orgId, t.origin),
+  check("workspace_printers_kind_check", sql`${t.kind} IN ('moonraker')`),
+]);
+
 export const workspaceProviderKeys = pgTable("workspace_provider_keys", {
   orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   provider: text("provider").$type<WorkspaceKeyProvider>().notNull(),

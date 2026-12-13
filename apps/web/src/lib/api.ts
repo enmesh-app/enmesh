@@ -2,6 +2,10 @@ import type {
   GcodePreview,
   GcodeRevision,
   LinkGcode,
+  PrinterDirectory,
+  PrinterInput,
+  PrinterStatus,
+  PrinterSummary,
   CreatePrintQueueItem,
   CreatePrintRun,
   FilamentInput,
@@ -444,6 +448,13 @@ export const api = {
     });
   },
 
+  listPrinters: () => apiFetch<PrinterDirectory>("/api/v1/printers"),
+  addPrinter: (input: PrinterInput) => apiFetch<PrinterSummary>("/api/v1/printers", {
+    method: "POST", body: JSON.stringify(input),
+  }),
+  removePrinter: (id: string) => apiFetch<{ id: string }>(`/api/v1/printers/${id}`, { method: "DELETE" }),
+  printerStatus: (id: string, signal: AbortSignal) =>
+    apiFetch<PrinterStatus>(`/api/v1/printers/${id}/status`, { signal }),
   listPrintQueue: () => apiFetch<{ items: QueueItemDto[] }>("/api/v1/print-queue"),
   printQueueCsvUrl: (orgId: string, batch: string) => {
     const params = new URLSearchParams({ org_id: orgId });

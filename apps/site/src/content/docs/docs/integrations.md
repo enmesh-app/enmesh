@@ -1,6 +1,6 @@
 ---
-title: Printbuddy and Studio Integrations
-description: Bidirectional HTTP integration architecture between Enmesh Hub, Enmesh Studio, and Printbuddy.
+title: Printbuddy, Studio, and Moonraker Integrations
+description: Connect Hub to Studio and Printbuddy. Read Moonraker status in Print Queue.
 ---
 
 Configure external connections under `Settings` -> `Integrations` and issue scoped `enm_...` API keys under `Settings` -> `API Keys`. Every outbound probe sets `redirect: "manual"` so API keys never forward to another host.
@@ -55,3 +55,58 @@ Create a workspace key with the `read` scope under `Settings` → `API Keys`. Se
 Pass `nextOffset` as `offset` to read the next page. A `null` value marks the last page.
 
 The tools work while workspace AI is off.
+
+## 6. Read Moonraker status in Print Queue
+
+A workspace owner or administrator can connect a Klipper printer through Moonraker.
+Hub keeps printer connections off by default.
+Everyone in the workspace can see the printer status, active filename, and progress.
+Hub reads status every 15 seconds while the Print Queue tab is visible.
+Hub does not send print commands or change queue items.
+You can still use the manual queue and Printbuddy without a connection.
+
+### Approve a printer on the Hub server
+
+1. Open Print Queue and select Connect printer.
+2. Copy the workspace ID from the dialog.
+3. Set `ENMESH_PRINTER_ORIGINS` on the Hub API server.
+4. Replace the example ID and address with your own values.
+
+```dotenv
+ENMESH_PRINTER_ORIGINS=ba759108-e102-4d17-9732-805ab765f9c0=https://printer.lan
+```
+
+For each additional printer, append a comma and another `workspace-id=address` pair.
+Use only the scheme, host, and optional port.
+Hub accepts private IPv4 addresses in the 10.0.0.0/8, 172.16.0.0/12, and 192.168.0.0/16 ranges.
+For HTTPS, Hub also accepts a hostname that resolves to a private IPv4 address.
+The server must trust the TLS certificate.
+Hub rejects redirects.
+
+Use HTTPS to protect the key in transit.
+On a trusted private network, you can use an address such as `http://192.168.1.42:7125`.
+HTTP sends the key in plain text.
+
+If Moonraker requires a key, set a private `BETTER_AUTH_SECRET` of at least 32 bytes before you save the key.
+Hub uses this secret to encrypt credentials.
+Keep the same secret across restarts.
+
+Restart the Hub API with the new environment.
+For Docker Compose, recreate the `app` service.
+
+### Connect the printer
+
+1. Reload Print Queue and select Connect printer.
+2. Enter a name and select an approved address.
+3. If Moonraker requires an API key, enter it.
+4. Select Connect printer.
+
+To replace a key, disconnect the printer and connect it again.
+Disconnect removes the saved key from Hub.
+It leaves the printer and queue unchanged.
+
+### Test coverage
+
+Automated tests use a simulated Moonraker server.
+The browser test covers the status refresh, rejected keys, and manual batches.
+These tests do not establish compatibility with a physical printer.

@@ -7,6 +7,7 @@ import {
 import { Download, GripVertical, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { PRINT_QUEUE_TRANSITIONS, type PrintQueueStatus } from "@enmesh/shared";
 import { api, type PrintBatchDto, type QueueItemDto } from "../../lib/api.js";
+import { PrinterFleet } from "./PrinterFleet.js";
 import { QueueItemDialog } from "./QueueItemDialog.js";
 import { PrintSelect, RemovePrintRecord } from "./PrintControls.js";
 import { QUEUE_STATUS_LABELS, queueItemName } from "./checklist.js";
@@ -135,6 +136,8 @@ export function PrintQueueView({
           {canWrite && <Button size="sm" onClick={() => setEditor("new")}><Plus className="size-4" /> Add model</Button>}
         </div>
       </header>
+
+      <PrinterFleet orgId={orgId} />
 
       <div className="flex flex-wrap items-center justify-between gap-3 py-4">
         <div className="flex flex-wrap items-center gap-2">
