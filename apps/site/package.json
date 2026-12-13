@@ -7,7 +7,7 @@
   "scripts": {
     "sync-docs": "node scripts/sync-suite-docs.mjs",
     "dev": "pnpm run sync-docs && ASTRO_TELEMETRY_DISABLED=1 astro dev --port 4321",
-    "build": "pnpm run sync-docs && ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "build": "pnpm run sync-docs && ASTRO_TELEMETRY_DISABLED=1 astro build && node scripts/check-discovery.mjs",
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview --port 4321",
     "typecheck": "pnpm run sync-docs && ASTRO_TELEMETRY_DISABLED=1 astro check",
     "test": "echo \"Site build verified via astro build\""

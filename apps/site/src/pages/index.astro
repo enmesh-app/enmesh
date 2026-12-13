@@ -49,6 +49,20 @@ const integrations = [
   { label: "External clients", text: "Give an MCP client read access to your Hub catalog or connect it to Studio to build and inspect parts.", href: "/docs/suite/#connect-an-mcp-client" },
 ];
 const github = "https://github.com/enmesh-app/enmesh";
+const description = "Save models from the web, organize your library, design parts, and plan your print queue with Enmesh Hub, Capture, and Studio.";
+const website = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: "Enmesh",
+  url: Astro.site?.href,
+  description,
+  publisher: {
+    "@type": "Organization",
+    name: "Enmesh",
+    url: Astro.site?.href,
+    sameAs: ["https://github.com/enmesh-app"],
+  },
+};
 ---
 <!doctype html>
 <html lang="en">
@@ -57,8 +71,11 @@ const github = "https://github.com/enmesh-app/enmesh";
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0e1014" />
     <title>Enmesh | A self-hosted workshop for 3D printing</title>
-    <meta name="description" content="Save models from the web, organize your library, design parts, and plan your print queue with Enmesh Hub, Capture, and Studio." />
-    <link rel="canonical" href="https://enmesh.app/" />
+    <meta name="description" content={description} />
+    <link rel="canonical" href={website.url} />
+    <link rel="sitemap" type="application/xml" href="/sitemap-index.xml" />
+    <link rel="help" type="text/plain" href="/llms.txt" title="Enmesh documentation index" />
+    <script type="application/ld+json" set:html={JSON.stringify(website)} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>
   <body>
