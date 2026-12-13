@@ -3,7 +3,8 @@ title: System Architecture
 description: Monorepo layout, PostgreSQL job queue, multi-tenant RLS isolation, and the Rust geometry pipeline.
 ---
 
-Enmesh uses a single `pnpm` and Cargo monorepo licensed under MIT.
+Hub, Capture, and this site share a repository under the MIT license.
+[Studio](https://github.com/enmesh-app/enmesh-studio) has its own repository.
 
 ## Monorepo Layout
 
@@ -12,10 +13,10 @@ enmesh/
 ├── apps/
 │   ├── web/            # Vite + React 19 + Tailwind v4 + TanStack Virtual + Three.js
 │   ├── api/              # Hono + TypeScript + Drizzle ORM + Better Auth + SSE
-│   ├── extension/      # Manifest V3 Browser Capture extension scaffold
+│   ├── extension/      # Enmesh Capture browser extension (Manifest V3)
 │   └── site/           # Astro + Starlight suite website & docs (enmesh.app)
 ├── workers/
-│   └── geometry-rs/    # Rust worker (sqlx + tokio + STL/3MF/OBJ/PLY/GLB + ZIP VFS + Phong renderer)
+│   └── geometry-rs/    # Rust worker (sqlx + tokio + STL/3MF/OBJ/PLY/GLB + archives + Phong renderer)
 ├── packages/
 │   ├── shared/         # Zod schemas, license taxonomy, search query AST, slicer URIs
 │   └── ui/             # Radix UI + Tailwind v4 design system primitives

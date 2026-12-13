@@ -9,7 +9,7 @@ export default defineConfig({
     starlight({
       title: "Enmesh",
       description:
-        "Open-source (MIT), self-hosted SaaS 3D parts library, in-place archive browser, Rust geometry engine, and print workshop hub.",
+        "Collect models, design parts, and manage your 3D print queue with Enmesh Hub, Capture, and Studio.",
       favicon: "/favicon.svg",
       logo: {
         src: "./public/favicon.svg",
@@ -40,6 +40,7 @@ export default defineConfig({
             { label: "Dual Storage & Read-Only NAS", slug: "docs/storage-and-archives" },
             { label: "Rights, Licensing & Creators", slug: "docs/rights-and-licensing" },
             { label: "Search Query Syntax", slug: "docs/search-syntax" },
+            { label: "Print Queue & Slicers", slug: "docs/print-queue" },
             { label: "Hub Integrations & API", slug: "docs/integrations" },
           ],
         },
@@ -59,7 +60,7 @@ export default defineConfig({
         {
           label: "Enmesh Capture",
           items: [
-            { label: "Overview (Milestone 3)", slug: "docs/capture" },
+            { label: "Install & Capture a Model", slug: "docs/capture" },
           ],
         },
       ],

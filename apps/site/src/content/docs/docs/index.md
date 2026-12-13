@@ -1,29 +1,34 @@
 ---
-title: Introduction to Enmesh
-description: Self-hosted 3D printing suite for CAD design, visual model curation, and browser capture.
+title: Start with Enmesh
+description: Set up a model library, capture a download, or prepare a part for printing.
 ---
 
-Enmesh is a self-hosted, MIT-licensed 3D printing software suite for makers, print farms, and design studios.
+Enmesh connects your model library, CAD work, and print queue.
+You can use Hub or Studio on its own.
+Capture saves downloads to a Hub workspace.
 
-![Enmesh Hub 3D model catalog](/screenshots/catalog.png)
+## Choose a starting point
 
-## Components of the Suite
+| What you want to do | Where to start |
+| --- | --- |
+| Browse an existing model collection | [Set up Hub with Docker Compose](/docs/getting-started/) |
+| Save a model from a website | [Install Capture and pair it with Hub](/docs/capture/) |
+| Measure an assembly or prepare a slice | [Run Studio with SolidCraft and OrcaSlicer](/docs/studio/) |
+| Plan a batch or move a 3MF project between slicers | [Use Print Queue and the conversion tool](/docs/print-queue/) |
 
-The suite connects three focused tools over open HTTP APIs:
+## Build your library
 
-- [Enmesh Studio](/docs/studio/): Builds editable SolidCraft parts from plain language descriptions, exports `.sc`, `.step`, and `.stl` revisions, and creates OrcaSlicer G-code with SHA-256 reports.
-- [Enmesh Hub](/docs/getting-started/): Organizes local folders, NAS shares, S3 buckets, and ZIP packs into a visual 3D catalog with Three.js inspection and rights tracking.
-- [Enmesh Capture](/docs/capture/): Planned browser extension that saves web downloads, creator attributions, and Patreon or Tribes packs into your Hub Managed Inbox.
+Connect a [local folder, NAS share, or bucket](/docs/storage-and-archives/).
+Use [search filters](/docs/search-syntax/) to find models by format, creator, or license.
+A Model Set groups related files without moving them on disk.
 
-## Key Capabilities
+![The Hub catalog with a model pack and a multi-plate project](/screenshots/catalog.png)
 
-- Non-destructive storage: Read-only mounts (`local_ro`) stay untouched on your drive or NAS. Web uploads and derivatives write only to your Managed Inbox (`local_rw`) or S3 bucket.
-- In-place ZIP browsing: Compressed packs render 2x2 3D contact sheets and stream individual `STL`, `OBJ`, and `3MF` entries on demand without extraction.
-- Rights clarity: Track `usageRights`, `rightsHolder`, and `licenseSpdx` separately alongside Creator merchant tiers.
-- Solo or multi-tenant workspaces: PostgreSQL Row-Level Security isolates each workspace, and the First-Run Setup Wizard initializes single-user setups in minutes.
+## Prepare a print
 
-## Next Steps
+Review the [usage rights, rights holder, and license](/docs/rights-and-licensing/).
+Open the model in your slicer or send a revision from Studio to Hub.
+[Preview a slice](/docs/storage-and-archives/#preview-a-slice) before you add it to the queue.
 
-- [Quick Start (Docker Compose)](/docs/getting-started/): Start the Enmesh Hub stack.
-- [Enmesh Studio Overview](/docs/studio/): Design parts with SolidCraft and slice with OrcaSlicer.
-- [The Enmesh Suite](/docs/suite/): See how Hub, Studio, and Capture fit together.
+You can work without an AI service or a printer connection.
+Read the [suite guide](/docs/suite/) for optional tools and integrations.
