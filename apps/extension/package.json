@@ -1,6 +1,6 @@
 {
   "name": "@enmesh/extension",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "description": "Capture browser downloads into Enmesh Hub",
