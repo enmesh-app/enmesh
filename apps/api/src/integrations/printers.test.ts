@@ -242,7 +242,7 @@ describe("opt-in printer writes", () => {
     expect(printerAdapters.bambu.dispatch).toBeUndefined();
   });
 
-  it("uses a writable Prusa volume, never overwrites, and authenticates each method before sending bytes", async () => {
+  it.each(["/usb/", "/usb", "/local/"])("uploads to Prusa volume %s without an overwrite and authenticates each method", async volume => {
     const calls: { method: string; path: string; headers: http.IncomingHttpHeaders; body: string }[] = [];
     const user = { ...connection, username: "maker" };
     await mockPrinter(async (req, res) => {
@@ -250,7 +250,8 @@ describe("opt-in printer writes", () => {
         return res.writeHead(401, { "WWW-Authenticate": 'Digest realm="Prusa", nonce="abc", qop="auth", algorithm=MD5' }).end();
       }
       if (req.url === "/api/v1/storage") return res.end(JSON.stringify({
-        storage_list: [{ path: "/usb", available: true, read_only: false, free_space: 2000 }],
+        storage_list: [{ path: volume, name: volume.split("/")[1], type: volume.startsWith("/usb") ? "USB" : "LOCAL",
+          available: true, read_only: false }],
       }));
       let body = "";
       for await (const chunk of req) body += chunk;
@@ -259,7 +260,8 @@ describe("opt-in printer writes", () => {
     });
     config.dispatchOrigins = config.printerOrigins;
     const path = await prusa.upload(user, bytes, checksum, signal());
-    expect(path).toMatch(/^\/api\/v1\/files\/usb\/enmesh-[\da-f-]+\.gcode$/);
+    expect(path).toMatch(/^\/api\/v1\/files\/(usb|local)\/enmesh-[\da-f-]+\.gcode$/);
+    expect(path?.split("/")[4]).toBe(volume.split("/")[1]);
     expect(await prusa.start(user, path!, signal())).toBe("started");
     expect(calls).toMatchObject([
       { method: "PUT", path, headers: { overwrite: "?0", "print-after-upload": "?0" }, body: bytes.toString() },

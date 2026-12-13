@@ -64,7 +64,10 @@ export const prusaDispatch: PrintDispatch = {
     if (!response.ok) return;
     const result = storage.safeParse(response.body);
     if (!result.success) return;
-    const targets = result.data.storage_list.filter(s => s.available && !s.read_only && /^\/(usb|local)$/i.test(s.path));
+    // Buddy firmware reports "/usb/". The API examples omit the final slash.
+    const targets = result.data.storage_list
+      .map(s => ({ ...s, path: s.path.replace(/\/$/, "") }))
+      .filter(s => s.available && !s.read_only && /^\/(usb|local)$/i.test(s.path));
     const target = targets[0];
     if (!target || targets.length !== 1 || (target.free_space != null && target.free_space < bytes.length)) return;
     const path = "/api/v1/files" + target.path + "/" + remoteName();
