@@ -8,7 +8,13 @@ function compare(rule: Condition, question: Decision): Applies {
   const { answers } = question;
   if (!answers.length) return "unknown";
   if (rule.operator === "is" || rule.operator === "is not") {
-    if (question.kind !== "measure" && !question.options.includes(rule.answer)) return "unknown";
+    if (question.kind === "measure") {
+      const left = Number(answers[0]);
+      const right = Number(rule.answer);
+      if (!Number.isFinite(left) || !Number.isFinite(right)) return "unknown";
+      return (left === right) === (rule.operator === "is") ? "yes" : "no";
+    }
+    if (!question.options.includes(rule.answer)) return "unknown";
     return answers.includes(rule.answer) === (rule.operator === "is") ? "yes" : "no";
   }
   if (question.kind !== "measure" || !Number.isFinite(Number(rule.answer))) return "unknown";

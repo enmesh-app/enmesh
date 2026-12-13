@@ -56,3 +56,15 @@ it("flags loops and missing dependencies without recursion through the same node
   expect(result.get(use!)?.issues).toContain("Circular dependency");
   expect(result.get(first!)?.issues).toEqual(expect.arrayContaining(["Missing prerequisite", "Circular dependency"]));
 });
+
+it("compares measurements numerically and rejects an invalid comparison", () => {
+  const a = plan();
+  a.decisions[1]!.answers = ["52.0"];
+  const rule = a.requirements.at(-1)!.when[0]!;
+  rule.operator = "is";
+  expect(resolvePlan(a, []).get(extra!)?.applies).toBe("yes");
+  rule.operator = "is not";
+  expect(resolvePlan(a, []).get(extra!)?.applies).toBe("no");
+  rule.answer = "unknown";
+  expect(resolvePlan(a, []).get(extra!)?.applies).toBe("unknown");
+});

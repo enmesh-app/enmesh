@@ -97,7 +97,7 @@ export function corrections(data: GuideData, plan?: BuildPlan) {
     const match = plan?.matches.find(m => m.evidence === evidenceId(entry));
     const names = new Set(parts.filter(p => compact(p.part).length >= 3 && compact(text).includes(compact(p.part))).map(p => p.part));
     const part = match?.part ?? (names.size === 1 ? [...names][0] : undefined);
-    const revision = match?.revision ?? (explicit ? "v" + explicit : undefined);
+    const revision = match ? match.revision : (explicit ? "v" + explicit : undefined);
     return { entry, match, part, revision, explicit, date: entry.item.date ?? dated.exec(text)?.[0] };
   }
   for (const { entries } of currentSources(data.records)) {

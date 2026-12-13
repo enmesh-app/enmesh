@@ -51,3 +51,12 @@ it("does not derive a version from a month name or choose between multiple versi
   statement.text = "Update: use Front_panelV16.stl";
   expect([...corrections(data).values()].flat().find(r => r.entry.item.id === "line")?.revision).toBe("v16");
 });
+
+it("keeps a manually cleared version unknown without hiding the designer's claim", () => {
+  const entry = [...corrections(project).values()].flat().find(r => r.explicit === "16")!.entry;
+  const plan = BuildPlanSchema.parse({ name: "Unknown", baseline: 3,
+    matches: [{ evidence: evidenceId(entry), part: "Cover" }] });
+  const row = corrections(project, plan).get("Cover")![0]!;
+  expect(row.revision).toBeUndefined();
+  expect(row.explicit).toBe("16");
+});
