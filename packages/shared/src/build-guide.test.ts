@@ -40,3 +40,14 @@ describe("build guide", () => {
     expect(corrections(project, plan).get("Unassigned")?.[0]?.entry.item.text).toBe("Update 10/25/21 - Moved latch.");
   });
 });
+
+it("does not derive a version from a month name or choose between multiple versions", () => {
+  const data = structuredClone(project);
+  const statement = data.records[1]!.source.items[0]!;
+  for (const text of ["Updated Nov 16, 2026 - use short screws.", "Updated Nov.16, 2026", "Warning: v2 replaces v1."]) {
+    statement.text = text;
+    expect(corrections(data).get("Unassigned")![0]!.revision).toBeUndefined();
+  }
+  statement.text = "Update: use Front_panelV16.stl";
+  expect([...corrections(data).values()].flat().find(r => r.entry.item.id === "line")?.revision).toBe("v16");
+});

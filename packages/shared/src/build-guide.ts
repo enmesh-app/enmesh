@@ -50,6 +50,13 @@ export const SaveBuildSchema = z.strictObject({ id: z.uuid(), revision: z.int().
 export type ProjectData = GuideData & { builds: Build[] };
 export const evidenceId = (entry: Evidence) => [entry.version, entry.section, entry.item.id].join(":");
 
+// In prose a loose "v" can be the last letter of a month. Only accept
+// embedded markers on an actual filename, and never pick one of two revisions.
+function statedVersion(text: string) {
+  const tokens = text.matchAll(/(?:(?<![\p{L}\p{N}])(?:v(?:ersion)?|rev(?:ision)?)[ ._-]?(\d+(?:\.\d+)*)(?![\p{L}\p{N}])|v(\d+(?:\.\d+)*)(?=\.(?:stl|3mf|f3d|obj|step|stp|glb|gltf|zip)\b))/giu);
+  const versions = new Set([...tokens].map(token => token[1] ?? token[2]));
+  if (versions.size === 1) return [...versions][0];
+}
 const versionToken = /(?:v(?:ersion)?|rev(?:ision)?)[ ._-]?(\d+(?:\.\d+)*)(?![a-z0-9])/i;
 const compact = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
@@ -86,7 +93,7 @@ export function corrections(data: GuideData, plan?: BuildPlan) {
   const groups = new Map<string, ReturnType<typeof describe>[]>();
   function describe(entry: Evidence) {
     const text = entry.item.text;
-    const explicit = versionToken.exec(text)?.[1];
+    const explicit = statedVersion(text);
     const match = plan?.matches.find(m => m.evidence === evidenceId(entry));
     const names = new Set(parts.filter(p => compact(p.part).length >= 3 && compact(text).includes(compact(p.part))).map(p => p.part));
     const part = match?.part ?? (names.size === 1 ? [...names][0] : undefined);
