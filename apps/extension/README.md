@@ -37,3 +37,23 @@ Capture can record a noncommercial license as personal use only. It keeps commer
 When you click the button, Hub sends candidate titles and creator names to TypeSafe. It includes where each candidate appeared on the page.
 Capture shows model tier labels for review without sending them to TypeSafe. Review your license before you change usage rights.
 You can enter details and capture a model without Jev.
+
+## Prepare a Firefox release
+
+Capture requires Firefox 142 or later. Mozilla signs the add-on for distribution through Enmesh.
+The [build instructions](BUILD.md) list the tools and explain the data that Capture sends.
+
+1. From the repository root, run `pnpm install --frozen-lockfile`.
+2. Run `pnpm --filter @enmesh/shared build`.
+3. Run `pnpm --filter @enmesh/extension build`.
+4. Run `python3 apps/extension/package.py`.
+5. In the Mozilla Developer Hub, select **On your own** for the first submission.
+6. Upload `apps/extension/dist/Enmesh-Capture-Firefox-unsigned.zip`.
+7. For the source code, upload `apps/extension/dist/Enmesh-Capture-Firefox-source.zip`.
+
+For later versions, use the same add-on ID and increase the version.
+After Mozilla signs the file, test the signed XPI in a clean Firefox profile.
+Restart Firefox and open Capture again.
+Publish only the signed XPI.
+Add its version, HTTPS download URL and SHA-256 hash to [the update feed](../../apps/site/public/capture/updates.json).
+See [Mozilla’s update format](https://extensionworkshop.com/documentation/manage/updating-your-extension/).

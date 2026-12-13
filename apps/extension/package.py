@@ -18,3 +18,26 @@ for browser in ("chromium", "firefox"):
         assert package.testzip() is None
         assert {"popup.html", "background.js", "capture.js", "manifest.json", "icon-128.png"} <= set(package.namelist())
         print(target, manifest["version"], len(package.namelist()), "files")
+
+# Give Mozilla the build inputs without local configuration or installed packages.
+repo = dist.parents[2]
+extension = dist.parent
+shared = repo / "packages/shared"
+sources = [repo / name for name in (
+    "LICENSE", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json",
+)]
+sources.extend(extension / name for name in (
+    "manifest.json", "icon-128.png", "icon.svg", "popup.html", "vite.config.ts",
+))
+for project in (extension, shared):
+    sources.extend([project / "package.json", project / "tsconfig.json"])
+    sources.extend(path for path in (project / "src").rglob("*")
+                   if path.suffix in {".ts", ".css"} and not path.name.endswith(".test.ts"))
+target = "Enmesh-Capture-Firefox-source.zip"
+with ZipFile(dist / target, "w", compression=ZIP_DEFLATED) as package:
+    package.write(extension / "BUILD.md", "BUILD.md")
+    for path in sorted(sources):
+        if path.resolve() != path or not path.is_file():
+            raise ValueError(f"Unexpected source path: {path}")
+        package.write(path, path.relative_to(repo))
+    print(target, len(package.namelist()), "files")
