@@ -32,11 +32,16 @@ Add a [slicing profile](/docs/studio/configuration/) before you prepare a slice.
 
 1. Select Sketch and then Open workbench.
 2. Choose Mounting plate and select Load template.
-3. Under Shared dimensions, change the thickness from 4 to 6 mm.
-4. Select Build and save revision.
-5. Review the model and its dimensions.
-6. Select Edit sketch to change the hole spacing or diameter.
-7. Save the new revision.
+3. Select Both to see the sketch and the solid together.
+4. Drag a hole to move it.
+5. Select the plate in Features.
+6. Use the depth arrow or enter 6 mm under Shared dimensions for thickness.
+7. [Measure the draft](/docs/studio/design-workspace/#measure-the-draft) and review the solid.
+8. Select Build and save revision.
+
+[Interactive modeling](/docs/studio/design-workspace/#model-a-part-interactively) uses the local SolidCraft worker.
+Undo reverses a drag.
+The preview does not save your changes.
 
 Select a revision to download the SolidCraft document, STEP file or STL mesh.
 To prepare G-code, select Prepare slice and choose a profile.
