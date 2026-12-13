@@ -44,8 +44,21 @@ fn position(mut xyz: [f64; 3], stack: &[Matrix]) -> Result<[f64; 3]> {
     Ok(xyz)
 }
 
+// A reflection reverses winding. Build transforms stay in the output, so
+// only the baked component transforms contribute to this parity.
+fn reflected(m: &Matrix) -> Result<bool> {
+    let [a, b, c, d, e, f, g, h, i, _, _, _] = *m;
+    let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    ensure!(det.is_finite() && det != 0., "Invalid component transform");
+    Ok(det < 0.)
+}
+
 fn read_mesh(n: Node<'_, '_>, stack: &[Matrix], budget: &mut usize) -> Result<Mesh> {
     let mut mesh = Mesh::default();
+    let mut mirrored = false;
+    for m in stack {
+        mirrored ^= reflected(m)?;
+    }
     let vertices = children(n, "vertices").next().context("Missing vertices")?;
     for v in children(vertices, "vertex") {
         mesh.vertices.push(position(
@@ -57,7 +70,7 @@ fn read_mesh(n: Node<'_, '_>, stack: &[Matrix], budget: &mut usize) -> Result<Me
         .next()
         .context("Missing triangles")?;
     for t in children(triangles, "triangle") {
-        let indices = [number(t, "v1")?, number(t, "v2")?, number(t, "v3")?];
+        let mut indices = [number(t, "v1")?, number(t, "v2")?, number(t, "v3")?];
         ensure!(
             indices.iter().all(|&i| i < mesh.vertices.len()),
             "Invalid triangle index"
@@ -71,13 +84,16 @@ fn read_mesh(n: Node<'_, '_>, stack: &[Matrix], budget: &mut usize) -> Result<Me
             paint.len() <= 65536 && paint.bytes().all(|b| b.is_ascii_hexdigit()),
             "Invalid paint encoding"
         );
+        let paint = if mirrored {
+            indices.swap(1, 2);
+            paint::mirror(paint)?
+        } else {
+            paint.to_owned()
+        };
         *budget = budget
             .checked_sub(64 + paint.len())
             .context("Expanded paint data too large")?;
-        mesh.faces.push(Face {
-            indices,
-            paint: paint.into(),
-        });
+        mesh.faces.push(Face { indices, paint });
     }
     ensure!(!mesh.faces.is_empty(), "Empty 3MF mesh");
     *budget = budget

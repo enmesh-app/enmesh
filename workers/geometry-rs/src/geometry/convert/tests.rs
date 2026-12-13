@@ -254,3 +254,67 @@ fn cli_never_overwrites_or_writes_beside_source() {
     assert_project(&std::fs::read(output).unwrap());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mirrored_components_keep_outward_faces_and_paint_regions() {
+    let root = format!(
+        r#"<model><resources>
+    <object id="1"><mesh><vertices>
+    <vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/>
+    <vertex x="0" y="1" z="0"/><vertex x="0" y="0" z="1"/>
+    </vertices><triangles>
+    <triangle v1="1" v2="2" v3="3" paint_color="481"/>
+    <triangle v1="0" v2="2" v3="1" paint_color="4082"/>
+    <triangle v1="0" v2="1" v3="3" paint_color="4801C3"/>
+    <triangle v1="0" v2="3" v3="2" paint_color="8"/>
+    </triangles></mesh></object>
+    <object id="2"><components><component objectid="1" transform="-1 0 0 0 1 0 0 0 1 0 0 0"/></components></object>
+    <object id="8"><components><component objectid="1"/><component objectid="2"/>
+    <component objectid="2" transform="1 0 0 0 -1 0 0 0 1 0 0 0"/></components></object>
+    </resources>{BUILD}</model>"#
+    );
+    for target in [Target::Orca, Target::Bambu, Target::Prusa] {
+        let (bytes, _) = convert(&archive(&[(ROOT, &root)]), target).unwrap();
+        let p = read(&bytes);
+        let parts = &p.objects[&8].parts;
+        assert_eq!(parts.len(), 3);
+        for (i, part) in parts.iter().enumerate() {
+            let mesh = &part.mesh;
+            let volume_times_six: f64 = mesh
+                .faces
+                .iter()
+                .map(|face| {
+                    let [a, b, c] = face.indices.map(|v| mesh.vertices[v]);
+                    a[0] * (b[1] * c[2] - b[2] * c[1])
+                        + a[1] * (b[2] * c[0] - b[0] * c[2])
+                        + a[2] * (b[0] * c[1] - b[1] * c[0])
+                })
+                .sum();
+            assert_eq!(volume_times_six, 1.);
+            let paint = mesh
+                .faces
+                .iter()
+                .map(|f| f.paint.as_str())
+                .collect::<Vec<_>>();
+            if i == 1 {
+                assert_eq!(paint, ["841", "04989", "4081C3", "8"]);
+            } else {
+                assert_eq!(paint, ["481", "4082", "4801C3", "8"]);
+            }
+        }
+    }
+}
+
+#[test]
+fn mirrored_nested_paint_preserves_regions_and_rejects_incomplete_trees() {
+    // A split at corner 1 moves to corner 2. Its children reverse.
+    assert_eq!(paint::mirror("1C85").unwrap(), "81C9");
+    let nested = "48184FC03";
+    assert_eq!(
+        paint::mirror(&paint::mirror(nested).unwrap()).unwrap(),
+        nested
+    );
+    for invalid in ["1", "C", "4F", "88D", "44443F", "888888"] {
+        assert!(paint::mirror(invalid).is_err());
+    }
+}

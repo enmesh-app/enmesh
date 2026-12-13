@@ -2,6 +2,7 @@
 mod metadata;
 mod model;
 mod output;
+mod paint;
 
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
