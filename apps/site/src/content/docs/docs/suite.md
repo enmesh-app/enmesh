@@ -1,24 +1,48 @@
 ---
-title: The Enmesh Suite
-description: How Enmesh Studio, Enmesh Hub, and Enmesh Capture fit together.
+title: The Enmesh suite
+description: How Hub, Capture, and Studio share models, revisions, and print jobs.
 ---
 
-Enmesh is a modular 3D printing suite where each component stays focused and connects over open HTTP APIs.
+## Collect models in Hub
 
-## Suite Map
+[Enmesh Hub](/docs/getting-started/) indexes models in local folders, network shares, and object storage.
+Group files from different folders in a Model Set.
+Keep the source model, photos, and [slice revisions](/docs/storage-and-archives/#save-a-slice-revision) together.
 
-| | Component | Role | Status |
-| :---: | :--- | :--- | :--- |
-| <img src="/logos/enmesh-studio.svg" alt="Enmesh Studio" width="28" height="28" /> | [Enmesh Studio](/docs/studio/) (`enmesh-app/enmesh-studio`) | Conversational SolidCraft (`solidcore`) and OrcaSlicer workbench pushing parametric CAD revisions and sliced G-code to Enmesh Hub | Active |
-| <img src="/logos/enmesh-hub.svg" alt="Enmesh Hub" width="28" height="28" /> | [Enmesh Hub](/docs/getting-started/) (`enmesh-app/enmesh`) | Self-hosted 3D parts library, archive VFS, Rust geometry engine, Three.js viewer, Rights tracking, and Integration Hub | Milestone 1 Live |
-| <img src="/logos/enmesh-capture.svg" alt="Enmesh Capture" width="28" height="28" /> | [Enmesh Capture](/docs/capture/) (`apps/extension`) | Manifest V3 browser extension capturing web downloads, attributions, and Patreon or Tribes packs into Managed Inbox | Scaffolded (Milestone 3) |
+[Enmesh Capture](/docs/capture/) saves a model or archive from your browser to Hub.
+Review the creator, source, and license before you save.
+For a members-only page, use your signed-in browser to download the file.
 
-## External Integrations
+## Design and slice in Studio
 
-Outside the Enmesh suite, Enmesh Hub connects with desktop slicers (OrcaSlicer, Bambu Studio, PrusaSlicer, Cura). It also connects with Printbuddy and Spoolman over open HTTP APIs. Enmesh is an independent project and is not affiliated with or endorsed by those external tools.
+[Enmesh Studio](/docs/studio/) opens SolidCraft and STEP files without a Hub connection.
+Inspect each body and choose one body or a whole plate for OrcaSlicer.
+You can [save a revision to Hub](/docs/studio/integrations/) for later use.
 
-## Design Principles
+## Plan a batch
 
-- MIT license across every component (`enmesh-app/enmesh` and `enmesh-app/enmesh-studio`).
-- No lock-in: Original library folders stay untouched on disk or S3 while metadata stays in standard PostgreSQL 17 tables.
-- Solo or multi-tenant: Solo makers run a local homelab in minutes, while teams run PostgreSQL RLS isolation and SSO authentication.
+Use [Print Queue](/docs/print-queue/) without a printer connection.
+Add quantities, choose a batch, and export a checklist.
+[Printer status, direct printing, and spool imports](/docs/integrations/) each have separate controls.
+
+## Choose optional AI features
+
+Hub uses text search by default.
+You can add [thumbnail captions and semantic search](/docs/search-syntax/) in your workspace.
+Caption providers include Ollama and OpenAI-compatible endpoints.
+Jev can suggest metadata, compare thumbnails, or help review license text.
+Review suggestions before you change rights.
+You can still edit records by hand.
+
+In Studio, [configure an assistant](/docs/studio/configuration/) to describe a part in words.
+You can import, inspect, and slice existing designs without an assistant.
+
+## Connect an MCP client
+
+The Model Context Protocol (MCP) lets a client call tools on a server.
+[Hub tools](/docs/integrations/#5-enmesh-hub-mcp-tools) provide read access to a single workspace.
+Use them to search the catalog or read queue status.
+
+[Studio tools](/docs/studio/cad-worker/#use-an-external-mcp-client) can build and inspect CAD documents.
+Studio uses a separate HTTPS service with a bearer token and an audit log.
+Keep that token separate from your Hub key.

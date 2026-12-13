@@ -24,7 +24,14 @@ When the Rust worker scans a `.zip` file, it reads the ZIP central directory wit
 
 - Archive cards display automatic 2x2 3D contact sheets made from up to four meshes inside the ZIP.
 - When you open a file inside a ZIP, Enmesh streams only that entry to the Three.js viewer or download route.
-- Milestone 2 expands Archive VFS to `RAR`, `7Z`, `TAR/TGZ`, and S3 HTTP Range `ZIP` reading.
+- For local libraries, Hub also reads RAR, 7Z, TAR, and TGZ archives.
+
+## Sync a remote NAS catalog
+
+If Hub cannot mount your share, run the [NAS scanner](https://github.com/enmesh-app/enmesh/blob/main/workers/geometry-rs/README.md#sync-a-read-only-nas-library) on a Linux or macOS computer with access to the share.
+Each run reads the library and sends relative paths, sizes, timestamps, hashes, and available dimensions and previews.
+The original models stay on the NAS.
+Use a separate key with only the `nas:sync` scope for each folder.
 
 ## Compare duplicate previews with Jev
 

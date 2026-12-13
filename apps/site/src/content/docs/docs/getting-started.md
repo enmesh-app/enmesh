@@ -5,7 +5,7 @@ description: Deploy the self-hosted Enmesh Hub Docker Compose stack in minutes.
 
 Enmesh Hub runs as three containers (`app`, `geometry-worker`, and `postgres` with `pgvector/pgvector:pg17`). In self-hosted deployments, the `app` container serves both the Hono API and the React SPA from one port.
 
-Prebuilt multi-architecture images are published at `ghcr.io/enmesh-app/enmesh-app:latest` and `ghcr.io/enmesh-app/enmesh-geometry-worker:latest`.
+The commands below build the app and worker from the source in your local checkout.
 
 ## 1. Clone and Set Up Environment
 
@@ -17,13 +17,14 @@ cp .env.example .env
 
 Edit `.env` to set these variables:
 
-- `BETTER_AUTH_SECRET`: Set a random 32-byte hex string (`openssl rand -hex 32`).
+- `BETTER_AUTH_SECRET`: Generate a random value with `openssl rand -hex 32`.
+- `POSTGRES_PASSWORD`: Run the same command again for a separate database password.
 - `ENMESH_HOST_LIBRARY_DIR`: Set an optional path on your host or NAS containing 3D models (mounted read-only at `/library:ro`).
 
 ## 2. Start the Containers
 
 ```bash
-docker compose -f deploy/docker-compose.yml up -d --build
+docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
 ```
 
 Run this command to make sure that the service is healthy:
@@ -32,11 +33,7 @@ Run this command to make sure that the service is healthy:
 curl -s http://localhost:3000/api/v1/health
 ```
 
-Expected response:
-
-```json
-{"status":"ok","service":"enmesh-api","version":"0.1.2","database":"connected"}
-```
+Look for `"status":"ok"` and `"database":"connected"` in the response.
 
 ## 3. Finish the Setup Wizard
 

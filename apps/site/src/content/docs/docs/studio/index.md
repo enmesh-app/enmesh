@@ -1,47 +1,50 @@
 ---
 title: Enmesh Studio
-description: Conversational SolidCraft (solidcore) and OrcaSlicer CAD workbench in the Enmesh Suite.
+description: Inspect assemblies, edit SolidCraft parts, and review slices from OrcaSlicer.
 ---
 
-Enmesh Studio turns a plain-English part description into an editable single-solid SolidCraft (`.sc`) and STEP (`.step`) model. You inspect measured geometry in your browser, iterate parametrically or via desktop `.sc` exchange, and slice with OrcaSlicer. Each job exports G-code with a review report.
+Studio opens SolidCraft (`.sc`) and STEP (`.step`, `.stp`) documents.
+Import a design to inspect its dimensions and prepare a slice without an AI service.
+An optional assistant can turn a description into an editable part.
 
-Source repository: [enmesh-app/enmesh-studio](https://github.com/enmesh-app/enmesh-studio) (MIT License).
+## Quick start
 
-## How Enmesh Studio Fits Into the Suite
+Install Python 3.11 or later, the SolidCraft CLI, and OrcaSlicer.
+Studio uses these independent tools under their own licenses.
 
-1. Describe or import: Prompt a new part with the conversational CAD assistant, or import a single-solid `.sc` or `.step` file.
-2. Inspect and revise: Review dimensions and renders in your browser, request parametric edits, or open the `.sc` file for desktop editing.
-3. Slice with OrcaSlicer: Select a local OrcaSlicer preset or custom profile to generate G-code and a SHA-256 review report.
-4. Push to Enmesh Hub: Upload `.sc`, `.step`, and `.stl` revisions to Enmesh Hub over the Manyfold-compatible v0 API, or send G-code to Printbuddy.
-
-## Quick Start
-
-Prerequisites: Python 3.11+, `solidcraft-cli` (or `uvx solidcraft`), and an installed `OrcaSlicer` binary. SolidCraft and OrcaSlicer run separately under their own licenses, and Enmesh Studio bundles neither binary.
+Clone the [Studio repository](https://github.com/enmesh-app/enmesh-studio).
+Replace the data directory and OrcaSlicer paths with your own paths.
 
 ```bash
 git clone https://github.com/enmesh-app/enmesh-studio.git
 cd enmesh-studio
-
-# Optional: enable conversational CAD assistant
-export OPENAI_API_KEY="sk-..."
-
-# Start Enmesh Studio on loopback
 python3 -m workbench \
   --data-dir /path/to/studio-data \
   --orca /path/to/OrcaSlicer \
   --port 8765
 ```
 
-Open `http://127.0.0.1:8765/` and add a slicing profile before describing or importing a part.
+Open [Studio on this computer](http://127.0.0.1:8765/).
+Add a [slicing profile](/docs/studio/configuration/) before you prepare a slice.
 
-## Studio Guides
+## Slice an assembly
 
-All Enmesh Studio guides below live alongside Studio source code in [enmesh-app/enmesh-studio](https://github.com/enmesh-app/enmesh-studio/tree/main/docs) and sync into this site automatically:
+1. Import a SolidCraft or STEP file.
+2. Select Preview model.
+3. Select Prepare slice.
+4. Under Parts to slice, choose a body or Entire plate.
+5. Review the dimensions and select a slicer profile.
+6. Select Slice selection.
+7. Inspect the G-code and review report.
 
-- [Configuration and Deployment](/docs/studio/configuration/): CLI flags, OrcaSlicer JSON catalogs, reverse-proxy networking, OIDC roles, assistant setup, and review reports.
-- [Desktop Editing and Integrations](/docs/studio/integrations/): Desktop `.sc` sync, Enmesh Hub or Manyfold uploads, and Printbuddy G-code handoffs.
-- [CAD Worker and Hosted MCP](/docs/studio/cad-worker/): `solidcraft-cli` execution, single-solid gate, STL ray checks, and hosted MCP server.
-- [Conversational CAD Architecture](/docs/studio/conversational-cad/): Modeling assistant boundaries, JSON command batches, and revision history.
-- [Design Workspace](/docs/studio/design-workspace/): Browser layout, responsive previews, and measurement flow.
-- [Studio Design and Slicing Model](/docs/studio/design/): Profile scoping, job snapshots, and review report structure.
-- [Desktop Companion](/docs/studio/desktop-companion/): Configuring shared desktop `.sc` exchange directories.
+The [assembly preview](/docs/studio/design/#slice-an-assembly) shows the whole model.
+Plate export keeps the relative positions of all bodies.
+Review spacing and bed contact before you print.
+Studio requires an explicit choice for assemblies and keeps one solid per saved design revision.
+
+## Work with other tools
+
+- [Edit a design](/docs/studio/design-workspace/) in the browser or use the [desktop companion](/docs/studio/desktop-companion/).
+- [Send a revision to Hub](/docs/studio/integrations/) or save G-code to Printbuddy for review.
+- [Configure an assistant](/docs/studio/conversational-cad/) to create and revise parts.
+- [Connect an external MCP client](/docs/studio/cad-worker/#use-an-external-mcp-client) for CAD operations over HTTPS.

@@ -7,8 +7,12 @@ Configure external connections under `Settings` -> `Integrations` and issue scop
 
 ## 1. Enmesh Studio to Enmesh Hub
 
-- Native revision ingest (`POST /api/v1/ingest/revisions`, [issue #33](https://github.com/enmesh-app/enmesh/issues/33)): Live in Milestone 1.5. Accepts multi-file CAD bundles (`model.sc`, `model.step`, `model.stl`, `program.json`, measurements, checks, G-code) with `Idempotency-Key: enmesh-rev:{project_id}:{revision_id}`.
-- Manyfold v0 compatibility shim ([issue #34](https://github.com/enmesh-app/enmesh/issues/34)): Live in Milestone 1.5 (`/upload`, `/models`). Lets Enmesh Studio (`workbench/manyfold.py`) upload directly to Enmesh Hub with `upload` and `write` scoped tokens.
+Hub accepts [CAD bundles](https://github.com/enmesh-app/enmesh/issues/33) at `POST /api/v1/ingest/revisions`.
+A revision can include `model.sc`, `model.step`, `model.stl`, `program.json`, measurements, inspection results, and G-code.
+Use `Idempotency-Key: enmesh-rev:{project_id}:{revision_id}` to prevent duplicate uploads.
+
+Hub also supports the [Manyfold v0 API](https://github.com/enmesh-app/enmesh/issues/34).
+Studio uses the `/upload` and `/models` routes with a key that includes the `upload` and `write` scopes.
 
 ## 2. Desktop Slicer Handoffs
 
@@ -25,20 +29,20 @@ The Hub push handoff (`POST /api/v1/files/:id/handoff/printbuddy`, [issue #36](h
 
 ## 4. Printbuddy to Enmesh Hub (Browse and Print History)
 
-These endpoints are live in Milestone 1 and authenticate with workspace `enm_...` API keys (`X-API-Key` or `Authorization: Bearer`):
+For authenticated requests, send a workspace key in the `X-API-Key` or `Authorization: Bearer` header.
 
-| Endpoint | Purpose | Status |
-| :--- | :--- | :--- |
-| `GET /api/v1/health` | Service and database health probe | Live (M1) |
-| `GET /api/v1/auth/me` | Return API key identity and workspace | Live (M1) |
-| `GET /api/v1/model-sets` | Browse and search Model Sets (`/api/v1/models` alias planned) | Live (M1) |
-| `GET /api/v1/model-sets/:id` | Inspect Model Set files, tags, and rights | Live (M1) |
-| `GET /api/v1/files/:id/download` | Stream model bytes or single archive members | Live (M1) |
-| `POST /api/v1/model-sets/:id/prints` | Report completed, failed, or canceled print runs | Live (M1) |
+| Endpoint | Purpose |
+| :--- | :--- |
+| `GET /api/v1/health` | Service and database health probe |
+| `GET /api/v1/auth/me` | Return API key identity and workspace |
+| `GET /api/v1/model-sets` | Browse and search Model Sets |
+| `GET /api/v1/model-sets/:id` | Inspect Model Set files, tags, and rights |
+| `GET /api/v1/files/:id/download` | Stream model bytes or single archive members |
+| `POST /api/v1/model-sets/:id/prints` | Report completed, failed, or canceled print runs |
 
 To report print runs, use a workspace key with the `prints:write` or `write` scope. Hub includes these runs in the file and Model Set print history.
 
-Use Print Queue to plan batches and export checklists. To save a PDF, open the checklist in the browser print dialog and select Save as PDF.
+Use [Print Queue](/docs/print-queue/) to plan batches and export checklists. To save a PDF, open the checklist in the browser print dialog and select Save as PDF.
 
 ## 5. Enmesh Hub MCP tools
 

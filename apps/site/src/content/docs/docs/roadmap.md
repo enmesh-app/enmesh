@@ -1,44 +1,47 @@
 ---
-title: Public Roadmap
-description: Milestone breakdown from Milestone 1 through Milestone 4 fleet convergence.
+title: Public roadmap
+description: Features available in Enmesh and hardware tests that remain open.
 ---
 
-Track live status, priorities, and issues across the suite on the [Enmesh Suite Roadmap](https://github.com/orgs/enmesh-app/projects/1) GitHub Project board.
+The [Enmesh Suite Roadmap](https://github.com/orgs/enmesh-app/projects/1) tracks issues across Hub, Capture, and Studio.
 
-## Milestone 1: Foundation, Dual Storage, Catalog, and 3D Viewer (Live)
+## Next up
 
-- pnpm and Cargo monorepo under MIT with three-container Docker Compose (`app`, `geometry-worker`, `postgres/pgvector`).
-- Drizzle PostgreSQL schema with `pgvector` HNSW indexes, Row-Level Security (`org_id`), and `SKIP LOCKED` plus `LISTEN/NOTIFY` job queue with SSE updates.
-- Better Auth, reverse-proxy SSO headers, revocable `enm_...` API keys, first-run Instance Admin wizard, and multi-workspace switcher.
-- Dual storage adapters (`local_ro` NAS + `local_rw` Managed Inbox + `s3`) and in-place ZIP archive VFS with 2x2 3D contact sheets.
-- Pure-Rust `STL`, multi-plate `3MF`, `OBJ`, `GLB`, and `PLY` parser, software Phong thumbnail renderer, and Stage-4 canonical mesh hashing.
-- Interactive Three.js 3D viewer, desktop slicer URI handoffs, Virtual Model Sets, 3-part usage rights tracking, and Profile and Workspace Settings.
+[Hub issue 103](https://github.com/enmesh-app/enmesh/issues/103) tracks the live viewer upgrade.
+The [sample gear](https://github.com/enmesh-app/enmesh/blob/main/docs/assets/enmesh-gear.stl) matches the reference renders on the homepage.
+The goal is to make lighting, edges, measurements, and layer paths easier to read across the app.
 
-## Milestone 1.5: Suite Bridge and Hardening (Next)
+## Available on the main branches
 
-- Native Enmesh Studio to Enmesh Hub revision ingest API (`POST /api/v1/ingest/revisions`) and Manyfold v0 compatibility shim.
-- Short-lived signed download tokens and streaming `STL` to `3MF` wrapping for desktop slicer URI handoffs.
-- Byte-matched Enmesh Hub to Printbuddy push handoff route and UI button.
-- Enmesh Studio native Hub ingest client, Docker Compose guide, and physical printer profile testing.
-- Dependabot vulnerability triage plus PostgreSQL RLS, API, and web integration test suites.
+### Library and model review
 
-## Milestone 2: Full Archives, CAD Formats, 7-Stage Dedup, and Measurements
+- [Browse folders and archives](/docs/storage-and-archives/) or sync a catalog from a remote NAS.
+- Inspect geometry, take measurements, and compare potential duplicates.
+- Save searches as smart collections and group related files into Model Sets.
+- Track [usage rights, rights holders, and licenses](/docs/rights-and-licensing/) separately.
 
-- Extend Archive VFS to `RAR`, `7Z`, `TAR/TGZ`, and S3 HTTP Range `ZIP` inspection.
-- Add native Rust SolidCraft (`STEP`, `IGES`), `FBX`, `rhino3dm` (`3DM`), and Fusion (`.f3d`, `.f3z`) support.
-- Finish 7-stage duplicate detection (`pgvector` 128-dim PCA/D2 shape vectors and side-by-side 3D diff queue).
-- Interactive 3D measurements with undo/redo, timestamped screenshots, Smart Collections, and bulk metadata edits.
+### Capture and search
 
-## Milestone 3: Browser Capture, Print Queue, AI Search, and MCP
+- [Save a download](/docs/capture/) with its source and creator from a signed-in browser.
+- [Search with text and filters](/docs/search-syntax/) or enable optional captions and semantic search.
+- Use optional Jev suggestions for creator matching, pack roles, thumbnails, and license review.
 
-- Enmesh Capture MV3 extension for Printables, MakerWorld, Thingiverse, Patreon, Cults3D, MyMiniFactory, Thangs, GitHub Releases, and generic links.
-- Manual Print Queue with batches and CSV/PDF checklists, Filament Library, and print failure tracking.
-- Optional thumbnail captions from Ollama or an OpenAI-compatible endpoint. Captions extend text search, and Ollama embeddings add matches by meaning.
-- Optional Jev decisions for README rights, Capture metadata, file roles, search ranking, and Studio visual review. Geometry rules shortlist duplicate files before the separate thumbnail comparison.
-- Enmesh Hub MCP server and multi-provider LLM backends for Enmesh Studio.
+### Design and slicing
 
-## Milestone 4: Fleet and Workshop Convergence
+- [Import a design](/docs/studio/) or use an optional CAD assistant.
+- Inspect an assembly and slice a body or plate with OrcaSlicer.
+- Save Studio revisions to Hub and [preview G-code layers](/docs/storage-and-archives/#preview-a-slice).
+- [Convert 3MF projects](/docs/print-queue/#move-a-3mf-project-between-slicers) between slicers.
+- [Connect external MCP clients](/docs/suite/#connect-an-mcp-client) to read Hub data or build parts in Studio.
 
-- G-code revision tracking and layer previews linked directly to Model Sets.
-- Live printer fleet adapters for Moonraker/Klipper, Bambu LAN, PrusaLink, and Spoolman.
-- Cross-slicer 3MF converter, local NAS sync agent for hosted workspaces, and multi-body assemblies in Enmesh Studio.
+### Print management
+
+- [Plan batches](/docs/print-queue/), export checklists, and record failed prints.
+- Read printer status and import spool inventory from Spoolman.
+- Send files to Printbuddy or enable [direct printing](/docs/integrations/#9-start-a-print-from-print-queue) for Moonraker or PrusaLink.
+
+## Open hardware test
+
+[Studio issue 11](https://github.com/enmesh-app/enmesh-studio/issues/11) tracks the physical test of the Voron 0.1 preset.
+The stock OrcaSlicer profile produced G-code for a fit coupon.
+Compatibility with the installed nozzle and active Klipper configuration remains unverified.
