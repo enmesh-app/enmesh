@@ -607,6 +607,8 @@ export const api = {
   },
   createModelSet: (input: CreateModelSetInput) =>
     apiFetch<ModelSetDto>("/api/v1/model-sets", { method: "POST", body: JSON.stringify(input) }),
+  recentBuilds: () => apiFetch<{ items: { id: string; name: string; buildId: string; title: string; activity: string }[] }>(
+    "/api/v1/model-sets/recent-builds"),
   guide: (id: string) => apiFetch<ProjectData>(`/api/v1/model-sets/${id}/guide`),
   queueBuild: (model: string, build: string, input: QueueBuild) =>
     apiFetch<Attempt>(`/api/v1/model-sets/${model}/guide/${build}/queue`, { method: "POST", body: JSON.stringify(input) }),

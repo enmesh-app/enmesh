@@ -64,7 +64,7 @@ export const GuideSourceSchema = z.discriminatedUnion("section", [
 export const CaptureSourceSchema = z.strictObject({ modelSetId: z.uuid(), source: GuideSourceSchema });
 export type GuideSource = z.infer<typeof GuideSourceSchema>;
 export type SourceItem = GuideSource["items"][number];
-export type SourceRecord = { version: number; capturedAt: string; source: GuideSource };
+export type SourceRecord = { retained?: boolean; version: number; capturedAt: string; source: GuideSource };
 export type GuideFile = { id: string; filename: string; format: string; path: string | null; sha256: string | null };
 export type GuideData = { records: SourceRecord[]; files: GuideFile[] };
 export type Evidence = { item: SourceItem; version: number; capturedAt: string; url: string; section: GuideSource["section"] };
@@ -73,10 +73,10 @@ export function currentSources(records: SourceRecord[]) {
   return (["description", "files", "replies"] as const).map(section => {
     const seen = new Map<string, Evidence>();
     let coverage: GuideSource["coverage"] | undefined;
-    for (const { source, version, capturedAt } of records) {
+    for (const { source, version, capturedAt, retained } of records) {
       if (source.section !== section) continue;
       coverage = source.coverage;
-      if (coverage === "complete" || coverage === "empty") seen.clear();
+      if (!retained && (coverage === "complete" || coverage === "empty")) seen.clear();
       for (const item of source.items) seen.set(item.id, { item, version, capturedAt, url: source.url, section });
     }
     return { section, coverage, entries: [...seen.values()] };

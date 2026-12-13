@@ -193,6 +193,7 @@ vi.mock("./lib/api.js", async () => {
         preferences: UserPreferencesSchema.parse({}),
       }),
       listFiles: (...args: unknown[]) => listFilesMock(...args),
+      recentBuilds: vi.fn(async () => ({ items: [] })),
       guide: vi.fn(async () => ({
         builds: [], files: [mockState.files[0]], records: [{ version: 1, capturedAt: "2026-12-01",
           source: { url: "https://www.printables.com/model/123-test/comments", section: "replies", coverage: "partial",

@@ -122,7 +122,7 @@ export function App() {
   const [showModelSetModal, setShowModelSetModal] = useState(false);
   const [queueSource, setQueueSource] = useState<QueueSource | null>(null);
   const [sliceTarget, setSliceTarget] = useState<{ id: string; name: string } | null>(null);
-  const [guide, setGuide] = useState<{ id: string; name: string; orgId: string }>();
+  const [guide, setGuide] = useState<{ id: string; name: string; orgId: string; buildId?: string }>();
   const [packTarget, setPackTarget] = useState<{ id: string; name: string } | null>(null);
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null);
@@ -260,6 +260,8 @@ export function App() {
     enabled: workspaceReady,
   });
 
+  const recent = useQuery({ queryKey: ["recent-builds", currentOrgId], queryFn: api.recentBuilds,
+    enabled: workspaceReady && tab === "model-sets" && !focusedModelSetId, refetchOnMount: "always" });
   const modelSetsQuery = useQuery({
     queryKey: ["model-sets", currentOrgId, searchQuery, rightsFilter, focusedModelSetId],
     queryFn: () => api.listModelSets({ q: searchQuery, rights: rightsFilter, modelSetId: focusedModelSetId }),
@@ -1249,6 +1251,18 @@ export function App() {
                 )}
               </div>
 
+              {!focusedModelSetId && !!recent.data?.items.length && (
+                <section className="shrink-0">
+                  <h3 className="mb-2 text-sm font-medium">Resume a build</h3>
+                  <div className="grid max-h-44 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+                    {recent.data.items.map(row =>
+                      <Button key={row.id + row.buildId} variant="outline" className="h-auto min-w-0 justify-start p-3 text-left"
+                        onClick={() => setGuide({ ...row, orgId: me.activeOrgId })}>
+                        <span className="min-w-0 truncate">{row.title} · {row.name}</span>
+                      </Button>)}
+                  </div>
+                </section>
+              )}
               {focusedModelSetId && !modelSetsQuery.data ? (
                 <p role="status" className="text-sm text-muted-foreground">
                   {modelSetsQuery.isError ? "Unable to load Model Set." : "Loading Model Set…"}
