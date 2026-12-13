@@ -10,7 +10,7 @@ export const GET: APIRoute = async ({ site }) => {
   return new Response([
     "# Enmesh",
     "",
-    "> Enmesh is a self-hosted suite for 3D printing. Hub organizes models and print jobs. Capture saves downloads to Hub. Studio edits and slices parts.",
+    "> Enmesh is a self-hosted suite for 3D printing. Hub organizes models and print jobs. Capture saves downloads to Hub. Studio lets makers sketch, revise and slice parts without AI.",
     "",
     `[Website](${site}) · [Documentation](${new URL("/docs/", site)})`,
     "",

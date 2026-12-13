@@ -15,7 +15,7 @@ For a members-only page, use your signed-in browser to download the file.
 
 ## Design and slice in Studio
 
-[Enmesh Studio](/docs/studio/) opens SolidCraft and STEP files without a Hub connection.
+[Enmesh Studio](/docs/studio/) lets you [sketch a part](/docs/studio/design-workspace/) or open a SolidCraft or STEP file without a Hub connection.
 Inspect each body and choose one body or a whole plate for OrcaSlicer.
 You can [save a revision to Hub](/docs/studio/integrations/) for later use.
 
@@ -35,7 +35,7 @@ Review suggestions before you change rights.
 You can still edit records by hand.
 
 In Studio, [configure an assistant](/docs/studio/configuration/) to describe a part in words.
-You can import, inspect, and slice existing designs without an assistant.
+You can create, revise, inspect and slice parts without an assistant.
 
 ## Connect an MCP client
 

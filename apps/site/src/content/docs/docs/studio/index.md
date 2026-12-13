@@ -1,10 +1,11 @@
 ---
 title: Enmesh Studio
-description: Inspect assemblies, edit SolidCraft parts, and review slices from OrcaSlicer.
+description: Sketch parts without AI, inspect assemblies and review slices from OrcaSlicer.
 ---
 
-Studio opens SolidCraft (`.sc`) and STEP (`.step`, `.stp`) documents.
-Import a design to inspect its dimensions and prepare a slice without an AI service.
+[Draw a part](/docs/studio/design-workspace/) and change its dimensions without an AI service.
+Studio builds the solid on your computer with SolidCraft.
+You can also import SolidCraft (`.sc`) and STEP (`.step`, `.stp`) documents.
 An optional assistant can turn a description into an editable part.
 
 ## Quick start
@@ -26,6 +27,24 @@ python3 -m workbench \
 
 Open [Studio on this computer](http://127.0.0.1:8765/).
 Add a [slicing profile](/docs/studio/configuration/) before you prepare a slice.
+
+## Make a mounting plate without AI
+
+1. Select Sketch and then Open workbench.
+2. Choose Mounting plate and select Load template.
+3. Under Shared dimensions, change the thickness from 4 to 6 mm.
+4. Select Build and save revision.
+5. Review the model and its dimensions.
+6. Select Edit sketch to change the hole spacing or diameter.
+7. Save the new revision.
+
+Select a revision to download the SolidCraft document, STEP file or STL mesh.
+To prepare G-code, select Prepare slice and choose a profile.
+Review the report before you print.
+
+The [sketch editor](/docs/studio/design-workspace/#edit-features) also supports custom polygons, rectangles and circles.
+Try a [hardware pocket](/docs/studio/design-workspace/#size-a-pocket) or [test a fit](/docs/studio/design-workspace/#test-a-fit) before you print the full part.
+Measure your hardware and allow space for cables and fasteners.
 
 ## Slice an assembly
 
