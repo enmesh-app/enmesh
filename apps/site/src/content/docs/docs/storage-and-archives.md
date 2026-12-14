@@ -1,30 +1,28 @@
 ---
-title: Dual Storage and In-Place Archives
-description: Read-only NAS scanning, writable Managed Inbox, S3/R2 object storage, and in-place ZIP archive browsing.
+title: Library storage and archives
+description: Connect an existing folder, choose a destination for uploads, and browse files inside archives.
 ---
 
-Enmesh separates where existing files live from where uploads and generated derivatives write through a `StorageDriver` interface.
+To browse models where you already store them, connect a read-only folder.
+For uploads and browser captures, choose a writable destination such as the Managed Inbox.
 
-## Storage Adapter Kinds
+## Choose a storage location
 
-| Kind | Write Policy | Best For |
-| :--- | :--- | :--- |
-| `local_ro` | Read-only (`ReadOnlyStorageError` on any write) | NAS shares (Synology, TrueNAS, Unraid) and local model folders |
-| `local_rw` | Writable inside confined root paths | Self-hosted Managed Inbox for uploads and browser captures |
-| `s3` | Writable S3, Cloudflare R2, or MinIO | Cloud deployments, remote buckets, or off-NAS backups |
+| Location | Access | Use it for |
+| --- | --- | --- |
+| Local folder or mounted NAS share (`local_ro`) | Read only | Index an existing collection without changing the files. |
+| Managed Inbox (`local_rw`) | Read and write within the configured folder | Save uploads and files from Capture on the Hub server. |
+| Object storage (`s3`) | Read and write | Store files in an S3, Cloudflare R2, or MinIO bucket. |
 
-## Path Confinement and Zero Sidecar Clutter
+Hub limits local paths to the folders in `ENMESH_LIBRARY_ROOTS`.
+It stores thumbnails and `.glb` previews in `ENMESH_DERIVATIVES_DIR`, outside your library folders.
 
-- Storage validation resolves all local paths against `ENMESH_LIBRARY_ROOTS` and blocks `..` traversal.
-- Thumbnails and web `.glb` derivatives always write to `ENMESH_DERIVATIVES_DIR` and never touch user library folders.
+## Browse an archive
 
-## In-Place ZIP Archive VFS
-
-When the Rust worker scans a `.zip` file, it reads the ZIP central directory without extracting files to disk. It writes virtual `file_entries` rows pointing to `(parent_archive_id, inner_path, compressed_size, byte_offset)`.
-
-- Archive cards display automatic 2x2 3D contact sheets made from up to four meshes inside the ZIP.
-- When you open a file inside a ZIP, Enmesh streams only that entry to the Three.js viewer or download route.
-- For local libraries, Hub also reads RAR, 7Z, TAR, and TGZ archives.
+Open a ZIP file in Hub to inspect its contents without extracting the entire archive.
+The preview shows up to four models from the archive.
+When you open or download a file, Hub streams only that entry.
+For local libraries, Hub also reads RAR, 7Z, TAR, and TGZ archives.
 
 ## Sync a remote NAS catalog
 

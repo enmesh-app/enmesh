@@ -1,10 +1,11 @@
 # Architecture Specification
 
-This specification documents locked architectural decisions, core subsystems, and the v1 integration contract between Enmesh Hub, Enmesh Studio, and Printbuddy. For the current monorepo layout and phased roadmap, see [apps/site/src/content/docs/docs/architecture.md](../apps/site/src/content/docs/docs/architecture.md) and [apps/site/src/content/docs/docs/roadmap.md](../apps/site/src/content/docs/docs/roadmap.md).
+This guide covers Hub storage, background jobs, and the APIs that connect Hub to Studio and Printbuddy.
+See the [architecture overview](../apps/site/src/content/docs/docs/architecture.md) for the repository layout and the [roadmap](../apps/site/src/content/docs/docs/roadmap.md) for development plans.
 
 ## 1. Architectural Decision Record
 
-| Decision | Locked Choice |
+| Decision | Choice |
 | :--- | :--- |
 | License | MIT across the Enmesh suite. |
 | Tenancy | Multi-tenant `org_id` isolation using PostgreSQL RLS paired with a single-user first-run wizard. |
@@ -13,7 +14,7 @@ This specification documents locked architectural decisions, core subsystems, an
 | Storage Write Policy | `local_ro` mounts stay read-only. Web uploads and derivatives write to `local_rw` or `s3` storage. |
 | Stack | pnpm + Cargo monorepo with React 19, Hono, Drizzle ORM, Rust (`sqlx` and `tokio`), and PostgreSQL 17. |
 | Rights Model | Three-part model keeping `usageRights`, `rightsHolder`, and `licenseSpdx` separate. |
-| Workshop Scope | v1 delivers library catalog, archive VFS, slicer URI handoffs, and open HTTP bridges to Studio and Printbuddy. |
+| Workshop Scope | Hub supports library catalog, archive VFS, slicer URI handoffs, and open HTTP bridges to Studio and Printbuddy. |
 
 ## 2. Core Subsystems Design
 
@@ -22,7 +23,7 @@ This specification documents locked architectural decisions, core subsystems, an
 - Every stored file resolves through a `StorageDriver` interface (`local_ro`, `local_rw`, or `s3`).
 - Local read-only mounts index files in place without writing sidecars or modifying user folders.
 - Managed Inbox targets (`local_rw` or `s3`) store browser uploads, captures, thumbnails, and `.glb` derivatives.
-- In Milestone 1, `workers/geometry-rs` indexes local `ZIP` archives in place and streams single entries on demand. Milestone 2 adds `RAR`, `7Z`, `TAR/TGZ`, and S3 HTTP Range `ZIP` reading.
+- The worker indexes local ZIP, RAR, 7Z, TAR, and TGZ archives in place. It uses HTTP range requests to read ZIP entries from S3.
 
 ### 2.2 PostgreSQL Job Queue
 
@@ -32,15 +33,15 @@ This specification documents locked architectural decisions, core subsystems, an
 
 ### 2.3 Geometry, Rendering, and Duplicate Pipeline
 
-1. Milestone 1 parsers read `STL`, `OBJ`, `PLY`, `GLB`, and multi-plate `3MF` metadata in Rust. They render 512x512 WebP thumbnails via software Phong shading.
-2. Milestone 2 adds native Rust SolidCraft (`STEP`, `IGES`), `FBX`, `rhino3dm`, and Fusion previews (`.f3d`, `.f3z`).
-3. Duplicate detection runs in seven stages: byte size, `SHA-256`, archive manifest, canonical mesh hash (live), 128-dim PCA/D2 `pgvector` vectors, assembly overlap, and folder Jaccard matching.
+1. The Rust worker reads `STL`, `OBJ`, `PLY`, `GLB`, and multi-plate `3MF` files. It uses embedded previews or renders 512 × 512 thumbnails.
+2. The worker also reads STEP, IGES, FBX, Rhino (`.3dm`), and Fusion (`.f3d` and `.f3z`) files. It renders STEP, IGES, and FBX thumbnails in WebP and other thumbnails in PNG.
+3. Duplicate detection runs in seven stages: byte size, `SHA-256`, archive manifest, canonical mesh hash, 128-dim PCA/D2 `pgvector` vectors, assembly overlap, and folder Jaccard matching.
 
 ### 2.4 Search, Rights, and Capture
 
 - Structured search (`@enmesh/shared`) filters by free text, format, tags, creator, archive membership, multi-plate flag, and usage rights (`rights:*`).
 - Virtual Model Sets link loose files across folders without changing files on disk.
-- Milestone 3 adds the `apps/extension` MV3 Browser Capture extension for authenticated browser uploads into the Managed Inbox.
+- Enmesh Capture (`apps/extension`) saves files from the browser to the Managed Inbox with a workspace key.
 
 ## 3. Database Schema Overview (PostgreSQL 17 + pgvector)
 
@@ -49,16 +50,16 @@ Tenant-scoped tables carry `org_id`, enforce Row-Level Security policies, and ex
 - Auth and orgs: `organizations`, `users`, `memberships`, `api_keys`, `sso_providers`, `workspace_settings`
 - Storage and files: `storage_sources`, `file_entries`, `geometry_fingerprints`, `duplicate_groups`, `duplicate_group_items`
 - Catalog and rights: `model_sets`, `model_set_items`, `creators`, `tags`, `collections`, `jobs`
-- Workshop and AI (Milestone 3+): `ai_enrichments`, `print_queue_items`, `print_runs`, `filaments`, `integration_connections`
+- Workshop and AI: `ai_enrichments`, `print_queue_items`, `print_runs`, `filaments`, `integration_connections`
 
 ## 4. Studio and Printbuddy v1 Integration Contract
 
-### 4.1 Inspected Repositories
+### 4.1 Reference versions
 
 - Enmesh Studio reference commit: `92099fe2dec4bad10ddfc64cbd198c552e159d37` (`workbench/printbuddy.py` and `workbench/manyfold.py`)
 - Printbuddy reference commit: `e68052798e5d05effd2c74414a41728cd4b1dab5` (`backend/app/main.py` and `backend/app/core/auth.py`)
 
-### 4.2 Confirmed Printbuddy Library API Behavior
+### 4.2 Printbuddy library API
 
 Base API prefix is `/api/v1/library`:
 
@@ -89,9 +90,9 @@ Enmesh Hub reuses the upload safety pattern proved in Enmesh Studio:
 
 ### 4.4 Bidirectional Integration Endpoints
 
-1. Studio to Hub revision ingest (Milestone 1.5, issues `#33` and `#34`): `POST /api/v1/ingest/revisions` with `Idempotency-Key: enmesh-rev:{project_id}:{revision_id}`, plus Manyfold v0 compatibility routes (`/upload`, `/models`).
-2. Hub to Printbuddy push handoff (Milestone 1.5, issue `#36`): `POST /api/v1/files/:id/handoff/printbuddy` using the 5-step safety state machine above.
-3. Printbuddy to Hub browse and print callbacks: `GET /api/v1/health`, `GET /api/v1/auth/me`, `GET /api/v1/model-sets` (with `/api/v1/models` alias planned), `GET /api/v1/files/:id/download`, and `POST /api/v1/model-sets/:id/prints` (live in Milestone 1).
+1. Studio to Hub revision ingest: `POST /api/v1/ingest/revisions` with `Idempotency-Key: enmesh-rev:{project_id}:{revision_id}`, plus Manyfold v0 compatibility routes (`/upload`, `/models`).
+2. Hub to Printbuddy push handoff: `POST /api/v1/files/:id/handoff/printbuddy` using the 5-step safety state machine above.
+3. Printbuddy to Hub browse and print callbacks: `GET /api/v1/health`, `GET /api/v1/auth/me`, `GET /api/v1/model-sets`, `GET /api/v1/files/:id/download`, and `POST /api/v1/model-sets/:id/prints`.
 
 ```mermaid
 flowchart TB

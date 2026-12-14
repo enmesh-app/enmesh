@@ -43,4 +43,7 @@ Each tenant table (`storage_sources`, `file_entries`, `model_sets`, `jobs`, and 
 
 `workers/geometry-rs` parses binary and ASCII `STL`, `OBJ`, `PLY`, `GLB`, and multi-plate `3MF` files natively in Rust. Multi-plate `3MF` parsing extracts Bambu Studio and OrcaSlicer `Metadata/plate_*.json`, `slice_info.config`, filament swatches, and embedded previews.
 
-When a mesh lacks an embedded preview, the worker renders a 512x512 studio-lit PNG thumbnail with a pure-Rust software Phong rasterizer. This software renderer removes headless GPU and display dependencies inside containers. Each processed mesh also stores a normalized Stage-4 `canonical_mesh_hash` in `geometry_fingerprints` for fast duplicate matching.
+If a file contains a preview, the worker uses it.
+Otherwise, it renders a 512 × 512 thumbnail from the mesh without a GPU or display.
+It uses WebP for STEP, IGES, and FBX files and PNG for other meshes.
+For duplicate detection, the worker stores a normalized mesh hash (`canonical_mesh_hash`) in `geometry_fingerprints`.

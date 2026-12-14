@@ -12,7 +12,7 @@ A self-hosted workshop for 3D printing.
 | :---: | :---: | :---: |
 | ![Solid teal gear](apps/site/public/models/gear-solid.webp) | ![Gear mesh](apps/site/public/models/gear-wire.webp) | ![Partial print](apps/site/public/models/gear-layers.webp) |
 
-[Download the demo gear](docs/assets/enmesh-gear.stl?raw=true) and open it in Hub to compare the live model with these reference images.
+[Download the demo gear](docs/assets/enmesh-gear.stl?raw=true) and open it in Hub to inspect the teeth in solid and wireframe views.
 
 </div>
 
@@ -57,6 +57,18 @@ Open [Hub on this computer](http://localhost:3000/) and create your first worksp
 If you mounted a library, attach `/library` in the setup wizard.
 You can also upload the [sample STL](docs/assets/enmesh-gear.stl?raw=true) to the Managed Inbox.
 
+## Pick up a build after a break
+
+Open a [build guide](https://enmesh.app/docs/capture/#plan-a-build) from a Model Set.
+Start with local files or save project details from Printables or MakerWorld.
+For example, you can build two sizes of an enclosure from the same project.
+Give each build a name to keep its part revisions, supplies, and progress separate.
+
+When you [resume a build](https://enmesh.app/docs/capture/#resume-a-build), open Where you stopped to see the last recorded step.
+Use Needs review to resolve unfinished print attempts.
+Open All decisions to see why you chose a variant.
+Select Inventory and notes to find stored parts and see what you still need to buy.
+
 ## Desktop downloads
 
 Download the desktop tools from [Enmesh releases](https://github.com/enmesh-app/enmesh/releases).
@@ -76,7 +88,7 @@ Compare part positions, paint and material assignments before you open a copy.
 [Match your local presets](https://enmesh.app/docs/print-queue/#match-local-presets) and download the names you approve.
 
 Studio runs OrcaSlicer or PrusaSlicer locally.
-We recommend OrcaSlicer for its preset browser.
+Studio includes a preset browser for OrcaSlicer.
 You can also export STL for Bambu Studio, Cura or another desktop slicer without installing a slicer on the server.
 
 [Compare slicer support](https://enmesh.app/docs/print-queue/#slicer-compatibility) for Hub desktop links, Studio profiles and 3MF conversion.
@@ -126,19 +138,6 @@ Follow the [development guide](https://enmesh.app/docs/local-development/) for d
 
 See the [architecture guide](https://enmesh.app/docs/architecture/) for storage, workspaces, and background jobs.
 [Studio](https://github.com/enmesh-app/enmesh-studio) has its own repository.
-
-## Pick up a build after a break
-
-Open a [build guide](https://enmesh.app/docs/capture/#plan-a-build) from a Model Set.
-Start with local files or save project details from Printables or MakerWorld.
-Each named build keeps its own decisions, part revisions, supplies, and assembly progress.
-You can use the guide without AI or a printer connection.
-
-Suppose you finished nine plates and started plate 10 before you left.
-When you [return](https://enmesh.app/docs/capture/#resume-a-build), Hub asks what happened to plate 10.
-Record the usable parts and see what remains.
-Open All decisions to see why you chose each variant.
-You decide which source changes to accept and [what to queue](https://enmesh.app/docs/print-queue/).
 
 ## Roadmap
 

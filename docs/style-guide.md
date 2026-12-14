@@ -51,7 +51,9 @@ Enmesh pairs high data density with clean, low-noise industrial surfaces.
 
 - Write technical documentation, runbooks, and governance docs in plain English (`simple-english` skill): short sentences, active voice, present or simple past tense, condition before command, one word for one meaning, and zero filler words.
 - Run `ste_lint.py` on edited Markdown docs to remove rule violations before opening a pull request.
-- Talk to makers about real workflows rather than infrastructure checklists on marketing pages.
+- Show makers how to complete a task on marketing pages and in public guides.
+- Keep personal equipment details, dated test logs, and issue status in the project tracker.
+- Explain compatibility limits where readers choose a device or tool. Distinguish tests with simulators from tests on physical devices.
 - Distinguish the three rights dimensions (`Owned`, `Commercial License Held`, `Personal Use Only`, `Third-Party Exclusive`, `Unverified`) rather than using vague labels.
 - Refer to external tools (SolidCraft, OrcaSlicer, Bambu Studio, PrusaSlicer, Cura, FreeCAD, Manyfold, Printbuddy, Spoolman) as independent projects integrated over CLI or open HTTP APIs. Never call them partners.
 - Follow [CONTRIBUTING.md](../CONTRIBUTING.md#conventional-commits) for commit messages and PR titles.

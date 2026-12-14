@@ -3,15 +3,23 @@ title: Printer, Inventory, Printbuddy, and Studio Integrations
 description: Connect Hub to Studio and Printbuddy. Read printer status and import Spoolman inventory.
 ---
 
-Configure external connections under `Settings` -> `Integrations` and issue scoped `enm_...` API keys under `Settings` -> `API Keys`. Every outbound probe sets `redirect: "manual"` so API keys never forward to another host.
+In Settings, open Integrations to connect a service.
+To give an application access to Hub, open API Keys and select the permissions it needs.
+Hub does not follow redirects during connection tests, so credentials stay on the host you choose.
+
+## Printer and inventory compatibility
+
+Automated tests use simulated Moonraker, PrusaLink, Bambu LAN, and Spoolman services.
+These tests do not establish compatibility with a specific printer or a live Spoolman installation.
+After you connect a printer, compare its status in Hub with the display on the printer.
 
 ## 1. Enmesh Studio to Enmesh Hub
 
-Hub accepts [CAD bundles](https://github.com/enmesh-app/enmesh/issues/33) at `POST /api/v1/ingest/revisions`.
+Hub accepts [revisions from Studio](/docs/studio/integrations/) at `POST /api/v1/ingest/revisions`.
 A revision can include `model.sc`, `model.step`, `model.stl`, `program.json`, measurements, inspection results, and G-code.
 Use `Idempotency-Key: enmesh-rev:{project_id}:{revision_id}` to prevent duplicate uploads.
 
-Hub also supports the [Manyfold v0 API](https://github.com/enmesh-app/enmesh/issues/34).
+Hub also supports the Manyfold v0 API.
 Studio uses the `/upload` and `/models` routes with a key that includes the `upload` and `write` scopes.
 
 ## 2. Desktop Slicer Handoffs
@@ -24,16 +32,29 @@ If the application does not open, select Download and import the file manually.
 
 [Compare desktop links, local slicing and file exchange](/docs/print-queue/#slicer-compatibility).
 
-Desktop slicers fetch files outside your browser session. Enmesh Hub mints single-use 5-minute download tokens (`POST /api/v1/files/:id/slicer-token`, [issue #35](https://github.com/enmesh-app/enmesh/issues/35)) and serves `GET /api/v1/files/:id/dl/:token/:filename`. Bambu Studio and OrcaSlicer handoffs can request `?format=3mf` to wrap `.stl` meshes into `.3mf` on the fly without touching disk.
+Desktop slicers download files outside your browser session.
+Hub creates a single-use link that expires after five minutes.
+For a custom integration, request a token with `POST /api/v1/files/:id/slicer-token`.
+Download the file with `GET /api/v1/files/:id/dl/:token/:filename`.
+For Bambu Studio or OrcaSlicer, append `?format=3mf` to wrap an STL mesh in a 3MF file.
 
-## 3. Enmesh Hub to Printbuddy (Push Handoff)
+## 3. Send a file to Printbuddy
 
-The Hub push handoff (`POST /api/v1/files/:id/handoff/printbuddy`, [issue #36](https://github.com/enmesh-app/enmesh/issues/36)) uses the safety state machine from Enmesh Studio (`workbench/printbuddy.py`):
+Send a file to the Printbuddy library with `POST /api/v1/files/:id/handoff/printbuddy`.
+You can also add a G-code file to the queue or open it in the viewer.
+Neither action starts a print.
 
-- Origin and redirect safety: Accepts only `https://` origins (or `127.0.0.1` and `localhost` loopback) with HTTP redirects disabled.
-- Timeout reconciliation: Before re-uploading after 5xx or network timeout, retries query `/api/v1/library/files?folder_id=...` and compare bytes.
-- Readback match: Downloads `GET /api/v1/library/files/{id}/download` and checks exact byte length and SHA-256 before reporting success.
-- Queue and viewer links: Optionally calls `POST /api/v1/library/files/add-to-queue` for `.gcode`, `.gcode.3mf`, or `.bgcode` files and links to `{public_origin}/gcode-viewer?library_file={id}`.
+Use HTTPS unless Printbuddy runs on `127.0.0.1` or `localhost`.
+Hub rejects redirects.
+After a timeout or server error, Hub looks for the file in the destination folder to avoid a duplicate upload.
+Hub downloads the stored file and compares its size and SHA-256 hash with the original before it reports success.
+
+| Action | Printbuddy endpoint or link |
+| --- | --- |
+| Find an upload | `GET /api/v1/library/files?folder_id=...` |
+| Compare the stored copy | `GET /api/v1/library/files/{id}/download` |
+| Queue a `.gcode`, `.gcode.3mf`, or `.bgcode` file | `POST /api/v1/library/files/add-to-queue` |
+| Review the file | `{public_origin}/gcode-viewer?library_file={id}` |
 
 ## 4. Printbuddy to Enmesh Hub (Browse and Print History)
 
@@ -117,12 +138,6 @@ To replace a key, disconnect the printer and connect it again.
 Disconnect removes the saved key from Hub.
 It leaves the printer and queue unchanged.
 
-### Test coverage
-
-Automated tests use a simulated Moonraker server.
-The browser test covers the status refresh, rejected keys, and manual batches.
-These tests do not establish compatibility with a physical printer.
-
 ## 7. Read PrusaLink and Bambu LAN status
 
 Both adapters follow the same workspace rules as Moonraker.
@@ -202,12 +217,6 @@ If a page fails or the inventory exceeds 5,000 spools, Hub keeps the previous in
 To change imported data, edit it in Spoolman and sync again.
 Disconnect removes the saved credentials and leaves the imported spools in Hub.
 
-### Test coverage
-
-Tests use simulated PrusaLink, Bambu LAN, and Spoolman services.
-They cover authentication, job progress, certificate mismatches, and incomplete imports.
-These tests do not establish compatibility with physical printers or a live Spoolman installation.
-
 ## 9. Start a print from Print Queue
 
 Direct printing starts off. It supports Moonraker and PrusaLink.
@@ -269,9 +278,3 @@ After a Hub interruption, recovery can take two minutes.
 
 Neither answer sends a printer command.
 If you cannot determine the outcome, leave the request open.
-
-### Test coverage
-
-Tests use simulated Moonraker and PrusaLink servers.
-They cover duplicate requests, unavailable printers, file changes, and lost responses.
-No physical printer participated.
