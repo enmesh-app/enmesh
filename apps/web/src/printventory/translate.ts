@@ -8,6 +8,8 @@ export function translateSearch(raw: string) {
   const reasons = new Set<string>();
   const tokens = new Set<string>();
   let format: string | undefined;
+  let excludeNotes = false;
+  let searchesText = false;
   const reject = (rule: string) => {
     const label = rule.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
     reasons.add(label === "rating gte" ? "minimum rating" : label === "size gt" ? "minimum size" : label);
@@ -15,8 +17,10 @@ export function translateSearch(raw: string) {
   function term(kind: string, value: unknown) {
     if (typeof value !== "string" || !value.trim() || /["\x00-\x1f]/.test(value) || value === "__none__") {
       reject(kind);
-    } else if (kind === "search") tokens.add(`"${value.trim()}"`);
-    else if (kind === "tag") tokens.add(`tag:"${value.trim()}"`);
+    } else if (kind === "search") {
+      searchesText = true;
+      tokens.add(`"${value.trim()}"`);
+    } else if (kind === "tag") tokens.add(`tag:"${value.trim()}"`);
     else if (kind === "fileType" && /^(stl|3mf|obj|step|stp|gcode)$/i.test(value)) {
       // Printventory groups both STEP extensions. Hub stores each extension separately.
       const next = /^(step|stp)$/i.test(value) ? "step" : value.toLowerCase();
@@ -51,7 +55,9 @@ export function translateSearch(raw: string) {
       else if (key === "tags") tags(value, group.tagCombine);
       else if (key === "tagCombine") continue;
       else if (key === "searchTokens") expression(value);
-      else if (key === "searchIncludeNotes") continue;
+      else if (key === "searchIncludeNotes") {
+        excludeNotes ||= value === false || value === 0 || value === "0" || value === "false";
+      }
       else if (top && (key === "filters" || key === "numeric") && object(value)) rules(value, false);
       else if (top && key === "multiFilterChips" && object(value)) {
         for (const [label, list] of Object.entries(value)) {
@@ -63,8 +69,6 @@ export function translateSearch(raw: string) {
       else if (top && key === "searchBoolTokens") expression(value);
       else if (value !== "all" || !["printed", "isNew", "favorite", "rating", "ratingMin"].includes(key)) reject(key);
     }
-    if ((group.searchIncludeNotes === false || group.searchIncludeNotes === 0 || group.searchIncludeNotes === "0")
-      && (group.search || group.searchTokens)) reject("exclude notes");
   }
 
   try {
@@ -72,6 +76,8 @@ export function translateSearch(raw: string) {
     if (object(state)) rules(state, true);
     else reject("invalid saved search");
   } catch { reject("invalid saved search"); }
+  // The source can save the text clause and the notes preference at different levels.
+  if (searchesText && excludeNotes) reject("exclude notes");
   const query = [...tokens].join(" ");
   if (!query && !reasons.size) reject("empty search");
   if (query.length > 1000) reject("query length");

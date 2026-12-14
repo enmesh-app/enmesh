@@ -5,6 +5,16 @@ import { readBackup, readJson } from "./reader.js";
 import { translateSearch } from "./translate.js";
 
 describe("Printventory workshop preview", () => {
+  it("rejects exclusions for free text even when the preference is nested separately", () => {
+    const searchBoolTokens = [{ t: "clause", field: "all", value: "gear" }];
+    for (const searchIncludeNotes of [false, 0, "0", "false"]) {
+      const saved = { filters: { searchIncludeNotes }, searchBoolTokens };
+      expect(translateSearch(JSON.stringify(saved))).toEqual({ query: null, reasons: ["exclude notes"] });
+    }
+    const searchTokens = [{ t: "filter", kind: "tag", value: "gear" }];
+    expect(translateSearch(JSON.stringify({ searchTokens, searchIncludeNotes: false })).query).toBe('tag:"gear"');
+  });
+
   it("keeps both STEP extensions and never turns conflicting formats into a union", () => {
     for (const value of ["step", "stp"]) {
       const searchTokens = [{ t: "filter", kind: "fileType", value }];
