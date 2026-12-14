@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CAPTURE_SCOPE,
+  CAPTURE_PROJECTS_SCOPE,
   NAS_SYNC_SCOPE,
   LICENSE_TAXONOMY,
   SEARCH_EMBEDDING_DEFAULT_MODELS,
@@ -2197,6 +2198,7 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
       const presets: Record<string, string[]> = {
         nas: [NAS_SYNC_SCOPE],
         capture: [CAPTURE_SCOPE],
+        captureProjects: [CAPTURE_SCOPE, CAPTURE_PROJECTS_SCOPE],
         read_only: ["read"],
         studio_upload: ["upload", "write"],
         read_write: ["read", "write", "upload"],
@@ -2290,6 +2292,7 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
                   <SelectGroup>
                     <SelectItem value="read_write">Read, Write &amp; Upload</SelectItem>
                     <SelectItem value="capture">Enmesh Capture only</SelectItem>
+                    <SelectItem value="captureProjects">Enmesh Capture with project search</SelectItem>
                     <SelectItem value="nas">NAS sync only</SelectItem>
                     <SelectItem value="studio_upload">Studio Upload (Manyfold &amp; Ingest)</SelectItem>
                     <SelectItem value="read_only">Read Only (Printbuddy Browse)</SelectItem>
@@ -2302,6 +2305,8 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
             <span className="text-xs text-muted-foreground">
               {scopePreset === "nas"
                 ? "Use the library name for the key label. Pair this key with one folder in Enmesh NAS. Hub receives details and previews. Originals stay on the NAS."
+                : scopePreset === "captureProjects"
+                ? "Capture can search Model Set names for the same Printables or MakerWorld project in this workspace."
                 : <>Send via <code>X-API-Key</code> or <code>Authorization: Bearer</code>.</>}
             </span>
             <Button type="submit" size="sm" disabled={createKey.isPending}>

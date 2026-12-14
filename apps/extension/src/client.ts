@@ -1,3 +1,4 @@
+import { CaptureProjectResults } from "@enmesh/shared";
 import type { GuideSource, CaptureCandidates, CaptureSuggestions, CompleteCapture } from "@enmesh/shared";
 import { webUrl } from "./browser.js";
 
@@ -10,11 +11,13 @@ export interface Connection {
   key: string;
   workspaceId: string;
   workspaceName: string;
+  canFindCaptureProjects?: boolean;
 }
 
 interface PairingResponse {
   activeOrgId: string;
   canCapture?: boolean;
+  canFindCaptureProjects?: boolean;
   organizations: { id: string; name: string }[];
 }
 
@@ -80,7 +83,16 @@ export async function pair(hub: string, key: string): Promise<Connection> {
   const workspace = who.organizations?.find((org) => org.id === who.activeOrgId);
   if (!who.canCapture || !workspace)
     throw new Error("Create a Capture API key in the Hub workspace first.");
-  return { hub, key, workspaceId: workspace.id, workspaceName: workspace.name };
+  return { hub, key, workspaceId: workspace.id, workspaceName: workspace.name,
+    canFindCaptureProjects: who.canFindCaptureProjects };
+}
+
+export async function findProjects(connection: Connection, project: string, search: string) {
+  const response = await hubFetch(connection, "/api/v1/storage/captures/projects", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ project, search }),
+  });
+  return CaptureProjectResults.parse(await response.json());
 }
 
 function base64(text: string) {

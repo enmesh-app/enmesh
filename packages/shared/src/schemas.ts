@@ -643,6 +643,15 @@ export const BulkFileEditSchema = z.object({
 export type BulkFileEdit = z.infer<typeof BulkFileEditSchema>;
 
 export const CAPTURE_SCOPE = "capture:write";
+export const CAPTURE_PROJECTS_SCOPE = "capture:projects";
+export const CaptureProjectQuery = z.strictObject({
+  project: z.string().max(80).regex(/^(?:printables|makerworld):[0-9]+$/),
+  search: z.string().trim().max(200),
+});
+export const CaptureProjectResults = z.object({
+  items: z.array(z.object({ id: z.uuid(), name: z.string() })).max(20),
+  more: z.boolean(),
+});
 const CaptureCandidateSourceSchema = z.enum([
   "site_title", "open_graph_title", "social_title", "heading", "tab_title",
   "site_creator", "author_meta", "marked_author",

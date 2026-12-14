@@ -11,9 +11,12 @@
       <header>
         <img src="/icon-128.png" alt="" width="40" height="40" />
         <h1>Enmesh Capture</h1>
+        <button type="button" class="secondary" id="manage" aria-expanded="false" aria-controls="workspace-panel" hidden>
+          <span id="workspace-name"></span> <span aria-hidden="true">⌄</span>
+        </button>
       </header>
 
-      <section aria-label="Hub connection">
+      <section id="connection" aria-label="Hub connection">
         <form id="pair-form">
           <h2>Pair a Hub workspace</h2>
           <p>Create a Capture API key in Hub under Settings → API Keys.</p>
@@ -35,30 +38,45 @@
         </div>
       </section>
 
-      <section id="guide-panel" hidden>
-        <h2>Build guide</h2>
-        <label id="guide-picker" hidden>Section <select id="guide-section"></select></label>
-        <p id="guide-summary"></p>
-        <details>
-          <summary>Review this section</summary>
-          <ol id="guide-preview" style="max-height:14rem;overflow:auto;overflow-wrap:anywhere"></ol>
-        </details>
-        <p>Capture a model first or enter its Model Set ID from Hub. Open folders and replies before you capture them.</p>
-        <label>Model Set ID <input id="guide-target" maxlength="36" autocomplete="off" /></label>
-        <button type="button" id="save-guide" class="secondary">Save this section only</button>
-        <p id="guide-status" role="status"></p>
-      </section>
       <form id="capture-form" hidden>
         <fieldset>
-          <legend>Capture to Managed Inbox</legend>
-          <label>Model name <input id="model-name" maxlength="200" required /></label>
-          <label>Download URL <input id="download" type="url" list="download-options" placeholder="https://example.com/model.stl" /></label>
-          <datalist id="download-options"></datalist>
-          <label>Or select a local model <input id="local-file" type="file" /></label>
-          <p id="page-download-hint" hidden>Use the source page’s Download button. Then select the saved file here.</p>
+          <legend>Save to Managed Inbox</legend>
+          <div class="overview">
+            <div class="thumbnail">
+              <img id="preview" alt="Model cover" hidden />
+              <svg id="placeholder" width="76" height="76" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+                <path d="M9 20 32 7l23 13v25L32 58 9 45ZM9 20l23 13 23-13M32 33v25M20 14l23 13v12l-11 6-11-6V27l23-13"/>
+              </svg>
+              <button type="button" id="load-preview" class="secondary" hidden>Load preview</button>
+            </div>
+            <div class="identity">
+              <p id="source-host"></p>
+              <h2 id="model-title"></h2>
+              <p id="model-creator"></p>
+              <p id="model-license"></p>
+            </div>
+          </div>
+          <p id="preview-status" role="status"></p>
+          <div class="file-row"><strong id="file-label"></strong>
+            <button type="button" id="change-file" class="secondary" aria-controls="files" aria-expanded="false">Change file</button>
+          </div>
+          <div id="files" hidden>
+            <label hidden>Files on this page<select id="file-choices"><option value="">Choose a file</option></select></label>
+            <label>Download URL <input id="download" type="url" list="download-options" placeholder="https://example.com/model.stl" /></label>
+            <datalist id="download-options"></datalist>
+            <label>Or select a local model <input id="local-file" type="file" /></label>
+            <button type="button" class="secondary" id="clear-file" hidden>Clear local file</button>
+            <p id="page-download-hint" hidden>Download the model on the source page. Then select that file here.</p>
+          </div>
+          <div class="actions">
+            <button type="submit" id="capture-button">Capture model</button>
+            <a id="result" target="_blank" rel="noreferrer" hidden>Open in Hub</a>
+          </div>
+          <p id="capture-status" role="status" aria-live="polite"></p>
           <details id="capture-details">
-            <summary>Source and rights</summary>
+            <summary>Edit details and rights</summary>
             <div class="details">
+              <label>Model name <input id="model-name" maxlength="200" required /></label>
               <label>Filename override <input id="filename" maxlength="255" /></label>
               <label>Source page URL <input id="source-url" type="url" maxlength="2048" /></label>
               <label>Creator <input id="creator" maxlength="160" /></label>
@@ -77,13 +95,36 @@
               </div>
             </div>
           </details>
-          <div class="actions">
-            <button type="submit">Capture model</button>
-            <a id="result" target="_blank" rel="noreferrer" hidden>Open in Hub</a>
-          </div>
         </fieldset>
-        <p id="capture-status" role="status" aria-live="polite"></p>
       </form>
+      <section id="guide-panel" hidden>
+        <h2>Build guide</h2>
+        <label id="guide-picker" hidden>Section <select id="guide-section"></select></label>
+        <p id="guide-summary"></p>
+        <details>
+          <summary>Review this section</summary>
+          <ol id="guide-preview" style="max-height:14rem;overflow:auto;overflow-wrap:anywhere"></ol>
+        </details>
+        <div class="destination">
+          <strong id="selected-project">Choose a project</strong>
+          <p id="project-help"></p>
+          <form id="project-search" hidden>
+            <label for="project-query">Search this project’s Model Sets</label>
+            <div class="actions">
+              <input type="search" id="project-query" placeholder="Name in Hub" maxlength="200" />
+              <button id="find-project" class="secondary">Search</button>
+            </div>
+          </form>
+          <p id="search-status" role="status"></p>
+          <div id="matches"></div>
+          <details id="manual-target">
+            <summary>Use a Model Set ID</summary>
+            <label>Model Set ID <input id="guide-target" maxlength="36" autocomplete="off" /></label>
+          </details>
+        </div>
+        <button type="button" id="save-guide" class="secondary">Save this section only</button>
+        <p id="guide-status" role="status"></p>
+      </section>
     </main>
   </body>
 </html>

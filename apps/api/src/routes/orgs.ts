@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import { CAPTURE_SCOPE, CreateOrganizationSchema, NAS_SYNC_SCOPE } from "@enmesh/shared";
+import { CAPTURE_PROJECTS_SCOPE, CAPTURE_SCOPE, CreateOrganizationSchema, NAS_SYNC_SCOPE } from "@enmesh/shared";
 import { z } from "zod";
 import { generateApiKey } from "../auth/better-auth.js";
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
@@ -36,6 +36,7 @@ orgRoutes.get("/auth/me", async (c) => {
     },
     activeOrgId: principal.orgId,
     canCapture: capture === true,
+    canFindCaptureProjects: capture === true && principal.apiKeyScopes?.includes(CAPTURE_PROJECTS_SCOPE),
     activeOrgRole: principal.orgRole,
     organizations: orgRows,
     companionUrls: config.companionUrls,
@@ -134,8 +135,12 @@ orgRoutes.post("/api-keys", async (c) => {
     return c.json({ error: "Invalid API key request", details: parsed.error.flatten() }, 400);
   }
 
-  if (parsed.data.scopes.includes(CAPTURE_SCOPE) && parsed.data.scopes.length !== 1) {
-    return c.json({ error: "A Capture API key must use only the Capture scope." }, 400);
+  const scopes = parsed.data.scopes;
+  if (scopes.includes(CAPTURE_SCOPE) || scopes.includes(CAPTURE_PROJECTS_SCOPE)) {
+    if (!scopes.includes(CAPTURE_SCOPE) || new Set(scopes).size !== scopes.length ||
+        scopes.some(scope => scope !== CAPTURE_SCOPE && scope !== CAPTURE_PROJECTS_SCOPE)) {
+      return c.json({ error: "Use Capture with optional project search only." }, 400);
+    }
   }
   const nas = parsed.data.scopes.includes(NAS_SYNC_SCOPE);
   if (nas) {

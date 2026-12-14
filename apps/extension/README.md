@@ -11,11 +11,11 @@ Capture saves one model or archive to a Hub workspace. It creates a Model Set wi
 7. Open the source page and click the Capture toolbar icon.
 8. Enter the Hub origin and key.
 9. Grant the extension access to Hub.
-10. Enter a model download URL or select a local model.
-11. Review the metadata under Source and rights.
+10. Review the detected file or choose a local model.
+11. Review the metadata under Edit details and rights.
 12. Click Capture model.
 
-Repeat the pairing steps for each workspace. A key grants access to one workspace. Capture asks for access to a source host before it downloads a file. The browser supplies site cookies for the download.
+Select the workspace name to manage connections. For the project picker, choose Enmesh Capture with project search in Hub. A key grants access to one workspace. Capture asks for access to a source host before it downloads a file. The browser supplies site cookies for the download.
 
 The model limit is 64 MiB. The cover image limit is 8 MiB. Keep the Capture tab open until Hub confirms the save.
 
@@ -31,7 +31,7 @@ Capture can record a noncommercial license as personal use only. It keeps commer
 2. Set `ENMESH_TYPESAFE_CAPTURE_SELECTION=true` on the Hub server.
 3. Restart Hub.
 4. In Hub, turn on AI for the workspace.
-5. In Capture, open Source and rights.
+5. In Capture, open Edit details and rights.
 6. Click Suggest metadata with Jev.
 
 When you click the button, Hub sends candidate titles and creator names to TypeSafe. It includes where each candidate appeared on the page.

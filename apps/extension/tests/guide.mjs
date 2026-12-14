@@ -20,6 +20,7 @@ try {
       if (url.pathname.startsWith("/en/models/")) {
         return route.fulfill({ contentType: "text/html", body: `
           <title>Fixture - MakerWorld</title>
+          <meta property="og:image" content="/icon-128.png"><img src="/icon-128.png">
           <div class="tab-anchor"><h3>Description</h3><div><div class="rich_text_show"><p>Update the foot.</p></div></div></div>
           <div class="profile-module-box"><h4>Print Files (3)</h4>
           <div class="bordered"><div><div><div>Wide</div><span>2 Plates</span><div><img><span>Sam</span></div></div></div></div>
@@ -50,6 +51,7 @@ try {
       await clicked({ id: 1, url: location.href, title: document.title });
       return saved;
     });
+    assert.ok(source.thumbnail?.startsWith("data:image/webp"));
     assert.deepEqual(source.sections.map(s => s.section), ["description", "profiles", "replies"]);
     assert.ok(!JSON.stringify(source.sections).includes("secret"));
     const modelSetId = randomUUID();
@@ -64,6 +66,7 @@ try {
     }, { source, modelSetId });
     await page.goto(origin + "/popup.html#" + randomUUID());
     await page.locator("#guide-section").selectOption("profiles");
+    await page.getByText("profiles · partial · 1 entry").waitFor();
     await page.getByText("Review this section").click();
     await page.getByText("Wide · contributor · Plates: 2").waitFor();
     assert.equal(saved.length, 0);

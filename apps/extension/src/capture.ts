@@ -2,6 +2,7 @@ import { projectKey, USAGE_RIGHTS_OPTIONS, CompleteCaptureSchema } from "@enmesh
 import { browser, hostPermission, webUrl, type SourcePage } from "./browser.js";
 import {
   saveGuideSource,
+  findProjects,
   completeCapture,
   createUpload,
   downloadFile,
@@ -16,6 +17,7 @@ import {
   type Upload,
 } from "./client.js";
 import { inferCaptureLicense } from "./extractors/licensing.js";
+import { refreshReview, showFiles, startReview } from "./review.js";
 import "./capture.css";
 
 const connectionsKey = "connections";
@@ -48,15 +50,77 @@ const picker = byId<HTMLSelectElement>("guide-section");
 const target = input("guide-target");
 const saveGuide = byId<HTMLButtonElement>("save-guide");
 const targetKey = (workspaceId: string, url: string) => "guide|" + workspaceId + "|" + projectKey(url);
+const manage = byId<HTMLButtonElement>("manage");
+const search = byId<HTMLFormElement>("project-search");
+const matches = byId("matches");
+const query = input("project-query");
+let generation = 0;
+let projectName = "";
+function selectProject(id: string, name = "") {
+  generation++;
+  target.value = id;
+  projectName = name;
+  matches.replaceChildren();
+  setStatus("search-status", "");
+  setStatus("guide-status", "");
+  byId("selected-project").textContent = id ? "Save to " + (name || "the selected Model Set") : "Choose a project";
+}
+target.addEventListener("input", () => selectProject(target.value));
+function resetMatches() {
+  generation++;
+  matches.replaceChildren();
+  setStatus("search-status", "");
+}
+query.addEventListener("input", () => { if (!busy) selectProject(""); });
+search.addEventListener("submit", async event => {
+  event.preventDefault();
+  const connection = connections.find(candidate => connectionId(candidate) === workspace.value);
+  const project = projectKey(guide?.url);
+  if (!connection?.canFindCaptureProjects || !project || busy) return;
+  selectProject("");
+  const request = generation;
+  setStatus("search-status", "Searching Hub…");
+  try {
+    const { items, more } = await findProjects(connection, project, query.value.trim());
+    if (generation !== request) return;
+    setStatus("search-status", more ? "Showing 20 results. Enter more of the name." :
+      items.length ? "Select a Model Set." : "No match. Try another name or capture the model first.");
+    for (const item of items) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "secondary";
+      button.textContent = items.some(other => other.id !== item.id && other.name === item.name)
+        ? item.name + " · " + item.id.slice(0, 8) : item.name;
+      button.addEventListener("click", () => {
+        if (generation !== request || busy) return;
+        query.value = "";
+        selectProject(item.id, button.textContent!);
+        saveGuide.focus();
+      });
+      matches.append(button);
+    }
+  } catch {
+    if (request === generation) setStatus("search-status", "Search unavailable. Use the ID from the Hub guide.", true);
+  }
+});
 async function showGuide() {
   byId("guide-panel").hidden = !guide || !workspace.value;
-  target.value = "";
-  setStatus("guide-status", "");
+  selectProject("");
+  query.value = "";
+  byId<HTMLDetailsElement>("manual-target").open = false;
   if (!guide || !workspace.value) return;
+  const connection = connections.find(candidate => connectionId(candidate) === workspace.value);
+  search.hidden = !connection?.canFindCaptureProjects;
+  byId("project-help").textContent = search.hidden
+    ? "Capture a model first. For search, pair a Capture key with project search."
+    : "Hub only shows Model Sets from this source project.";
   const key = targetKey(workspace.value, guide.url);
+  const request = generation;
   const saved = (await browser.storage.local.get(key))[key];
-  if (key === targetKey(workspace.value, guide.url) && typeof saved === "string" && !target.value) {
-    target.value = saved;
+  if (request !== generation) return;
+  if (typeof saved === "string") selectProject(saved, "the last saved project");
+  else if (saved && typeof saved === "object" && "id" in saved && typeof saved.id === "string") {
+    selectProject(saved.id, "name" in saved && typeof saved.name === "string" ? saved.name : "");
   }
 }
 saveGuide.addEventListener("click", async () => {
@@ -64,14 +128,15 @@ saveGuide.addEventListener("click", async () => {
   if (!connection || !guide || busy) return;
   const id = target.value.trim();
   if (!/^[a-f0-9-]{36}$/i.test(id)) {
-    setStatus("guide-status", "Enter the Model Set ID from the build guide.", true);
+    setStatus("guide-status", "Select a project or capture the model first.", true);
     return;
   }
+  resetMatches();
   busy = picker.disabled = saveGuide.disabled = target.disabled = workspace.disabled = forgetButton.disabled = addButton.disabled = true;
   try {
     const saved = await saveGuideSource(connection, id, guide);
     setStatus("guide-status", saved.status === "saved" ? "Section saved in Hub." : "Hub already has this section.");
-    await browser.storage.local.set({ [targetKey(workspace.value, guide.url)]: id }).catch(() => {});
+    await browser.storage.local.set({ [targetKey(workspace.value, guide.url)]: { id, name: projectName } }).catch(() => {});
   } catch (error) {
     setStatus("guide-status", errorText(error) + " Check the project and workspace.", true);
   } finally {
@@ -79,6 +144,20 @@ saveGuide.addEventListener("click", async () => {
   }
 });
 
+function showManagement(open: boolean) {
+  manage.setAttribute("aria-expanded", String(open));
+  const current = connections.find(candidate => connectionId(candidate) === workspace.value);
+  manage.hidden = !current;
+  manage.title = current?.hub || "";
+  byId("workspace-name").textContent = current ? current.workspaceName + " · " + new URL(current.hub).host : "";
+  byId("connection").hidden = !!current && !open;
+  byId("workspace-panel").hidden = !current || !open;
+  if (current && !open) {
+    pairForm.reset();
+    pairForm.hidden = true;
+  }
+}
+manage.addEventListener("click", () => showManagement(byId("workspace-panel").hidden));
 function render(selection?: string) {
   workspace.replaceChildren(
     ...connections.map((connection) => {
@@ -89,7 +168,7 @@ function render(selection?: string) {
   if (selection && connections.some((connection) => connectionId(connection) === selection))
     workspace.value = selection;
   const paired = connections.length > 0;
-  byId("workspace-panel").hidden = !paired;
+  showManagement(false);
   captureForm.hidden = !paired;
   void showGuide();
   pairForm.hidden = paired;
@@ -142,6 +221,7 @@ suggestButton.addEventListener("click", async () => {
       applied = true;
       field.value = value;
     }
+    refreshReview();
     setStatus("suggestion-status", applied
       ? "Review the suggested details before capture."
       : "Jev did not change any fields. You can enter details manually.");
@@ -154,7 +234,8 @@ suggestButton.addEventListener("click", async () => {
 
 pairForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  pairButton.disabled = true;
+  if (busy) return;
+  busy = workspace.disabled = manage.disabled = pairButton.disabled = forgetButton.disabled = true;
   try {
     const hub = hubOrigin(input("hub").value);
     const key = input("key").value.trim();
@@ -170,7 +251,7 @@ pairForm.addEventListener("submit", async (event) => {
   } catch (error) {
     setStatus("pair-status", errorText(error), true);
   } finally {
-    pairButton.disabled = false;
+    busy = workspace.disabled = manage.disabled = pairButton.disabled = forgetButton.disabled = false;
   }
 });
 
@@ -183,6 +264,8 @@ byId("cancel-pair").addEventListener("click", () => {
   pairForm.hidden = true;
 });
 workspace.addEventListener("change", () => {
+  showManagement(false);
+  setStatus("capture-status", "");
   result.hidden = true;
   void showGuide();
   void browser.storage.local.set({ [selectionKey]: workspace.value });
@@ -210,6 +293,7 @@ captureForm.addEventListener("submit", async (event) => {
   const connection = connections.find((candidate) => connectionId(candidate) === workspace.value);
   if (!connection) return;
   busy = true;
+  resetMatches();
   const fieldset = captureForm.querySelector("fieldset")!;
   result.hidden = true;
   fieldset.disabled = true;
@@ -217,7 +301,10 @@ captureForm.addEventListener("submit", async (event) => {
   try {
     const local = input("local-file").files?.item(0);
     const url = !local && input("download").value.trim() ? webUrl(input("download").value.trim()) : null;
-    if (!local && !url) throw new Error("Enter a download URL or select a local model.");
+    if (!local && !url) {
+      showFiles(true);
+      throw new Error("Enter a download URL or select a local model.");
+    }
     const coverUrl = input("cover").value.trim() ? webUrl(input("cover").value.trim()) : null;
     await allowOrigins([...(url ? [url] : []), ...(coverUrl ? [coverUrl] : [])]);
     const filename = input("filename").value.trim() || undefined;
@@ -279,8 +366,8 @@ captureForm.addEventListener("submit", async (event) => {
     pending = undefined;
     setStatus("capture-status", "Model saved to Managed Inbox.");
     if (projectKey(parsed.data.sourceUrl) && parsed.data.sourceUrl) {
-      if (projectKey(guide?.url) === projectKey(parsed.data.sourceUrl)) target.value = modelSetId;
-      await browser.storage.local.set({ [targetKey(workspace.value, parsed.data.sourceUrl)]: modelSetId }).catch(() => {});
+      if (projectKey(guide?.url) === projectKey(parsed.data.sourceUrl)) selectProject(modelSetId, parsed.data.name);
+      await browser.storage.local.set({ [targetKey(workspace.value, parsed.data.sourceUrl)]: { id: modelSetId, name: parsed.data.name } }).catch(() => {});
     }
   } catch (error) {
     setStatus("capture-status", errorText(error), true);
@@ -302,16 +389,17 @@ async function initialize() {
   const selected = (await browser.storage.local.get(selectionKey))[selectionKey];
   render(typeof selected === "string" ? selected : undefined);
   const id = location.hash.slice(1);
-  if (!/^[a-f0-9-]{36}$/i.test(id)) return;
-  const source = (await browser.storage.session.get(id))[id] as SourcePage | undefined;
-  await browser.storage.session.remove(id);
-  if (!source) return;
+  const valid = /^[a-f0-9-]{36}$/i.test(id);
+  const source = (valid ? (await browser.storage.session.get(id))[id] : undefined) as SourcePage | undefined;
+  if (valid) await browser.storage.session.remove(id);
+  if (!source) return startReview({});
   const pages = source.sections ?? (source.guide ? [source.guide] : []);
   function preview(index: number) {
     guide = pages[index];
     if (!guide) return;
     setStatus("guide-status", "");
-    byId("guide-summary").textContent = guide.section + " · " + guide.coverage + " · " + guide.items.length + " entries";
+    const count = guide.items.length;
+    byId("guide-summary").textContent = [guide.section, guide.coverage, count + (count === 1 ? " entry" : " entries")].join(" · ");
     byId("guide-preview").replaceChildren(...guide.items.map(item => {
       const row = document.createElement("li");
       row.textContent = ("folder" in item && item.folder ? item.folder + "/" : "") + item.text +
@@ -347,6 +435,7 @@ async function initialize() {
     return item;
   }));
   byId("merchant-evidence").hidden = tierLabels.length === 0;
+  startReview(source);
   byId("metadata-tools").hidden = !sourceCandidates ||
     !(sourceCandidates.titles.length || sourceCandidates.creators.length);
 }
