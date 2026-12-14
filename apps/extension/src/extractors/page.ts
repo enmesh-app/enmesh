@@ -100,7 +100,7 @@ export function extractPage(selectors: PageSelectors): SourcePage {
       const ctx = canvas.getContext("2d");
       if (ctx) {
         ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-        thumbnail = canvas.toDataURL("image/jpeg", 0.85);
+        thumbnail = canvas.toDataURL("image/webp", 0.85);
       }
     } catch { /* Cross-origin images need an explicit preview request. */ }
   }

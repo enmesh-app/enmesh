@@ -71,13 +71,13 @@ function resetMatches() {
   matches.replaceChildren();
   setStatus("search-status", "");
 }
-query.addEventListener("input", resetMatches);
+query.addEventListener("input", () => { if (!busy) selectProject(""); });
 search.addEventListener("submit", async event => {
   event.preventDefault();
   const connection = connections.find(candidate => connectionId(candidate) === workspace.value);
   const project = projectKey(guide?.url);
   if (!connection?.canFindCaptureProjects || !project || busy) return;
-  resetMatches();
+  selectProject("");
   const request = generation;
   setStatus("search-status", "Searching Hub…");
   try {
@@ -93,6 +93,7 @@ search.addEventListener("submit", async event => {
         ? item.name + " · " + item.id.slice(0, 8) : item.name;
       button.addEventListener("click", () => {
         if (generation !== request || busy) return;
+        query.value = "";
         selectProject(item.id, button.textContent!);
         saveGuide.focus();
       });
@@ -397,7 +398,8 @@ async function initialize() {
     guide = pages[index];
     if (!guide) return;
     setStatus("guide-status", "");
-    byId("guide-summary").textContent = guide.section + " · " + guide.coverage + " · " + guide.items.length + " entries";
+    const count = guide.items.length;
+    byId("guide-summary").textContent = [guide.section, guide.coverage, count + (count === 1 ? " entry" : " entries")].join(" · ");
     byId("guide-preview").replaceChildren(...guide.items.map(item => {
       const row = document.createElement("li");
       row.textContent = ("folder" in item && item.folder ? item.folder + "/" : "") + item.text +

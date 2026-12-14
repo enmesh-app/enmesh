@@ -177,4 +177,9 @@ it("searches on request, ignores stale matches, and saves only to the chosen Mod
   input("save-guide").click();
   await vi.waitFor(() => expect(input("guide-status").textContent).toContain("Section saved"));
   expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body))).toEqual({ source: guide, modelSetId: captureId });
+  input("project-query").value = "Another project";
+  input("project-query").dispatchEvent(new Event("input"));
+  expect(input("guide-target").value).toBe("");
+  input("save-guide").click();
+  expect(request).toHaveBeenCalledTimes(3);
 });
