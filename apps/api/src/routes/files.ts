@@ -34,6 +34,7 @@ import {
 import { config } from "../config.js";
 import {
   collections,
+  printventoryRecords,
   fileEntries,
   integrationConnections,
   slicerDownloadTokens,
@@ -507,7 +508,9 @@ fileRoutes.get("/:id", async (c) => {
             .orderBy(fileEntries.innerPath)
         : [];
 
-    return { entry, children, licenseDocuments: await licenseDocuments(tx, c.get("principal"), entry) };
+    const [imported] = await tx.select({ record: printventoryRecords.record }).from(printventoryRecords)
+      .where(and(eq(printventoryRecords.orgId, orgId), eq(printventoryRecords.fileId, entry.id)));
+    return { entry, children, printventory: imported?.record, licenseDocuments: await licenseDocuments(tx, c.get("principal"), entry) };
   });
 
   if (!data) return c.json({ error: "File entry not found" }, 404);

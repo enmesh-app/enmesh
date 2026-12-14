@@ -17,6 +17,59 @@ For uploads and browser captures, choose a writable destination such as the Mana
 Hub limits local paths to the folders in `ENMESH_LIBRARY_ROOTS`.
 It stores thumbnails and `.glb` previews in `ENMESH_DERIVATIVES_DIR`, outside your library folders.
 
+## Import from Printventory
+
+Connect the original model folder to Hub and wait for the scan to finish.
+You need permission to edit the catalog.
+The import adds information to files that Hub can see.
+It leaves the model files in place.
+
+1. In Printventory, open Tools > Backup/Restore.
+2. Select Create Backup to keep collection names and identify removed models.
+3. If you cannot create a backup, select Export Library to get a JSON file.
+4. In Hub, open Libraries > Import from Printventory.
+5. Choose the backup or JSON file.
+6. Enter the original folder from Printventory, such as `D:\Models`.
+7. Choose the Hub library that contains the same files.
+8. Select Preview matches.
+9. Open View details to review the notes, tags and print attempts.
+10. Select the files to include.
+11. Select Import selected.
+
+The browser reads the backup locally.
+The preview sends relative paths and ZIP member names to Hub.
+Hub compares exact paths and available sizes.
+Two files with the same path and size can still differ.
+
+A backup identifies removed models so that Hub can skip their records.
+This does not hide files that the scanner found.
+JSON omits removal dates and collection membership.
+If you use JSON, review each entry before you select it.
+
+Open a file in Hub to see its Printventory history.
+Search for a collection name, a designer, a note or a tag such as `tag:gear`.
+Hub keeps the reported license separate from your usage rights.
+It never starts a print or deducts material during import.
+
+### Repeat or undo an import
+
+Hub skips files with existing Printventory records.
+To replace a batch, select Undo under Previous imports and then select Confirm undo.
+This removes the imported records and preserves your Hub edits.
+Preview the new file before you import it.
+
+### Compatibility and limits
+
+Hub supports the Printventory 3.0.5 server backup and the 1.0 JSON format.
+The browser accepts files up to 128 MiB with up to 50,000 models.
+Import up to 500 records or 4 MiB per batch.
+For larger catalogs, preview again after each batch.
+
+Hub stores collection names with each file.
+It skips saved filters, inventory, device connections and links without files.
+Hub keeps web addresses as text and removes query strings and fragments.
+Print attempts stay in the imported history.
+
 ## Browse an archive
 
 Open a ZIP file in Hub to inspect its contents without extracting the entire archive.

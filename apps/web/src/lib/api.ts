@@ -1,5 +1,5 @@
 import type {
-  ProjectData,
+  ProjectData, ImportBatch, ImportPreview, ImportApply, ImportMatch, PrintventoryRecord,
   Outcome, QueueBuild, Attempt,
   Build,
   GcodePreview,
@@ -353,6 +353,20 @@ export interface DuplicateGroup {
 }
 
 export const api = {
+  previewPrintventory: (input: ImportPreview, orgId: string) =>
+    apiFetch<ImportMatch[]>("/api/v1/printventory/preview", {
+      method: "POST", body: JSON.stringify(input), headers: { "X-Enmesh-Org-Id": orgId },
+    }),
+  applyPrintventory: (input: ImportApply, orgId: string) =>
+    apiFetch<{ added: number; skipped: number }>("/api/v1/printventory/apply", {
+      method: "POST", body: JSON.stringify(input), headers: { "X-Enmesh-Org-Id": orgId },
+    }),
+  printventoryBatches: (orgId: string) =>
+    apiFetch<ImportBatch[]>("/api/v1/printventory/batches", { headers: { "X-Enmesh-Org-Id": orgId } }),
+  undoPrintventory: (id: string, orgId: string) =>
+    apiFetch<{ removed: number }>(`/api/v1/printventory/batches/${id}`, {
+      method: "DELETE", headers: { "X-Enmesh-Org-Id": orgId },
+    }),
   duplicateReview: (offset: number) =>
     apiFetch<{ items: DuplicateGroup[]; total: number; thumbnailMatching: boolean }>(`/api/v1/duplicates?status=review&limit=1&offset=${offset}`),
   matchDuplicateThumbnails: (groupId: string, pair: DuplicateThumbnailPair) =>
@@ -552,7 +566,7 @@ export const api = {
     apiFetch<LicenseReview>(`/api/v1/files/${id}/license-review`, { method: "POST" }),
 
   getFile: (id: string) =>
-    apiFetch<{ entry: FileEntryDto; children: FileEntryDto[]; licenseDocuments: LicenseDocument[] }>(`/api/v1/files/${id}`),
+    apiFetch<{ entry: FileEntryDto; children: FileEntryDto[]; printventory?: PrintventoryRecord; licenseDocuments: LicenseDocument[] }>(`/api/v1/files/${id}`),
   fileDerivativeUrl: (id: string) => activeOrgId
     ? `/api/v1/files/${id}/derivative?org_id=${encodeURIComponent(activeOrgId)}`
     : `/api/v1/files/${id}/derivative`,

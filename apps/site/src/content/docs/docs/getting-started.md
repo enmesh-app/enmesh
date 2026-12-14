@@ -45,6 +45,8 @@ Open `http://localhost:3000` in your browser:
 2. Enmesh creates a writable Managed Inbox for web uploads and browser captures.
 3. To scan an existing folder, turn on Attach a Read-Only Local or NAS Library and enter `/library`.
 
+If you use Printventory, [import your catalog](/docs/storage-and-archives/#import-from-printventory) after the first scan.
+
 ## Reverse-Proxy SSO (Authentik, Authelia, Cloudflare Access)
 
 When an identity-aware proxy sits in front of Enmesh Hub, set these variables in `.env`:

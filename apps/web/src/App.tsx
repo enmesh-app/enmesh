@@ -70,6 +70,7 @@ import { QueueItemDialog, type QueueSource } from "./components/printing/QueueIt
 import { SliceHistory } from "./components/SliceRevisions.js";
 import { ProjectGuide } from "./components/ProjectGuide.js";
 import { PackRolesDialog } from "./components/PackRolesDialog.js";
+import { PrintventoryDialog } from "./printventory/PrintventoryDialog.js";
 import { StorageModal } from "./components/StorageModal.js";
 import {
   ApiError,
@@ -120,6 +121,7 @@ export function App() {
   const [showBulkEditor, setShowBulkEditor] = useState(false);
   const [batch, setBatch] = useState<FileEntryDto[]>([]);
   const [checkedFileIds, setCheckedFileIds] = useState<string[]>([]);
+  const [showImport, setShowImport] = useState(false);
   const [showStorageModal, setShowStorageModal] = useState(false);
   const [showModelSetModal, setShowModelSetModal] = useState(false);
   const [queueSource, setQueueSource] = useState<QueueSource | null>(null);
@@ -1372,7 +1374,15 @@ export function App() {
       {packTarget && <PackRolesDialog orgId={activeOrg?.id ?? me.activeOrgId}
         id={packTarget.id} name={packTarget.name} onClose={() => setPackTarget(null)} />}
 
+      {showImport && activeOrg && activeOrg.role !== "viewer" && (
+        <PrintventoryDialog key={activeOrg.id} orgId={activeOrg.id} sources={sources}
+          initial={activeStorageId} close={() => setShowImport(false)} />
+      )}
       <StorageModal
+        onImport={activeOrg?.role === "viewer" ? undefined : () => {
+          setShowStorageModal(false);
+          setShowImport(true);
+        }}
         open={showStorageModal}
         sources={sources}
         jobs={jobs}

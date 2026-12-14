@@ -309,6 +309,62 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect(dupInit.status).toBe(409);
   });
 
+  it("imports reviewed Printventory records once and undoes only those records", async () => {
+    const request = (key: string, route: string, body?: unknown, method = body ? "POST" : "GET") =>
+      app.request("/api/v1/" + route, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined });
+    const library = orgARoSourceId;
+    const common = { orgId: orgAId, storageSourceId: library, format: "stl", category: "mesh", sizeBytes: 20 };
+    const [file, hidden] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values([
+      { ...common, filename: "a.stl", relativePath: "PV/a.stl" },
+      { ...common, filename: "b.stl", relativePath: "PV/b.stl", isHidden: true },
+    ]).returning());
+    const paths = [file!, hidden!].map(f => ({ path: f.relativePath, member: null }));
+    const preview = { library, paths };
+    const matches = await request(orgAFullKey, "printventory/preview", preview);
+    expect(matches.status).toBe(200);
+    const rows = await matches.json() as import("@enmesh/shared").ImportMatch[];
+    expect(rows).toEqual([{ ...paths[0], id: file!.id, size: 20, sha256: null, imported: false }]);
+    expect(await (await request(orgBFullKey, "printventory/preview", preview)).json()).toEqual([]);
+    expect((await request(orgAFullKey, "printventory/preview", { library, paths: [{ path: "../a", member: null }] })).status).toBe(400);
+    const attempt = { outcome: "printed", quantity: 2 };
+    const record = { tags: ["pvgear"], notes: "pvnote", license: "MIT", printEvents: [attempt, attempt], settings: "private" };
+    const input = { library, format: "backup", rows: [{ ...rows[0]!, record }] };
+    const apply = (key: string, body = input) => request(key, "printventory/apply", body);
+    expect((await apply(orgAReadKey)).status).toBe(403);
+    expect((await apply(orgBFullKey)).status).toBe(409);
+    expect((await apply(orgAFullKey, { ...input, rows: [...input.rows, { ...input.rows[0]!, id: hidden!.id }] })).status).toBe(409);
+    expect((await apply(orgAFullKey, { ...input, rows: [{ ...input.rows[0]!, sha256: "stale" }] })).status).toBe(409);
+    const runs = await Promise.all([apply(orgAFullKey), apply(orgAFullKey)]);
+    expect((await Promise.all(runs.map(r => r.json() as Promise<{ added: number }>))).map(r => r.added).sort()).toEqual([0, 1]);
+    expect(await (await apply(orgAFullKey, { ...input, format: "json" })).json()).toEqual({ added: 0, skipped: 1 });
+    const detail = async () => (await request(orgAReadKey, "files/" + file!.id)).json() as Promise<{
+      entry: { usageRights: string; rightsHolder: string };
+      printventory?: import("@enmesh/shared").PrintventoryRecord;
+    }>;
+    const imported = await detail();
+    expect(imported.printventory?.printEvents).toEqual([attempt, attempt]);
+    expect(imported.printventory).not.toHaveProperty("settings");
+    expect(imported.entry.usageRights).toBe("unverified");
+    for (const term of ["tag:pvgear", "pvnote"]) {
+      const response = await request(orgAReadKey, "files?q=" + term);
+      expect((await response.json() as { items: { id: string }[] }).items.map(i => i.id)).toEqual([file!.id]);
+    }
+    const batches = "printventory/batches";
+    const [batch] = await (await request(orgAFullKey, batches)).json() as [import("@enmesh/shared").ImportBatch];
+    expect(batch.count).toBe(1);
+    expect(await (await request(orgBFullKey, batches)).json()).toEqual([]);
+    await withOrgTx(orgAId, tx => tx.update(fileEntries).set({ rightsHolder: "Later edit" }).where(eq(fileEntries.id, file!.id)));
+    const undo = (key: string) => request(key, batches + "/" + batch.id, undefined, "DELETE");
+    expect((await undo(orgAReadKey)).status).toBe(403);
+    expect(await (await undo(orgBFullKey)).json()).toEqual({ removed: 0 });
+    expect(await (await undo(orgAFullKey)).json()).toEqual({ removed: 1 });
+    const after = await detail();
+    expect(after.printventory).toBeUndefined();
+    expect(after.entry.rightsHolder).toBe("Later edit");
+    await withOrgTx(orgAId, tx => tx.delete(fileEntries).where(inArray(fileEntries.id, [file!.id, hidden!.id])));
+  });
+
   it("manages API keys with org isolation and revokes access immediately", async () => {
     const createRes = await app.request("/api/v1/api-keys", {
       method: "POST",
