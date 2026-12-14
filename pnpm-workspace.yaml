@@ -7,3 +7,8 @@ allowBuilds:
   sharp: true
 
 verifyDepsBeforeRun: false
+
+# Remove these overrides when SVGO and the Drizzle loader accept the fixed releases.
+overrides:
+  "css-what@7": "^8.1.0"
+  "@esbuild-kit/core-utils@3.3.2>esbuild": "^0.25.12"

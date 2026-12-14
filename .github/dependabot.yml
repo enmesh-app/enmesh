@@ -31,7 +31,8 @@ updates:
           - "patch"
 
   - package-ecosystem: "cargo"
-    directory: "/workers/geometry-rs"
+    # Cargo.toml and Cargo.lock belong to the workspace root.
+    directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
