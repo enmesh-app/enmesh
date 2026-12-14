@@ -6,6 +6,7 @@ import { z } from "zod";
 import { IMPORT_BYTES, ImportApplySchema, ImportPreviewSchema } from "@enmesh/shared";
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
 import { fileEntries as files, printventoryRecords as records, storageSources, withOrgTx } from "../db/index.js";
+import { workshopImport } from "./printventory-workshop.js";
 import { visibleFile } from "./file-visibility.js";
 
 export const printventoryRoutes = new Hono<{ Variables: AppVariables }>();
@@ -15,6 +16,8 @@ printventoryRoutes.use("*", requireAuth, async (c, next) => {
   }
   await next();
 }, bodyLimit({ maxSize: IMPORT_BYTES }));
+
+printventoryRoutes.route("/workshop", workshopImport);
 
 const target = {
   id: files.id, path: files.relativePath, member: files.innerPath, size: files.sizeBytes, sha256: files.sha256,

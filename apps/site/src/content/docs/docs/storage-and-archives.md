@@ -19,7 +19,9 @@ It stores thumbnails and `.glb` previews in `ENMESH_DERIVATIVES_DIR`, outside yo
 
 ## Import from Printventory
 
-Connect the original model folder to Hub and wait for the scan to finish.
+To bring over stock or service records alone, [review workshop records](#review-workshop-records).
+For model files, connect the original model folder to Hub before you start.
+Wait for the scan to finish.
 You need permission to edit the catalog.
 The import adds information to files that Hub can see.
 It leaves the model files in place.
@@ -58,15 +60,60 @@ To replace a batch, select Undo under Previous imports and then select Confirm u
 This removes the imported records and preserves your Hub edits.
 Preview the new file before you import it.
 
+### Review workshop records
+
+You can import workshop records without a model folder.
+You need permission to edit the catalog and workshop.
+
+1. Open Libraries > Import from Printventory.
+2. Choose a database backup or JSON export.
+3. Select Workshop records.
+4. Review each search, quantity, price and service entry.
+5. Expand Skipped records to see any rules that Hub cannot translate.
+6. Select up to 100 records.
+7. To link a record, choose a printer or spool from this workspace.
+8. To leave a record independent, use Keep separate.
+9. Select Save workshop records.
+
+Open Workshop records again to see saved entries without the source file.
+To remove one entry, select Undo and then Confirm undo.
+When you undo an import, Hub keeps your changes to a smart collection.
+
+#### Saved searches
+
+A supported saved search becomes a smart collection across the workspace.
+Review the Hub query because the two applications search different fields.
+Hub supports text, tags that must all match and common file formats.
+If any rule lacks a translation, Hub skips that search and lists the reasons.
+Hub also skips names that existing collections use.
+Manual collections remain names on the imported files.
+
+#### Stock and service history
+
+Hub stores a copy of the reported quantities, prices per kilogram and service dates.
+A new balance creates another dated record.
+Hub skips identical records on repeat imports.
+To change a link, undo that record and import it again.
+
+A link never updates a spool balance or connects to a printer.
+A Spoolman number alone cannot identify a spool across servers.
+Choose the corresponding spool in Hub.
+A service reminder records the original due date without scheduling a notification.
+
+JSON can include parts and printer service records.
+Use a backup for saved searches, spool balances and prices.
+
 ### Compatibility and limits
 
 Hub supports the Printventory 3.0.5 server backup and the 1.0 JSON format.
 The browser accepts files up to 128 MiB with up to 50,000 models.
-Import up to 500 records or 4 MiB per batch.
+Import up to 500 model records or 100 workshop records per batch.
+Each batch can contain up to 4 MiB.
+The preview accepts up to 10,000 workshop records.
 For larger catalogs, preview again after each batch.
 
 Hub stores collection names with each file.
-It skips saved filters, inventory, device connections and links without files.
+It skips device connections and links without files.
 Hub keeps web addresses as text and removes query strings and fragments.
 Print attempts stay in the imported history.
 

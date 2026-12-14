@@ -17,7 +17,7 @@ Hub and Studio have separate release schedules.
 ### Move an existing library
 
 [Bring your Printventory catalog into Hub](/docs/storage-and-archives/#import-from-printventory) from a database backup or a JSON export.
-See the [plan for saved searches and inventory](https://github.com/enmesh-app/enmesh/issues/161) for future imports.
+[Review saved searches and workshop records](/docs/storage-and-archives/#review-workshop-records) before you link printers or spools.
 You can also track [moved folders](https://github.com/enmesh-app/enmesh/issues/162) and [other library formats](https://github.com/enmesh-app/enmesh/issues/165) on GitHub.
 
 ### Keep the instructions with the parts

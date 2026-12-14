@@ -15,3 +15,4 @@ export * from "./source-changes.js";
 export * from "./resume.js";
 export * from "./slicer-project.js";
 export * from "./printventory.js";
+export * from "./printventory-workshop.js";

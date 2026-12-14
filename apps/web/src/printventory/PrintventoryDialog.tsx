@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { IMPORT_BYTES, IMPORT_LIMIT, type ImportMatch } from "@enmesh/shared";
 import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
   Field, Input, Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@enmesh/ui";
 import { api, type StorageSourceDto } from "../lib/api.js";
 import { mappedPaths, review, suggestRoot } from "./match.js";
 import { MAX_BYTES, type Catalog } from "./reader.js";
+import { WorkshopReview } from "./WorkshopReview.js";
 import { SourceRecord } from "./SourceRecord.js";
 
 const PAGE = 50;
@@ -13,6 +14,8 @@ type Props = { orgId: string; sources: StorageSourceDto[]; initial: string | nul
 export function PrintventoryDialog({ orgId, sources, initial, close }: Props) {
   const client = useQueryClient();
   const [library, setLibrary] = useState(initial ?? sources.find(s => !s.isManagedInbox)?.id ?? sources[0]?.id ?? "");
+  const [fileVersion, setFileVersion] = useState(0);
+  const [workshop, setWorkshop] = useState(false);
   const [catalog, setCatalog] = useState<Catalog>();
   const [root, setRoot] = useState("");
   const [rows, setRows] = useState<ReturnType<typeof review>>();
@@ -37,6 +40,7 @@ export function PrintventoryDialog({ orgId, sources, initial, close }: Props) {
   function read(file: File) {
     reset();
     setCatalog(undefined);
+    setFileVersion(v => v + 1);
     if (file.size > MAX_BYTES) return setError("Choose a file up to 128 MiB.");
     worker.current?.terminate();
     const reader = new Worker(new URL("./reader.worker.ts", import.meta.url), { type: "module" });
@@ -49,7 +53,8 @@ export function PrintventoryDialog({ orgId, sources, initial, close }: Props) {
       worker.current = null;
       setReading(false);
       if (!data) return setError("Cannot read this file. Choose a Printventory 3.0.5 database backup or a 1.0 JSON export with up to 50,000 models.");
-      if (!data.models.length) return setError("The catalog contains no models.");
+      if (!data.models.length && !data.workshop.items.length && !data.workshop.warnings.length) return setError("This file contains no records.");
+      if (!data.models.length) setWorkshop(true);
       setCatalog(data);
       setRoot(suggestRoot(data.models));
     }
@@ -92,23 +97,32 @@ export function PrintventoryDialog({ orgId, sources, initial, close }: Props) {
     },
     onError: e => setError(e.message),
   });
-  const busy = reading || action.isPending;
+  const savingWorkshop = useIsMutating({ mutationKey: ["printventory-workshop", orgId] }) > 0;
+  const busy = reading || action.isPending || savingWorkshop;
   const ready = rows?.flatMap(row => row.match ? [row.match.id] : []) ?? [];
   return (
-    <Dialog open onOpenChange={open => { if (!open && !action.isPending) close(); }}>
+    <Dialog open onOpenChange={open => { if (!open && !action.isPending && !savingWorkshop) close(); }}>
       <DialogContent className="flex max-h-[90dvh] max-w-3xl flex-col overflow-hidden p-0">
         <DialogHeader>
           <DialogTitle>Import from Printventory</DialogTitle>
-          <DialogDescription>Scan the original files in Hub first. The backup stays in this browser.</DialogDescription>
+          <DialogDescription>The backup stays in this browser. Choose what to share with your workspace.</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 space-y-4 overflow-y-auto p-5 text-sm">
-          <p className="text-xs text-muted-foreground">Choose Create Backup in Printventory for collections and removal dates. Export Library JSON also works. Hub skips saved searches, stock and device settings.</p>
+          <p className="text-xs text-muted-foreground">Choose Create Backup in Printventory for the most complete records. Export Library JSON also works. Scan your model folders before you import file details.</p>
           <Input aria-label="Printventory file" type="file" disabled={busy} onChange={e => {
             const file = e.target.files?.[0];
             if (file) read(file);
           }} />
           {reading && <p role="status">Reading catalog locally…</p>}
-          {catalog && <>
+          {error && <p role="alert">{error}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" aria-pressed={!workshop} disabled={busy} variant={workshop ? "outline" : "secondary"}
+              onClick={() => setWorkshop(false)}>Model files</Button>
+            <Button size="sm" aria-pressed={workshop} disabled={busy} variant={workshop ? "secondary" : "outline"}
+              onClick={() => setWorkshop(true)}>Workshop records</Button>
+          </div>
+          {workshop && !reading && <WorkshopReview key={fileVersion} orgId={orgId} preview={catalog?.workshop} format={catalog?.format} />}
+          {!workshop && catalog && <>
             <p>{catalog.models.length} models · {catalog.format === "json" ? "JSON export" : "Database backup"}</p>
             {catalog.format === "json" && <p className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
               JSON does not identify removed models. It omits collection membership, IDs and hashes. Review each path before you select it.
@@ -127,7 +141,7 @@ export function PrintventoryDialog({ orgId, sources, initial, close }: Props) {
             <p className="text-xs text-muted-foreground">Preview sends relative paths to Hub. It compares paths and available sizes. Matching paths do not prove identical contents.</p>
             <Button size="sm" variant="outline" disabled={busy || !library || !root} onClick={() => action.mutate("preview")}>Preview matches</Button>
           </>}
-          {rows && <>
+          {!workshop && rows && <>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-medium">{ready.length} available · {rows.length - ready.length} skipped · {selected.size} selected</p>
               {catalog?.format === "backup" && <Button size="sm" variant="outline" disabled={busy}
@@ -167,10 +181,9 @@ export function PrintventoryDialog({ orgId, sources, initial, close }: Props) {
             </div>}
             <Button disabled={busy || !selected.size} onClick={() => action.mutate("apply")}>Import selected ({selected.size})</Button>
           </>}
-          {error && <p role="alert">{error}</p>}
-          {message && <p role="status" className="text-primary">{message}</p>}
-          {batches.isError && <p role="alert">Cannot load previous imports.</p>}
-          {!!batches.data?.length && <section className="space-y-2 border-t border-border pt-3">
+          {!workshop && message && <p role="status" className="text-primary">{message}</p>}
+          {!workshop && batches.isError && <p role="alert">Cannot load previous imports.</p>}
+          {!workshop && !!batches.data?.length && <section className="space-y-2 border-t border-border pt-3">
             <h3 className="font-semibold">Previous imports</h3>
             <p className="text-xs text-muted-foreground">Undo removes only the imported records in that batch.</p>
             {batches.data.map(b => <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">

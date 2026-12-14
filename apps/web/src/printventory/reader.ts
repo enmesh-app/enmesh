@@ -1,3 +1,4 @@
+import { backupWorkshop, jsonWorkshop, type WorkshopPreview } from "./workshop-reader.js";
 import type { Database } from "sql.js";
 import { PrintventoryRecordSchema, type PrintventoryRecord } from "@enmesh/shared";
 
@@ -12,6 +13,7 @@ export interface Model {
 export interface Catalog {
   format: "backup" | "json";
   models: Model[];
+  workshop: WorkshopPreview;
 }
 
 function model(raw: unknown, backup: boolean): Model {
@@ -42,7 +44,7 @@ export function readJson(text: string): Catalog {
       || !("models" in data) || !Array.isArray(data.models) || data.models.length > MAX_MODELS) {
     throw Error("Expected a Printventory 1.0 library export");
   }
-  return { format: "json", models: data.models.map(row => model(row, false)) };
+  return { format: "json", workshop: jsonWorkshop(data), models: data.models.map(row => model(row, false)) };
 }
 
 export function readBackup(db: Database): Catalog {
@@ -58,8 +60,10 @@ export function readBackup(db: Database): Catalog {
       }
     } finally { stmt.free(); }
   }
+  const tables = new Set<string>();
   const required = new Set(["models", "tags", "model_tags", "collections", "collection_models", "print_events"]);
   each("SELECT name FROM pragma_table_list WHERE schema='main' AND type='table'", 500, row => {
+    tables.add(String(row.name));
     required.delete(String(row.name));
   });
   if (required.size) throw Error("Unsupported backup schema");
@@ -88,5 +92,5 @@ export function readBackup(db: Database): Catalog {
         list.push(PrintventoryRecordSchema.shape.printEvents.unwrap().element.parse(row));
       }
     });
-  return { format: "backup", models: [...models.values()] };
+  return { format: "backup", workshop: backupWorkshop(tables, each), models: [...models.values()] };
 }
