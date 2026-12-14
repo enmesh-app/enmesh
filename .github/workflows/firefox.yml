@@ -1,0 +1,124 @@
+name: Firefox signing
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable release tag (such as v0.1.6)
+        type: string
+        required: true
+      release_run:
+        description: Original Release & Publish Images run ID (collect an existing submission only)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: firefox-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag }}
+  FILE: Enmesh-Capture-Firefox.xpi
+
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main' && github.repository == 'enmesh-app/enmesh'
+    runs-on: ubuntu-latest
+    environment: firefox-signing
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/firefox
+      - name: Match the build to the protected release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.release_run || github.run_id }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RUN" =~ ^[0-9]+$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          sha=$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)
+          gh api "$repo/actions/runs/$RUN" | jq -e --arg sha "$sha" '
+            .head_branch == "main" and .head_sha == $sha and
+            .path == ".github/workflows/release.yml" and
+            (.event == "push" or .event == "workflow_dispatch")'
+          gh api "$repo/releases/tags/$TAG" | jq -e '(.draft or .prerelease) | not'
+          gh run download "$RUN" --name firefox-submission --dir submission
+      - name: Use the Ubuntu JWT library
+        run: |
+          if ! /usr/bin/python3 -I -c 'import jwt'; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends python3-jwt
+          fi
+      - name: Collect the signed version or submit a new release
+        working-directory: submission
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
+          RECOVERY: ${{ inputs.release_run }}
+        run: |
+          args=()
+          if [[ -z "$RECOVERY" ]]; then args+=(--submit); fi
+          /usr/bin/python3 -I ../.github/firefox/sign.py "$TAG" "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-firefox
+          path: submission/Enmesh-Capture-Firefox.xpi
+          if-no-files-found: error
+
+  restart:
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/firefox
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-firefox
+      - run: python3 .github/firefox/restart.py "$FILE"
+
+  publish:
+    needs: restart
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-firefox
+      - name: Publish the tested file and checksum without overwriting assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum "$FILE" > "$FILE.sha256"
+          assets=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for asset in "$FILE" "$FILE.sha256"; do
+            if ! grep -Fxq "$asset" <<< "$assets"; then
+              gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "$asset"
+            fi
+            gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$asset" -D public
+            cmp "$asset" "public/$asset"
+          done
+
+  refresh:
+    needs: publish
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main -R "$GITHUB_REPOSITORY"

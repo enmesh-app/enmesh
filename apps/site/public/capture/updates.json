@@ -1,5 +1,13 @@
 {
   "addons": {
-    "capture@enmesh.app": { "updates": [] }
+    "capture@enmesh.app": {
+      "updates": [
+        {
+          "version": "0.1.6",
+          "update_link": "https://github.com/enmesh-app/enmesh/releases/download/v0.1.6/Enmesh-Capture-Firefox.xpi",
+          "update_hash": "sha256:56a1a31a6be0e405b58889271cbf92d5c77ce5a6c1e470f03be72322a04f097f"
+        }
+      ]
+    }
   }
 }

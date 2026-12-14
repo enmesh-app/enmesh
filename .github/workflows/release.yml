@@ -186,3 +186,13 @@ jobs:
     uses: ./.github/workflows/packages.yml
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
+
+  firefox:
+    needs: [release-please, maker-downloads]
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write
+      actions: write
+    uses: ./.github/workflows/firefox.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}

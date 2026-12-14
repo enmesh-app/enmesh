@@ -22,7 +22,7 @@ The December 13 audit covered 20 public guides and the linked worker instruction
 These guides cover the resulting changes.
 
 - [Pair and refresh a remote NAS catalog](/docs/storage-and-archives/#sync-a-remote-nas-catalog) from the scanner.
-- [Install Capture](/docs/capture/) from the Chromium ZIP. [Firefox signing](https://github.com/enmesh-app/enmesh/issues/130) remains open.
+- [Install Capture](/docs/capture/) in Firefox or a Chromium browser.
 - [Start Studio](/docs/studio/#quick-start) without a source checkout.
 - [Return a desktop edit](/docs/studio/desktop-companion/) without managing session files.
 
