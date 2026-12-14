@@ -10,6 +10,22 @@ It creates a Model Set with the source and the details you supply.
 
 Start with a [Hub workspace](/docs/getting-started/).
 
+### Firefox 142 or later
+
+1. Download the [signed Firefox extension](https://github.com/enmesh-app/enmesh/releases/download/v0.1.6/Enmesh-Capture-Firefox.xpi).
+2. Review the permissions and select Add.
+3. Pin Enmesh Capture to the toolbar.
+
+If Firefox saves the file without an installation prompt, open Add-ons and themes.
+From the gear menu, choose Install Add-on From File.
+Select the downloaded `.xpi` file and continue with step 2.
+
+Firefox keeps Capture after a restart and can install updates from Enmesh.
+If you disabled automatic updates, select Check for Updates from the gear menu.
+If Capture disappears, install the signed file again.
+
+### Chrome, Edge or Brave
+
 1. Download `Enmesh-Capture-Chromium.zip` from [Enmesh releases](https://github.com/enmesh-app/enmesh/releases).
 2. Extract the ZIP into a permanent folder on your computer.
 3. Open Extensions in Chrome, Edge or Brave.
@@ -20,11 +36,6 @@ Start with a [Hub workspace](/docs/getting-started/).
 Keep the folder in place.
 For an upgrade, replace its contents with the new package and select Reload on the extension card.
 If Capture disappears, load the folder again.
-If Hub refuses a key, disconnect the workspace and pair it again with a new key.
-
-Firefox needs a Mozilla signature for a permanent installation.
-The current download supports Chromium browsers.
-See the [contributor guide](https://github.com/enmesh-app/enmesh/blob/main/apps/extension/README.md) for source builds and temporary Firefox tests.
 
 ## Connect to Hub
 
@@ -37,6 +48,7 @@ See the [contributor guide](https://github.com/enmesh-app/enmesh/blob/main/apps/
 7. Grant the extension access to Hub.
 
 Each key connects to one workspace.
+If Hub refuses a key, forget the workspace and pair it again with a new key.
 Select the workspace name in Capture to switch, pair or forget a workspace.
 Project search shows only Model Set names for the same Printables or MakerWorld project in your workspace.
 Existing keys keep their permissions. To add search, pair a new key with project search.

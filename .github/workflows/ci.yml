@@ -14,6 +14,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  firefox:
+    name: Firefox release tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s .github/firefox
+
   pr-title:
     name: Conventional PR Title
     if: github.event_name == 'pull_request'

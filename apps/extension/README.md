@@ -38,7 +38,31 @@ When you click the button, Hub sends candidate titles and creator names to TypeS
 Capture shows model tier labels for review without sending them to TypeSafe. Review your license before you change usage rights.
 You can enter details and capture a model without Jev.
 
-## Prepare a Firefox release
+## Firefox releases
+
+GitHub Actions sends the extension and its source ZIP to Mozilla after a stable release.
+Only the signing step on `main` reads `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET` from the `firefox-signing` environment.
+Use [Mozilla API credentials](https://addons.mozilla.org/developers/addon/api/key/) for the account that owns Capture.
+Set `WEB_EXT_API_KEY` to the JWT issuer.
+Set `WEB_EXT_API_SECRET` to the JWT secret.
+
+The job compares the signed files with the release build.
+It installs the extension in Firefox and opens Capture after a restart.
+Then it publishes the signed XPI and checksum and requests a site build.
+The site uses the newest signed release for Firefox updates.
+
+### Resume a pending review
+
+1. In Mozilla Developer Hub, make sure that Mozilla approved the version.
+2. Open Firefox signing in GitHub Actions.
+3. Select Run workflow on `main`.
+4. Enter the release tag and the original Release & Publish Images run ID.
+
+This action only collects an existing submission.
+If validation fails, review the error in Developer Hub.
+If the original release job stopped before submission, rerun the failed job.
+
+### Submit manually
 
 Capture requires Firefox 142 or later. Mozilla signs the add-on for distribution through Enmesh.
 The [build instructions](BUILD.md) list the tools and explain the data that Capture sends.
@@ -54,6 +78,4 @@ The [build instructions](BUILD.md) list the tools and explain the data that Capt
 For later versions, use the same add-on ID and increase the version.
 After Mozilla signs the file, test the signed XPI in a clean Firefox profile.
 Restart Firefox and open Capture again.
-Publish only the signed XPI.
-Add its version, HTTPS download URL and SHA-256 hash to [the update feed](../../apps/site/public/capture/updates.json).
-See [Mozilla’s update format](https://extensionworkshop.com/documentation/manage/updating-your-extension/).
+Use the recovery workflow to publish the signed XPI after approval.
