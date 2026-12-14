@@ -88,7 +88,7 @@ jobs:
           args=()
           if [[ -z "$RECOVERY" ]]; then args+=(--submit); fi
           /usr/bin/python3 -I ../.github/firefox/sign.py "$TAG" "${args[@]}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: signed-firefox
           path: submission/Enmesh-Capture-Firefox.xpi
@@ -103,7 +103,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/firefox
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: signed-firefox
       - run: sh .github/firefox/restart.sh "$FILE"
@@ -114,7 +114,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: signed-firefox
       - name: Publish the tested file and checksum without overwriting assets
