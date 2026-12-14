@@ -323,7 +323,7 @@ fileRoutes.route("/", screenshotRoutes);
 fileRoutes.route("/", licenseRoutes);
 
 /**
- * Browse & search virtual file entries with Meshory query syntax:
+ * Browse & search virtual file entries with catalog search syntax:
  *   ?q=gridfinity format:3mf license:commercial -tag:unsupported
  *   ?parentArchiveId=<uuid>  (in-place ZIP archive drill-down)
  *   ?storageSourceId=<uuid>

@@ -262,19 +262,19 @@ function ThumbnailMatchPanel({ groupId, left, right, disabled }: {
   };
   const percent = (value: number) => `${Math.round(value * 100)}%`;
   return (
-    <section aria-label="Jev thumbnail matching" className="border-t border-border pt-4 space-y-2">
+    <section aria-label="Thumbnail matching" className="border-t border-border pt-4 space-y-2">
       <Button variant="secondary" size="sm" disabled={disabled || assess.isPending} onClick={() => assess.mutate()}>
-        {assess.isPending ? "Comparing thumbnails…" : "Compare thumbnails with Jev"}
+        {assess.isPending ? "Comparing thumbnails…" : "Compare thumbnails"}
       </Button>
       <p className="text-xs text-muted-foreground">
-        Compare these two previews only. File actions remain manual.
+        Hub sends these two previews and their geometry match details to TypeSafe. You decide what to do with the files.
       </p>
       {assess.error && <p role="status" className="text-sm text-muted-foreground">{assess.error.message}</p>}
       {report?.status === "unavailable" && (
         <p role="status" className="text-sm text-muted-foreground">
           {report.reason === "preview_unavailable"
             ? "A rendered preview is unavailable. You can still review this pair by hand."
-            : "Jev is unavailable. You can still review this pair by hand."}
+            : "The decision model is unavailable. You can still review this pair by hand."}
         </p>
       )}
       {report?.status === "matched" && (

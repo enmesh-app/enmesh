@@ -46,7 +46,7 @@ Eight names occur in multiple folders within a project. The [source tests](evide
 1. Save choices, reasons, quantities, locations, purchases, and attempt outcomes for each named build (#109, #110, #113). Let a maker enter them by hand. Keep dispatch separate.
 2. Index source revisions, exact paths, hashes, plates, and measurements (#106, #107, #112). Keep designer replies separate from the questions that give them context. Show unknown versions. Dimensions alone cannot prove fit.
 3. Record prerequisites and conflicts. Calculate what remains from accepted quantities and decisions. Show each proposed change separately on a new capture (#111). Preserve the active plan until the maker accepts a change.
-4. Let optional models suggest links or summarize corrections. Require a source reference for each suggestion. Use the same review step for rules, Jev, Ollama, and compatible OpenAI endpoints. Keep suggestions separate from accepted facts.
+4. Let optional models suggest links or summarize corrections. Require a source reference for each suggestion. Use the same review step for local rules, decision models, and generative models. Keep suggestions separate from accepted facts.
 
 ## Next experiment
 

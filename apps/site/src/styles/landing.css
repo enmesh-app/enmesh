@@ -134,6 +134,7 @@ h3 { font-size: 19px; letter-spacing: -.025em; font-weight: 640; }
 footer { border-top: 1px solid var(--line); }
 footer .brand { font-size: 19px; }
 footer .bar { padding-block: 28px; }
+footer #trademarks { padding-bottom: 28px; font-size: 13px; }
 
 @media (max-width: 1000px) {
   .wrap { width: 91%; }

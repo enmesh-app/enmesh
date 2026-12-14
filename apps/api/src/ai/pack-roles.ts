@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { PackRole, PackRoleSuggestion } from "@enmesh/shared";
+import { DECISION_MODEL_SOURCE, type PackRole, type PackRoleSuggestion } from "@enmesh/shared";
 import { callSystemOne, readChoice, TypeSafeApiError, type SystemOneRequestBody, type TypeSafeConfig } from "./typesafe.js";
 
 const meshRoles = {
@@ -70,7 +70,7 @@ export async function classifyUncertainPackMembers(
     try {
       const answer = readChoice(answers, `file_${index}`, choiceKeys);
       if (isMeshRole(answer.choice) && answer.confidence >= 0.7 && answer.probabilities[answer.choice]! >= 0.8) {
-        suggestions.set(index, { role: answer.choice, source: "jev" });
+        suggestions.set(index, { role: answer.choice, source: DECISION_MODEL_SOURCE });
       }
     } catch (error) {
       if (!(error instanceof TypeSafeApiError)) throw error;

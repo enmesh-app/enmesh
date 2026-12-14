@@ -1,4 +1,4 @@
-import { CreatorPairSchema, type CreatorComparison, type CreatorLink, type CreatorPair } from "@enmesh/shared";
+import { decisionModelEnabled, DECISION_MODEL_SOURCE, CreatorPairSchema, type CreatorComparison, type CreatorLink, type CreatorPair } from "@enmesh/shared";
 import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -22,7 +22,7 @@ export async function creatorMatchingEnabled(tx: OrgTx, orgId: string) {
   if (!config.typesafe.apiKey) return false;
   const [row] = await tx.select({ settings: workspaceSettings.settingsJson })
     .from(workspaceSettings).where(eq(workspaceSettings.orgId, orgId)).for("share");
-  return row?.settings.aiEnabled === true && row.settings.jevCreatorMatchingEnabled === true;
+  return decisionModelEnabled(row?.settings, "aiCreatorMatchingEnabled");
 }
 
 async function creatorPair(tx: OrgTx, orgId: string, pair: CreatorPair) {
@@ -76,7 +76,7 @@ creatorMatchRoutes.post("/match", async c => {
     if (!await creatorMatchingEnabled(tx, orgId)) return "disabled";
     return creatorPair(tx, orgId, pair);
   });
-  if (initial === "disabled") return c.json({ error: "Jev creator matching is off for this workspace." }, 403);
+  if (initial === "disabled") return c.json({ error: "Creator matching is off for this workspace." }, 403);
   if (!initial) return c.json({ error: "Creator pair not found." }, 404);
   let result;
   try {
@@ -91,7 +91,7 @@ creatorMatchRoutes.post("/match", async c => {
     const current = await creatorPair(tx, orgId, pair);
     if (!current?.every((row, i) => row.name === initial[i]!.name && row.websiteUrl === initial[i]!.websiteUrl)) return null;
     if (shouldLink) {
-      await tx.insert(creatorLinks).values({ ...linkValues(orgId, pair), source: "jev" }).onConflictDoNothing();
+      await tx.insert(creatorLinks).values({ ...linkValues(orgId, pair), source: DECISION_MODEL_SOURCE }).onConflictDoNothing();
       return "linked";
     }
     return score < 0.5 ? "separate" : "manual_review";

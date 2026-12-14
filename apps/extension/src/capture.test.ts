@@ -37,10 +37,11 @@ async function openCapture() {
   await vi.waitFor(() => expect(input("model-name").value).toBe("Browser title"));
 }
 
-it("shows merchant evidence with Jev off and leaves rights and metadata alone", async () => {
+it("shows merchant evidence with suggestions off and leaves rights and metadata alone", async () => {
   const request = vi.fn(async () => Response.json({ enabled: false }));
   vi.stubGlobal("fetch", request);
   await openCapture();
+  expect(document.getElementById("suggest-metadata")!.textContent).toBe("Suggest metadata");
   expect(request).not.toHaveBeenCalled();
   expect(document.getElementById("merchant-evidence")!.hidden).toBe(false);
   expect(document.getElementById("merchant-labels")!.textContent).toBe("Merchant members can sell prints");
@@ -71,7 +72,7 @@ it("keeps empty suggestions and provider failures distinct", async () => {
   vi.stubGlobal("fetch", request);
   await openCapture();
   input("suggest-metadata").click();
-  await vi.waitFor(() => expect(status()).toContain("did not change any fields"));
+  await vi.waitFor(() => expect(status()).toContain("No fields changed"));
   input("suggest-metadata").click();
   await vi.waitFor(() => expect(status()).toContain("Suggestions are unavailable"));
   expect(input("model-name").value).toBe("Browser title");

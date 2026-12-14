@@ -608,7 +608,7 @@ export async function triageLicenseDocument(
       triage.reason = "missing_evidence";
       triage.needsReview = true;
     }
-    // Jev can cite the grant but abstain on a separate merchant citation.
+    // The model can cite the grant but abstain on a separate merchant citation.
     // Reuse the grant only when both merchant decisions agree and the text names the tier.
     const terms = excerpts.get("terms");
     if (!excerpts.has("merchant") && triage.licenseSpdx === "ENMESH-COMMERCIAL-MERCHANT" &&
@@ -666,7 +666,7 @@ export interface DuplicateTriageResult {
 }
 
 /**
- * Optional Milestone 3 TypeSafe Jev multimodal triage for near-duplicate 3D models.
+ * Optional multimodal triage for near-duplicate 3D models.
  * Classifies a candidate pair as exact_duplicate, presupported_variant, unsupported_variant,
  * or distinct_remix alongside PCA/D2 geometry similarity before merge prompts.
  */

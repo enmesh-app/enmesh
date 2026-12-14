@@ -738,6 +738,13 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect((await request()).status).toBe(403);
       await configure(true, true);
       await configure(true, true, orgBFullKey);
+      const unrelated = await app.request("/api/v1/settings/workspace", {
+        method: "PATCH", headers: { "X-API-Key": orgAFullKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ description: "Workshop" }),
+      });
+      expect(await unrelated.json()).toMatchObject({
+        settings: { aiEnabled: true, aiLicenseTriageEnabled: true, jevLicenseTriageEnabled: true },
+      });
       expect((await request(orgAReadKey)).status).toBe(403);
       expect((await request(orgBFullKey)).status).toBe(404);
       expect(mock).not.toHaveBeenCalled();
@@ -814,7 +821,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const configure = (enabled: boolean, key = orgAFullKey) => request("/settings/workspace", "PATCH", {
-      aiEnabled: enabled, jevCreatorMatchingEnabled: enabled,
+      aiEnabled: enabled, aiCreatorMatchingEnabled: enabled,
     }, key);
     const compare = (selected = pair, key = orgAFullKey) => request("/creators/match", "POST", selected, key);
     const link = (selected: string[], linked: boolean, key = orgAFullKey) =>
@@ -886,7 +893,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     }
   });
 
-  it("suggests pack roles locally, gates Jev, and applies only reviewed current members", async () => {
+  it("suggests pack roles locally, gates model suggestions, and applies only reviewed current members", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "enmesh-pack-roles-"));
     const previous = { derivativesDir: config.derivativesDir, typesafe: { ...config.typesafe } };
     config.derivativesDir = root;
@@ -948,7 +955,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       const response = await request();
       expect(response.status).toBe(200);
       const page = await response.json() as PackRolePage;
-      expect(page).toMatchObject({ total: inputs.length - 1, canEdit: true, jevEnabled: false });
+      expect(page).toMatchObject({ total: inputs.length - 1, canEdit: true, modelEnabled: false, jevEnabled: false });
       expect(page.members).toHaveLength(PACK_ROLE_PAGE_SIZE);
       expect(page.members.slice(0, 7).map(row => row.suggestion?.role)).toEqual([
         "printable_primary", "unsupported_variant", "presupported_variant", "assembly_component",
@@ -1630,7 +1637,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     }
   });
 
-  it("paginates the full relevance result set with Jev on, off, and unavailable", async () => {
+  it("paginates the full relevance result set with reranking on, off, and unavailable", async () => {
     await withOrgTx(orgAId, tx => tx.insert(workspaceSettings).values({
       orgId: orgAId, settingsJson: { aiEnabled: true },
     }).onConflictDoUpdate({ target: workspaceSettings.orgId, set: { settingsJson: { aiEnabled: true } } }));
@@ -1660,7 +1667,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     const rankedNames = nameMatches.sort((a, b) => a.id.localeCompare(b.id));
     const dbRankedIds = [exact!.id, ...rankedNames.map(({ id }) => id), ...pathMatches.map(({ id }) => id).sort()];
     const shortlist = RERANK_SHORTLIST_LIMIT;
-    const jevRankedIds = [...dbRankedIds.slice(0, shortlist).reverse(), ...dbRankedIds.slice(shortlist)];
+    const rerankedIds = [...dbRankedIds.slice(0, shortlist).reverse(), ...dbRankedIds.slice(shortlist)];
     const request = async (offset: number, limit: number) => {
       const params = new URLSearchParams({
         q: `${term} format:stl rights:owned -draft`, sort: "relevance", offset: String(offset), limit: String(limit),
@@ -1691,14 +1698,14 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
           [key, { type: "noul", noul: (index + 1) / shortlist }],
         )) });
       });
-      expect(await request(0, 100)).toEqual({ ids: jevRankedIds, reranked: true });
+      expect(await request(0, 100)).toEqual({ ids: rerankedIds, reranked: true });
       const ids: string[] = [];
       for (const offset of [0, 11, 22, 33, 44]) {
         const page = await request(offset, 11);
         expect(page.reranked).toBe(offset < shortlist);
         ids.push(...page.ids);
       }
-      expect(ids).toEqual(jevRankedIds);
+      expect(ids).toEqual(rerankedIds);
       expect(new Set(ids).size).toBe(dbRankedIds.length);
       const callsBeforeTailPage = fetchImpl.mock.calls.length;
       expect(await request(shortlist, 7)).toEqual({ ids: dbRankedIds.slice(shortlist, shortlist + 7), reranked: false });

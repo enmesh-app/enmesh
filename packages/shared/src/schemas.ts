@@ -235,7 +235,9 @@ export const PackRoleChangesSchema = z.array(z.object({
   "Choose one role per file.",
 );
 export type PackRoleChanges = z.infer<typeof PackRoleChangesSchema>;
-export type PackRoleSuggestion = { role: PackRole; source: "rules" | "jev" };
+// Keep the v1 source value for stored creator links and existing API clients.
+export const DECISION_MODEL_SOURCE = "jev" as const;
+export type PackRoleSuggestion = { role: PackRole; source: "rules" | typeof DECISION_MODEL_SOURCE };
 export type PackRoleMember = {
   id: string;
   filename: string;
@@ -248,7 +250,7 @@ export type PackRolePage = {
   members: PackRoleMember[];
   total: number;
   canEdit: boolean;
-  jevEnabled: boolean;
+  modelEnabled: boolean;
 };
 
 export const CreateCreatorSchema = z.object({
@@ -273,7 +275,7 @@ export type CreatorPair = z.infer<typeof CreatorPairSchema>;
 export type CreatorLink = {
   firstCreatorId: string;
   secondCreatorId: string;
-  source: "manual" | "jev";
+  source: "manual" | typeof DECISION_MODEL_SOURCE;
 };
 
 export type CreatorComparison = {
@@ -330,7 +332,7 @@ export const LiveEventSchema = z.object({
 export type LiveEvent = z.infer<typeof LiveEventSchema>;
 
 // =============================================================================
-// Profile, Personal Preferences & Workspace Configuration (Meshory / PrintStash / Manyfold)
+// Profile, Personal Preferences & Workspace Configuration
 // =============================================================================
 
 export const UserPreferencesSchema = z.object({
@@ -399,7 +401,35 @@ export type WorkspaceProviderKeyTest = {
   status: "valid" | "rejected" | "unavailable" | "missing" | "unreadable";
 };
 
-export const WorkspaceSettingsSchema = z.object({
+// Workspace rows and v1 clients can still use the original consent names.
+const legacyConsentKeys = {
+  aiThumbnailMatchingEnabled: "jevThumbnailMatchingEnabled",
+  aiCreatorMatchingEnabled: "jevCreatorMatchingEnabled",
+  aiPackClassificationEnabled: "jevPackClassificationEnabled",
+  aiLicenseTriageEnabled: "jevLicenseTriageEnabled",
+} as const;
+type ConsentKey = keyof typeof legacyConsentKeys;
+
+export function decisionModelEnabled(settings: Record<string, unknown> | undefined, key: ConsentKey) {
+  if (settings?.aiEnabled !== true) return false;
+  return settings[Object.hasOwn(settings, key) ? key : legacyConsentKeys[key]] === true;
+}
+
+function normalizeConsentKeys(settings: Record<string, unknown>) {
+  const result = { ...settings };
+  for (const [key, legacy] of Object.entries(legacyConsentKeys)) {
+    if (!Object.hasOwn(result, key) && Object.hasOwn(result, legacy)) result[key] = result[legacy];
+    delete result[legacy];
+  }
+  return result;
+}
+
+export function workspaceSettingsForV1(settings: WorkspaceSettings) {
+  const aliases = Object.entries(legacyConsentKeys).map(([key, legacy]) => [legacy, settings[key as ConsentKey]]);
+  return { ...settings, ...Object.fromEntries(aliases) };
+}
+
+const workspaceFields = z.object({
   description: z.string().max(1000).default(""),
   publicCatalogEnabled: z.boolean().default(false),
   defaultLicenseSpdx: z.string().max(64).default("UNKNOWN"),
@@ -413,17 +443,24 @@ export const WorkspaceSettingsSchema = z.object({
   aiProvider: AiProviderSchema.default("none"),
   aiBaseUrl: z.string().max(500).default("http://localhost:11434/v1"),
   aiVisionEnabled: z.boolean().default(false),
-  jevThumbnailMatchingEnabled: z.boolean().default(false),
-  jevCreatorMatchingEnabled: z.boolean().default(false),
-  jevPackClassificationEnabled: z.boolean().default(false),
-  jevLicenseTriageEnabled: z.boolean().default(false),
+  aiThumbnailMatchingEnabled: z.boolean().default(false),
+  aiCreatorMatchingEnabled: z.boolean().default(false),
+  aiPackClassificationEnabled: z.boolean().default(false),
+  aiLicenseTriageEnabled: z.boolean().default(false),
   aiVisionProvider: AiVisionProviderSchema.default("ollama"),
   aiVisionModel: z.string().max(120).default("llava:13b"),
   aiEmbeddingModel: z.string().max(120).default(SEARCH_EMBEDDING_DEFAULT_MODELS.ollama),
 });
+export const WorkspaceSettingsSchema = z.record(z.string(), z.unknown()).transform(normalizeConsentKeys).pipe(workspaceFields);
 export type WorkspaceSettings = z.infer<typeof WorkspaceSettingsSchema>;
 
-export const UpdateWorkspaceSettingsSchema = WorkspaceSettingsSchema.partial().extend({
+// Remove defaults before partial() so a PATCH never resets omitted consents.
+type Fields = typeof workspaceFields.shape;
+const patchFields = Object.fromEntries(
+  Object.entries(workspaceFields.shape).map(([key, field]) => [key, field.removeDefault()]),
+) as { [K in keyof Fields]: ReturnType<Fields[K]["removeDefault"]> };
+
+const workspacePatch = z.object(patchFields).partial().extend({
   workspaceName: z.string().min(1).max(120).optional(),
   workspaceSlug: z
     .string()
@@ -434,6 +471,16 @@ export const UpdateWorkspaceSettingsSchema = WorkspaceSettingsSchema.partial().e
   aiApiKey: z.string().max(500).optional(),
   clearAiApiKey: z.boolean().optional(),
 });
+export const UpdateWorkspaceSettingsSchema = z.record(z.string(), z.unknown())
+  .superRefine((input, ctx) => {
+    // A client can echo both names from a GET. Never silently discard a revocation.
+    for (const [key, legacy] of Object.entries(legacyConsentKeys)) {
+      if (Object.hasOwn(input, key) && Object.hasOwn(input, legacy) && input[key] !== input[legacy]) {
+        ctx.addIssue({ code: "custom", path: [key], message: "Conflicting permissions. Send only one name for this permission." });
+      }
+    }
+  })
+  .transform(normalizeConsentKeys).pipe(workspacePatch);
 export type UpdateWorkspaceSettingsInput = z.infer<typeof UpdateWorkspaceSettingsSchema>;
 
 export const DuplicateThumbnailPairSchema = z.tuple([z.string().uuid(), z.string().uuid()])

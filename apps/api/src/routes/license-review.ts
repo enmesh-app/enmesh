@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
-import type { LicenseDocument, LicenseReview } from "@enmesh/shared";
+import { decisionModelEnabled, type LicenseDocument, type LicenseReview } from "@enmesh/shared";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -23,7 +23,7 @@ async function enabled(tx: OrgTx, principal: AuthPrincipal) {
     principal.orgRole === "viewer" || !hasRequiredScopes(principal, ["write", "catalog:write"], "any")) return false;
   const [row] = await tx.select({ settings: workspaceSettings.settingsJson }).from(workspaceSettings)
     .where(eq(workspaceSettings.orgId, principal.orgId));
-  return row?.settings.aiEnabled === true && row.settings.jevLicenseTriageEnabled === true;
+  return decisionModelEnabled(row?.settings, "aiLicenseTriageEnabled");
 }
 
 function eligible(orgId: string) {
@@ -81,7 +81,7 @@ licenseRoutes.post("/:id/license-review", async c => {
       .where(filter);
     return row;
   });
-  if (resolved === "disabled") return c.json({ error: "Jev license review is unavailable for this workspace." }, 403);
+  if (resolved === "disabled") return c.json({ error: "License review is unavailable for this workspace." }, 403);
   if (!resolved) return c.json({ error: "Document not found." }, 404);
   const { entry, source } = resolved;
   const content = await readDocument(entry, source).catch(() => null);
@@ -104,7 +104,7 @@ licenseRoutes.post("/:id/license-review", async c => {
     result = await triageLicenseDocument(config.typesafe, content.text);
   } catch (error) {
     if (!(error instanceof TypeSafeApiError)) throw error;
-    return c.json({ error: "Jev could not review this document. Retry or review the terms manually." }, 502);
+    return c.json({ error: "The decision model did not return a review. Try again or review the terms manually." }, 502);
   }
   const document = describeDocument(entry);
   const { requestPayload, answers, triage } = result;

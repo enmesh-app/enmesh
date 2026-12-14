@@ -29,8 +29,8 @@ Add quantities, choose a batch, and export a checklist.
 
 Hub uses text search by default.
 You can add [thumbnail captions and semantic search](/docs/search-syntax/) in your workspace.
-Caption providers include Ollama and OpenAI-compatible endpoints.
-Jev can suggest metadata, compare thumbnails, or help review license text.
+A decision model compares choices and suggests a result.
+It can suggest metadata, compare thumbnails, or help you review license terms.
 Review suggestions before you change rights.
 You can still edit records by hand.
 

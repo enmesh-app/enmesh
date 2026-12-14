@@ -84,7 +84,7 @@ interface Props {
 const FILAMENT_SWATCHES = [
   { name: "Anodized Teal", hex: "#2dd4bf" },
   { name: "Signal Blue", hex: "#3b82f6" },
-  { name: "Prusa Orange", hex: "#f97316" },
+  { name: "Signal Orange", hex: "#f97316" },
   { name: "Matte Slate", hex: "#94a3b8" },
   { name: "Sage Green", hex: "#10b981" },
   { name: "Amber Gold", hex: "#f59e0b" },
@@ -367,8 +367,7 @@ function ProfileSection({ onNotify }: { onNotify: (m: string) => void }) {
           <CardHeader>
             <CardTitle>Change Password</CardTitle>
             <CardDescription>
-              Update your local Better Auth password. Reverse-proxy SSO accounts manage credentials
-              in their identity provider.
+              Change your Hub password here. If you use single sign-on, change it with your identity provider.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -410,7 +409,7 @@ function ProfileSection({ onNotify }: { onNotify: (m: string) => void }) {
 }
 
 // =============================================================================
-// 2. Personal Preferences & 3D Viewer Defaults (Meshory-inspired)
+// 2. Personal Preferences & 3D Viewer Defaults
 // =============================================================================
 
 function PreferencesSection({ onNotify }: { onNotify: (m: string) => void }) {
@@ -445,8 +444,7 @@ function PreferencesSection({ onNotify }: { onNotify: (m: string) => void }) {
           Preferences &amp; 3D Viewer
         </h2>
         <p className="text-xs text-muted-foreground mt-1">
-          Tailor catalog density, default desktop slicer handoff, measurement units, and Three.js
-          viewport behavior.
+          Choose the catalog layout, default slicer, measurement units, and 3D viewer controls.
         </p>
       </div>
 
@@ -683,7 +681,7 @@ function PreferencesSection({ onNotify }: { onNotify: (m: string) => void }) {
 }
 
 // =============================================================================
-// 3. Workspace General, Visibility (Manyfold-inspired) & Members
+// 3. Workspace General, Visibility & Members
 // =============================================================================
 
 function WorkspaceSection({
@@ -752,8 +750,7 @@ function WorkspaceSection({
           Workspace &amp; Access
         </h2>
         <p className="text-xs text-muted-foreground mt-1">
-          Strict PostgreSQL RLS tenant isolation keeps each workspace’s catalog, licenses, and
-          storage sources completely separate.
+          Each workspace has its own catalog, licenses, and storage locations.
         </p>
       </div>
 
@@ -828,8 +825,7 @@ function WorkspaceSection({
                   Allow read-only catalog sharing links
                 </span>
                 <span className="text-[11px] text-muted-foreground">
-                  Manyfold-style opt-in visibility for sharing specific Model Sets without exposing
-                  private NAS paths.
+                  Share selected Model Sets without revealing private NAS paths.
                 </span>
               </div>
               <Switch
@@ -1289,7 +1285,7 @@ function LibrariesScannerSection({
           Libraries &amp; Scanner
         </h2>
         <p className="text-xs text-muted-foreground mt-1">
-          Attach read-only NAS folders (never modified) alongside S3/R2 buckets and your writable
+          Attach read-only NAS folders (never modified) alongside S3-compatible buckets and your writable
           Managed Inbox.
         </p>
       </div>
@@ -1391,7 +1387,7 @@ function LibrariesScannerSection({
                     <SelectGroup>
                       <SelectItem value="local_ro">Local / NAS Volume (Read-Only)</SelectItem>
                       <SelectItem value="local_rw">Local Writable Folder</SelectItem>
-                      <SelectItem value="s3">S3 / Cloudflare R2 Bucket</SelectItem>
+                      <SelectItem value="s3">S3-compatible bucket</SelectItem>
                     </SelectGroup>
                   </SelectContent>
                 </Select>
@@ -1592,7 +1588,7 @@ function LibrariesScannerSection({
 }
 
 // =============================================================================
-// 5. AI Tagging & Semantic Search (BYOK + Local Ollama)
+// 5. AI & Semantic Search
 // =============================================================================
 
 function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
@@ -1606,10 +1602,10 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
   const [aiProvider, setAiProvider] = useState<AiProvider>("ollama");
   const [aiBaseUrl, setAiBaseUrl] = useState("http://localhost:11434/v1");
   const [aiVisionEnabled, setAiVisionEnabled] = useState(false);
-  const [jevThumbnailMatchingEnabled, setJevThumbnailMatchingEnabled] = useState(false);
-  const [jevCreatorMatchingEnabled, setJevCreatorMatchingEnabled] = useState(false);
-  const [jevPackClassificationEnabled, setJevPackClassificationEnabled] = useState(false);
-  const [jevLicenseTriageEnabled, setJevLicenseTriageEnabled] = useState(false);
+  const [aiThumbnailMatchingEnabled, setAiThumbnailMatchingEnabled] = useState(false);
+  const [aiCreatorMatchingEnabled, setAiCreatorMatchingEnabled] = useState(false);
+  const [aiPackClassificationEnabled, setAiPackClassificationEnabled] = useState(false);
+  const [aiLicenseTriageEnabled, setAiLicenseTriageEnabled] = useState(false);
   const [aiVisionProvider, setAiVisionProvider] = useState<AiVisionProvider>("ollama");
   const [aiVisionModel, setAiVisionModel] = useState("llava:13b");
   const [aiEmbeddingModel, setAiEmbeddingModel] = useState<string>(SEARCH_EMBEDDING_DEFAULT_MODELS.ollama);
@@ -1625,10 +1621,10 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
       setAiProvider(s.aiProvider === "none" ? "ollama" : s.aiProvider);
       setAiBaseUrl(s.aiBaseUrl);
       setAiVisionEnabled(s.aiVisionEnabled);
-      setJevThumbnailMatchingEnabled(s.jevThumbnailMatchingEnabled);
-      setJevCreatorMatchingEnabled(s.jevCreatorMatchingEnabled);
-      setJevPackClassificationEnabled(s.jevPackClassificationEnabled);
-      setJevLicenseTriageEnabled(s.jevLicenseTriageEnabled);
+      setAiThumbnailMatchingEnabled(s.aiThumbnailMatchingEnabled);
+      setAiCreatorMatchingEnabled(s.aiCreatorMatchingEnabled);
+      setAiPackClassificationEnabled(s.aiPackClassificationEnabled);
+      setAiLicenseTriageEnabled(s.aiLicenseTriageEnabled);
       setAiVisionProvider(s.aiVisionProvider);
       setAiVisionModel(s.aiVisionModel);
       setAiEmbeddingModel(s.aiEmbeddingModel);
@@ -1642,10 +1638,10 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
         aiProvider: aiEnabled ? aiProvider : "none",
         aiBaseUrl,
         aiVisionEnabled,
-        jevThumbnailMatchingEnabled,
-        jevCreatorMatchingEnabled,
-        jevPackClassificationEnabled,
-        jevLicenseTriageEnabled,
+        aiThumbnailMatchingEnabled,
+        aiCreatorMatchingEnabled,
+        aiPackClassificationEnabled,
+        aiLicenseTriageEnabled,
         aiVisionProvider,
         aiVisionModel,
         aiEmbeddingModel,
@@ -1719,7 +1715,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
     <>
       <div>
         <h2 className="text-lg font-semibold tracking-tight text-foreground">
-          AI Tagging &amp; Semantic Search
+          AI &amp; Semantic Search
         </h2>
         <p className="text-xs text-muted-foreground mt-1">
           Full-text search works without AI. An optional search index helps Relevance find related names and paths.
@@ -1766,7 +1762,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectItem value="ollama">Local Ollama (Private)</SelectItem>
+                    <SelectItem value="ollama">Ollama</SelectItem>
                     <SelectItem value="openrouter">OpenRouter (BYOK)</SelectItem>
                     <SelectItem value="openai">OpenAI (BYOK)</SelectItem>
                     <SelectItem value="anthropic">Anthropic (BYOK)</SelectItem>
@@ -1786,7 +1782,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
               />
             </Field>}
 
-            <Field label="Text embedding model (pgvector)">
+            <Field label="Text embedding model">
               <Input
                 aria-label="Text embedding model"
                 spellCheck={false}
@@ -1885,15 +1881,15 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
         <CardContent>
           <div className="flex items-center justify-between gap-4">
             <div>
-              <CardTitle>Jev thumbnail matching</CardTitle>
+              <CardTitle>Thumbnail matching</CardTitle>
               <CardDescription>
-                Allow duplicate review to send two selected previews to TypeSafe on request. The server requires a TypeSafe API key.
+                Send two selected previews and their geometry match details to TypeSafe when you request a comparison.
               </CardDescription>
             </div>
             <Switch
-              aria-label="Enable Jev thumbnail matching"
-              checked={jevThumbnailMatchingEnabled}
-              onCheckedChange={setJevThumbnailMatchingEnabled}
+              aria-label="Enable thumbnail matching"
+              checked={aiThumbnailMatchingEnabled}
+              onCheckedChange={setAiThumbnailMatchingEnabled}
               disabled={!aiEnabled || !canManageAi}
             />
           </div>
@@ -1901,15 +1897,15 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
         <CardContent>
           <div className="flex items-center justify-between gap-4">
             <div>
-              <CardTitle>Jev creator matching</CardTitle>
+              <CardTitle>Creator matching</CardTitle>
               <CardDescription>
                 Allow TypeSafe to compare names and supported platform profiles for selected creators.
               </CardDescription>
             </div>
             <Switch
-              aria-label="Enable Jev creator matching"
-              checked={jevCreatorMatchingEnabled}
-              onCheckedChange={setJevCreatorMatchingEnabled}
+              aria-label="Enable creator matching"
+              checked={aiCreatorMatchingEnabled}
+              onCheckedChange={setAiCreatorMatchingEnabled}
               disabled={!aiEnabled || !canManageAi}
             />
           </div>
@@ -1917,15 +1913,15 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
         <CardContent>
           <div className="flex items-center justify-between gap-4">
             <div>
-              <CardTitle>Jev pack classification</CardTitle>
+              <CardTitle>Pack classification</CardTitle>
               <CardDescription>
                 Send names, relative paths, and up to six rendered previews from a Model Set page to TypeSafe on request.
               </CardDescription>
             </div>
             <Switch
-              aria-label="Enable Jev pack classification"
-              checked={jevPackClassificationEnabled}
-              onCheckedChange={setJevPackClassificationEnabled}
+              aria-label="Enable pack classification"
+              checked={aiPackClassificationEnabled}
+              onCheckedChange={setAiPackClassificationEnabled}
               disabled={!aiEnabled || !canManageAi}
             />
           </div>
@@ -1933,16 +1929,16 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
         <CardContent>
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0 [overflow-wrap:anywhere]">
-              <CardTitle>Jev license review</CardTitle>
+              <CardTitle>License review</CardTitle>
               <CardDescription>
                 Send passages, links, and dates to TypeSafe when you request a review. Hub saves the request and answers.
                 The server requires a TypeSafe key and <code>ENMESH_TYPESAFE_LICENSE_TRIAGE=true</code>.
               </CardDescription>
             </div>
             <Switch
-              aria-label="Enable Jev license review"
-              checked={jevLicenseTriageEnabled}
-              onCheckedChange={setJevLicenseTriageEnabled}
+              aria-label="Enable license review"
+              checked={aiLicenseTriageEnabled}
+              onCheckedChange={setAiLicenseTriageEnabled}
               disabled={!aiEnabled || !canManageAi}
             />
           </div>
@@ -1954,7 +1950,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
             </Badge>
           </div>
           <Button size="sm" onClick={() => saveAi.mutate()} disabled={!canManageAi || saveAi.isPending || (aiEnabled && aiVisionEnabled && !aiVisionModel.trim())}>
-            {saveAi.isPending ? "Saving…" : "Save AI Config"}
+            {saveAi.isPending ? "Saving…" : "Save AI settings"}
           </Button>
         </CardFooter>
       </Card>
@@ -1987,7 +1983,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
 }
 
 // =============================================================================
-// 6. Connected Suite & Fleet Integrations (Printbuddy, Enmesh Studio, Spoolman)
+// 6. Integrations
 // =============================================================================
 
 function IntegrationsSection({ onNotify }: { onNotify: (m: string) => void }) {
@@ -2006,7 +2002,7 @@ function IntegrationsSection({ onNotify }: { onNotify: (m: string) => void }) {
     mutationFn: () =>
       api.createIntegration({
         kind,
-        name: name || (kind === "printbuddy" ? "Printbuddy Fleet" : kind === "enmesh_studio" ? "Enmesh Studio" : "Custom Webhook"),
+        name: name || (kind === "printbuddy" ? "Printbuddy" : kind === "enmesh_studio" ? "Enmesh Studio" : "Custom Webhook"),
         baseUrl,
         apiKey: apiKey || undefined,
         enabled: true,
@@ -2137,7 +2133,7 @@ function IntegrationsSection({ onNotify }: { onNotify: (m: string) => void }) {
               <Field label="Display name">
                 <Input
                   required
-                  placeholder="Workshop Printbuddy…"
+                  placeholder="Workshop server…"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
@@ -2149,7 +2145,7 @@ function IntegrationsSection({ onNotify }: { onNotify: (m: string) => void }) {
                   type="url"
                   required
                   spellCheck={false}
-                  placeholder="https://printbuddy.home.arpa…"
+                  placeholder="https://workshop.example.com"
                   value={baseUrl}
                   onChange={(e) => setBaseUrl(e.target.value)}
                 />
@@ -2176,12 +2172,16 @@ function IntegrationsSection({ onNotify }: { onNotify: (m: string) => void }) {
           </CardFooter>
         </form>
       </Card>
+      <p className="text-xs text-muted-foreground">
+        Enmesh is an independent project. Third-party trademarks belong to their respective owners.{" "}
+        <a className="underline" href="https://enmesh.app/#trademarks" target="_blank" rel="noreferrer">Trademark notice</a>
+      </p>
     </>
   );
 }
 
 // =============================================================================
-// 7. Scoped Revocable API Keys (Enmesh Capture, Printbuddy, Studio, MCP)
+// 7. Workspace API keys
 // =============================================================================
 
 function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
@@ -2200,7 +2200,7 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
         capture: [CAPTURE_SCOPE],
         captureProjects: [CAPTURE_SCOPE, CAPTURE_PROJECTS_SCOPE],
         read_only: ["read"],
-        studio_upload: ["upload", "write"],
+        write_upload: ["upload", "write"],
         read_write: ["read", "write", "upload"],
       };
       return api.createApiKey(name, presets[scopePreset]!);
@@ -2230,8 +2230,7 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
       <div>
         <h2 className="text-lg font-semibold tracking-tight text-foreground">API Keys</h2>
         <p className="text-xs text-muted-foreground mt-1">
-          Issue workspace-scoped <code>enm_</code> tokens for Enmesh Capture, Printbuddy browse/pull,
-          Enmesh Studio revision ingest, or MCP clients.
+          Choose the permissions each application needs in this workspace. Hub keys start with <code>enm_</code>.
         </p>
       </div>
 
@@ -2294,8 +2293,8 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
                     <SelectItem value="capture">Enmesh Capture only</SelectItem>
                     <SelectItem value="captureProjects">Enmesh Capture with project search</SelectItem>
                     <SelectItem value="nas">NAS sync only</SelectItem>
-                    <SelectItem value="studio_upload">Studio Upload (Manyfold &amp; Ingest)</SelectItem>
-                    <SelectItem value="read_only">Read Only (Printbuddy Browse)</SelectItem>
+                    <SelectItem value="write_upload">Write &amp; Upload</SelectItem>
+                    <SelectItem value="read_only">Read Only</SelectItem>
                   </SelectGroup>
                 </SelectContent>
               </Select>

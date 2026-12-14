@@ -54,22 +54,25 @@ export function PackRolesDialog({ orgId, id, name, onClose }: {
           <p role="alert" className="text-sm text-destructive">{(query.error ?? suggest.error ?? save.error)?.message}</p>
         )}
         {suggest.data?.status === "unavailable" && (
-          <p role="status" className="text-sm">Jev is unavailable. You can still use local suggestions or set roles by hand.</p>
+          <p role="status" className="text-sm">The decision model is unavailable. You can still use local suggestions or set roles by hand.</p>
         )}
         {suggest.data?.status === "not_needed" && (
-          <p role="status" className="text-sm">This page has no ambiguous model files for Jev to review.</p>
+          <p role="status" className="text-sm">No files on this page need a second review.</p>
         )}
         {query.data?.canEdit && members.length > 0 && (
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" disabled={pending || !hints.length} onClick={() => {
               setDraft([...draft, ...hints.flatMap(row => row.suggestion ? [{ id: row.id, revision: row.revision, role: row.suggestion.role }] : [])]);
             }}>Use suggested roles</Button>
-            {query.data.jevEnabled && (
+            {query.data.modelEnabled && (
               <Button variant="outline" size="sm" disabled={pending} onClick={() => suggest.mutate()}>
-                {suggest.isPending ? "Asking Jev…" : "Suggest roles with Jev"}
+                {suggest.isPending ? "Reviewing files…" : "Suggest roles with AI"}
               </Button>
             )}
           </div>
+        )}
+        {query.data?.modelEnabled && members.length > 0 && (
+          <p className="text-xs text-muted-foreground">For AI suggestions, Hub sends file names, relative paths, and up to six previews to TypeSafe.</p>
         )}
         {members.length > 0 && (
           <ul className="min-h-0 overflow-y-auto divide-y divide-border">
@@ -84,7 +87,7 @@ export function PackRolesDialog({ orgId, id, name, onClose }: {
                     <p className="break-all text-xs text-muted-foreground">{row.path}</p>
                     {row.suggestion && !changed && (
                       <p className="text-xs text-muted-foreground">
-                        {PACK_ROLE_LABELS[row.suggestion.role]} · {row.suggestion.source === "jev" ? "Jev" : "Local rules"}
+                        {PACK_ROLE_LABELS[row.suggestion.role]} · {row.suggestion.source === "rules" ? "Local rules" : "Decision model"}
                       </p>
                     )}
                   </div>

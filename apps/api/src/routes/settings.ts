@@ -8,6 +8,7 @@ import {
   UpdateWorkspaceSettingsSchema,
   UserPreferencesSchema,
   WorkspaceSettingsSchema,
+  workspaceSettingsForV1,
   WorkspaceCaptionProviderSchema,
 } from "@enmesh/shared";
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
@@ -209,7 +210,7 @@ settingsRoutes.get("/settings/workspace", async (c) => {
   return c.json({
     workspace: org,
     role: orgRole,
-    settings,
+    settings: workspaceSettingsForV1(settings),
     aiApiKeyConfigured: Boolean(row?.aiApiKeySecret),
     members,
   });
@@ -287,7 +288,7 @@ settingsRoutes.patch("/settings/workspace", async (c) => {
 
   return c.json({
     workspace: org,
-    settings: result.settings,
+    settings: workspaceSettingsForV1(result.settings),
     aiApiKeyConfigured: result.aiApiKeyConfigured,
   });
 });

@@ -5,7 +5,7 @@ import { api } from "../lib/api.js";
 
 function summary(review: LicenseReview) {
   if (review.reason === "conflicting_terms") return "The terms conflict. Keep rights unverified until you resolve the conflict.";
-  if (review.reason === "no_license_terms") return "Jev found no clear license terms in these passages.";
+  if (review.reason === "no_license_terms") return "The decision model found no clear license terms in these passages.";
   if (review.usageRights === "unverified") return "The evidence is unclear. Review the original document.";
   if (review.reason === "commercial_requires_confirmation") return "Possible commercial grant. Confirm that it covers this model and your membership before you save.";
   return review.usageRights === "personal_only" ? "Suggested restriction: Personal use only." : "Possible third-party exclusive rights.";
@@ -43,8 +43,8 @@ export function LicenseReviewPanel({ documents }: { documents: LicenseDocument[]
         <div key={doc.id} className="flex flex-wrap items-center justify-between gap-2">
           <span className="min-w-0 font-mono text-muted-foreground">{doc.path}</span>
           <Button type="button" size="sm" variant="outline" disabled={review.isPending}
-            aria-label={`Review ${doc.path} with Jev`} onClick={() => review.mutate(doc.id)}>
-            {review.isPending && review.variables === doc.id ? "Reviewing…" : "Review with Jev"}
+            aria-label={`Review license terms in ${doc.path}`} onClick={() => review.mutate(doc.id)}>
+            {review.isPending && review.variables === doc.id ? "Reviewing…" : "Review license terms"}
           </Button>
         </div>
       ))}

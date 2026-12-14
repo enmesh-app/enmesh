@@ -432,11 +432,11 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
     expect(stage1AfterReplace[0]!.items.map((i) => i.relativePath)).not.toContain("s1/copy1.stl");
   });
 
-  it("supports optional TypeSafe Jev multimodal duplicate triage before merge prompts", async () => {
+  it("supports optional multimodal duplicate triage before merge prompts", async () => {
     const mockFetch = async () =>
       new Response(
         JSON.stringify({
-          model: "jev-system-one",
+          model: "fixture-model",
           answers: {
             relationship: {
               type: "choice",
@@ -458,7 +458,7 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
       {
         apiKey: "test-key",
         baseUrl: "https://api.typesafe.ai",
-        model: "jev-system-one",
+        model: "fixture-model",
         rerankEnabled: false,
         licenseTriageEnabled: false,
       },
@@ -501,7 +501,7 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
       {
         apiKey: "test-key",
         baseUrl: "https://api.typesafe.ai",
-        model: "jev-system-one",
+        model: "fixture-model",
         rerankEnabled: false,
         licenseTriageEnabled: false,
       },
@@ -602,7 +602,7 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
   });
 
   it("uses two opted-in previews for a shortlisted pair and leaves the group unchanged", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "enmesh-jev-previews-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "enmesh-match-previews-"));
     const previous = { derivativesDir: config.derivativesDir, typesafe: { ...config.typesafe } };
     config.derivativesDir = root;
     Object.assign(config.typesafe, { apiKey: "fixture-key", baseUrl: "https://api.typesafe.ai" });
@@ -611,8 +611,8 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
     const c = crypto.randomUUID();
     const groupId = crypto.randomUUID();
     const key = (id: string, ext: string) => `thumbnails/${orgAId}/${id}.${ext}`;
-    const toggle = (jevThumbnailMatchingEnabled: boolean, aiEnabled = true) => withOrgTx(orgAId, tx => {
-      const settingsJson = { aiEnabled, jevThumbnailMatchingEnabled };
+    const toggle = (aiThumbnailMatchingEnabled: boolean, aiEnabled = true) => withOrgTx(orgAId, tx => {
+      const settingsJson = { aiEnabled, aiThumbnailMatchingEnabled };
       return tx.insert(workspaceSettings).values({ orgId: orgAId, settingsJson })
         .onConflictDoUpdate({ target: workspaceSettings.orgId, set: { settingsJson } });
     });
@@ -653,7 +653,7 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
       await sharp({ create: { width: 300, height: 300, channels: 3, background: "#ff0000" } }).png().toFile(path.join(root, key(a, "png")));
       await sharp({ create: { width: 300, height: 300, channels: 3, background: "#00ff00" } }).webp().toFile(path.join(root, key(b, "webp")));
       await withOrgTx(orgAId, async tx => {
-        const [source] = await tx.insert(storageSources).values({ orgId: orgAId, name: "Jev fixture", kind: "local_ro", configJson: { rootPath: "/unused" } }).returning();
+        const [source] = await tx.insert(storageSources).values({ orgId: orgAId, name: "Thumbnail fixture", kind: "local_ro", configJson: { rootPath: "/unused" } }).returning();
         await tx.insert(fileEntries).values([a, b, c].map((id, index) => ({
           id, orgId: orgAId, storageSourceId: source!.id, filename: `private-${index}.stl`, relativePath: `private/${index}.stl`,
           category: "mesh", format: "stl", sha256: `fixture-${index}`, thumbnailKey: key(id, index === 1 ? "webp" : "png"),
@@ -670,7 +670,7 @@ describe.skipIf(!dbReady)("7-stage geometry dedup pipeline & RLS (#41)", () => {
       expect((await assess([a, b])).status).toBe(403);
       await toggle(true);
       await withOrgTx(orgBId, tx => tx.insert(workspaceSettings).values({
-        orgId: orgBId, settingsJson: { aiEnabled: true, jevThumbnailMatchingEnabled: true },
+        orgId: orgBId, settingsJson: { aiEnabled: true, aiThumbnailMatchingEnabled: true },
       }));
       expect((await assess([a, b], tokenB)).status).toBe(409);
       expect((await assess([a, a])).status).toBe(400);

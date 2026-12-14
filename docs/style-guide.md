@@ -56,6 +56,10 @@ Enmesh pairs high data density with clean, low-noise industrial surfaces.
 - Explain compatibility limits where readers choose a device or tool. Distinguish tests with simulators from tests on physical devices.
 - Distinguish the three rights dimensions (`Owned`, `Commercial License Held`, `Personal Use Only`, `Third-Party Exclusive`, `Unverified`) rather than using vague labels.
 - Refer to external tools (SolidCraft, OrcaSlicer, Bambu Studio, PrusaSlicer, Cura, FreeCAD, Manyfold, Printbuddy, Spoolman) as independent projects integrated over CLI or open HTTP APIs. Never call them partners.
+- Name features, controls, and code identifiers for the task they perform. Use “decision model” for a model that evaluates specific choices.
+- Use provider names for setup, data transfers, and compatibility.
+- Preserve protocol names, existing client contracts, model identifiers, and credits. Keep provider details in the integration code.
+- Include the [trademark notice](../README.md#trademarks-and-independence) in public guides and product READMEs.
 - Follow [CONTRIBUTING.md](../CONTRIBUTING.md#conventional-commits) for commit messages and PR titles.
 
 ## 6. Optional AI
@@ -64,7 +68,7 @@ Keep AI off by default. If AI is off, unavailable, or unconfigured, keep core wo
 
 Support Ollama and OpenAI-compatible endpoints for generation tasks that use a shared API. Make the endpoint and model choice explicit. Require separate workspace consent before sending thumbnails to a model.
 
-Use Jev-style decision models for bounded tasks such as comparing two candidate thumbnails. A decision model returns an advisory result in a set format. The application applies its own permissions and rules before it changes data. If the model is off or unavailable, keep a manual review path.
+Use decision models for bounded tasks such as comparing two candidate thumbnails. A decision model returns an advisory result in a set format. The application applies its own permissions and rules before it changes data. If the model is off or unavailable, keep a manual review path.
 
 ## 7. Maker workflows
 

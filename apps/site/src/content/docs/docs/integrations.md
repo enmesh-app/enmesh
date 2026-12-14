@@ -1,5 +1,5 @@
 ---
-title: Printer, Inventory, Printbuddy, and Studio Integrations
+title: Connect printers, inventory, and applications
 description: Connect Hub to Studio and Printbuddy. Read printer status and import Spoolman inventory.
 ---
 
@@ -20,7 +20,7 @@ A revision can include `model.sc`, `model.step`, `model.stl`, `program.json`, me
 Use `Idempotency-Key: enmesh-rev:{project_id}:{revision_id}` to prevent duplicate uploads.
 
 Hub also supports the Manyfold v0 API.
-Studio uses the `/upload` and `/models` routes with a key that includes the `upload` and `write` scopes.
+For the `/upload` and `/models` routes, select **Write & Upload**. This grants the `write` and `upload` scopes.
 
 ## 2. Desktop Slicer Handoffs
 
@@ -77,7 +77,7 @@ Use [Print Queue](/docs/print-queue/) to plan batches and export checklists. To 
 
 Model Context Protocol (MCP) lets an external tool read your catalog. Set the MCP client to use Streamable HTTP at `/api/v1/mcp` on the Hub address. Use the hostname from `APP_ORIGIN` or a loopback address.
 
-Create a workspace key with the `read` scope under `Settings` → `API Keys`. Send it in the `Authorization: Bearer` or `X-API-Key` header. The key limits requests to its workspace.
+In **Settings → API Keys**, select **Read Only** for the `read` scope. Send it in the `Authorization: Bearer` or `X-API-Key` header. The key limits requests to its workspace.
 
 - Use `search_models` to find visible files or Model Sets. File searches accept catalog filters.
 - Use `get_model_details` with an ID and kind from search. It returns geometry, plate, and rights metadata for a file. For a Model Set, it returns rights and a page of visible members.

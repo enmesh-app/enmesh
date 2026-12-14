@@ -117,6 +117,19 @@ describe("SettingsView forms and Radix primitives", () => {
     });
   });
 
+  it.each([
+    ["Read Only", ["read"]],
+    ["Write & Upload", ["upload", "write"]],
+  ] as const)("grants the permissions named by %s", async (label, scopes) => {
+    const user = userEvent.setup();
+    renderSettings("api-keys");
+    await user.type(screen.getByLabelText("Key label"), "Workshop");
+    await user.click(screen.getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: label }));
+    await user.click(screen.getByRole("button", { name: "Create API Key" }));
+    await waitFor(() => expect(mockFns.createApiKey).toHaveBeenCalledWith("Workshop", scopes));
+  });
+
   it("creates a dedicated NAS key with a library label", async () => {
     const user = userEvent.setup();
     renderSettings("api-keys");
@@ -134,8 +147,8 @@ describe("SettingsView forms and Radix primitives", () => {
     renderSettings("integrations", onNotify);
 
     expect(document.querySelectorAll("select:not([aria-hidden='true'])")).toHaveLength(0);
-    await user.type(screen.getByPlaceholderText("Workshop Printbuddy…"), "Workshop Printbuddy");
-    await user.type(screen.getByPlaceholderText("https://printbuddy.home.arpa…"), "http://localhost:8000");
+    await user.type(screen.getByPlaceholderText("Workshop server…"), "Workshop Printbuddy");
+    await user.type(screen.getByPlaceholderText("https://workshop.example.com"), "http://localhost:8000");
     await user.click(screen.getByRole("button", { name: "Save Integration" }));
 
     await waitFor(() => {

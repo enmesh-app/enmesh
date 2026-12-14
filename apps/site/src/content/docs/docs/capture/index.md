@@ -77,7 +77,7 @@ Review the [license terms](/docs/rights-and-licensing/) before you record commer
 ## Optional metadata suggestions
 
 Capture can read page details without AI.
-Follow the [server setup guide](https://github.com/enmesh-app/enmesh/tree/main/apps/extension#enable-jev-suggestions) to enable Jev suggestions.
+Follow the [server setup guide](https://github.com/enmesh-app/enmesh/tree/main/apps/extension#enable-metadata-suggestions) to enable **Suggest metadata**.
 When you request suggestions, Hub sends candidate titles, creator names, and their locations on the page to TypeSafe.
 
 ## Save a Printables section

@@ -11,7 +11,7 @@ export const SearchQueryASTSchema = z.object({
 export type SearchQueryAST = z.infer<typeof SearchQueryASTSchema>;
 
 /**
- * Parses Meshory-style search query syntax into a structured AST.
+ * Parses catalog search syntax into a structured AST.
  * Supported tokens:
  * - Free-text terms and quoted phrases ("gridfinity bin")
  * - `format:3mf`, `-format:gcode`
