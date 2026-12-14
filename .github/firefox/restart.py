@@ -10,10 +10,13 @@ import time
 import uuid
 
 
-def start(profile, url, install=None):
+FIREFOX = os.getenv("FIREFOX", "firefox")
+
+
+def install(profile, package):
     firefox = subprocess.Popen([
-        os.getenv("FIREFOX", "firefox"), "--headless", "--no-remote",
-        "--profile", str(profile), "--marionette", url,
+        FIREFOX, "--headless", "--no-remote",
+        "--profile", str(profile), "--marionette", "about:blank",
     ])
     try:
         for _ in range(150):
@@ -50,22 +53,33 @@ def start(profile, url, install=None):
             receive()
             session = call("WebDriver:NewSession", capabilities={"alwaysMatch": {}})
             print("Firefox", session["capabilities"]["browserVersion"])
-            if install:
-                call("Addon:Install", path=str(install.resolve()), temporary=False)
-            else:
-                for _ in range(50):
-                    if call("WebDriver:GetTitle")["value"] == "Enmesh Capture":
-                        print("Capture opened after restart")
-                        break
-                    time.sleep(.1)
-                else:
-                    raise RuntimeError("Capture did not open after restart")
+            call("Addon:Install", path=str(package.resolve()), temporary=False)
             call("Marionette:Quit", flags=["eForceQuit"])
             firefox.wait(timeout=15)
     finally:
         if firefox.poll() is None:
             firefox.kill()
             firefox.wait()
+
+
+def reopen(profile, url):
+    # Firefox 161 restricts WebDriver commands on extension pages.
+    # Launch normally and read the window title on an isolated X display.
+    firefox = subprocess.Popen([FIREFOX, "--no-remote", "--profile", str(profile), url])
+    try:
+        for _ in range(150):
+            if firefox.poll() is not None:
+                raise RuntimeError("Firefox exited during restart")
+            windows = subprocess.check_output(["xwininfo", "-root", "-tree"])
+            if b'"Enmesh Capture ' in windows:
+                print("Capture opened after restart")
+                return
+            time.sleep(.1)
+        raise RuntimeError("Capture did not open after restart")
+    finally:
+        if firefox.poll() is None:
+            firefox.terminate()
+            firefox.wait(timeout=10)
 
 
 if __name__ == "__main__":
@@ -78,5 +92,5 @@ if __name__ == "__main__":
             'user_pref("browser.shell.checkDefaultBrowser", false);\n'
             'user_pref("browser.startup.page", 0);\n'
         )
-        start(profile, "about:blank", Path(sys.argv[1]))
-        start(profile, f"moz-extension://{internal}/popup.html")
+        install(profile, Path(sys.argv[1]))
+        reopen(profile, f"moz-extension://{internal}/popup.html")
