@@ -1,7 +1,5 @@
 """Submit a new self-hosted release or collect a version already at Mozilla."""
-import base64
 from hashlib import sha256
-import hmac
 import io
 import json
 import os
@@ -14,6 +12,8 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
+import jwt
+
 ORIGIN = "https://addons.mozilla.org"
 API = ORIGIN + "/api/v5/addons/"
 ADDON = "capture@enmesh.app"
@@ -25,15 +25,10 @@ SIGNED = Path(NAME + ".xpi")
 
 
 def token():
-    def encode(data):
-        return base64.urlsafe_b64encode(data).rstrip(b"=")
-
     now = int(time.time())
     claims = {"iss": os.environ["WEB_EXT_API_KEY"], "jti": secrets.token_hex(16),
               "iat": now, "exp": now + 60}
-    body = encode(b'{"alg":"HS256","typ":"JWT"}') + b"." + encode(json.dumps(claims).encode())
-    signature = hmac.digest(os.environ["WEB_EXT_API_SECRET"].encode(), body, "sha256")
-    return "JWT " + (body + b"." + encode(signature)).decode()
+    return "JWT " + jwt.encode(claims, os.environ["WEB_EXT_API_SECRET"], algorithm="HS256")
 
 
 def request(url, data=None, headers=None):

@@ -21,7 +21,7 @@ From the gear menu, choose Install Add-on From File.
 Select the downloaded `.xpi` file and continue with step 2.
 
 Firefox keeps Capture after a restart and can install updates from Enmesh.
-If you disabled automatic updates, select Check for Updates from the gear menu.
+If you disabled automatic updates, select `Check for Updates` from the gear menu.
 If Capture disappears, install the signed file again.
 
 ### Chrome, Edge or Brave

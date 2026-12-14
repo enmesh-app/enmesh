@@ -29,6 +29,15 @@ APPROVED = {"version": "0.1.6", "channel": "unlisted", "file": {"status": "publi
 
 
 class Signing(unittest.TestCase):
+    def test_authentication_uses_short_lived_unique_tokens(self):
+        key = "test-only-" * 4
+        with patch.dict(sign.os.environ, WEB_EXT_API_KEY="user:123:1", WEB_EXT_API_SECRET=key):
+            tokens = [sign.token().removeprefix("JWT ") for _ in range(2)]
+        first, second = [sign.jwt.decode(token, key, algorithms=["HS256"]) for token in tokens]
+        self.assertEqual(first["iss"], "user:123:1")
+        self.assertEqual(first["exp"] - first["iat"], 60)
+        self.assertNotEqual(first["jti"], second["jti"])
+
     @patch("sign.submit")
     @patch("sign.request")
     def test_submit_only_after_validation(self, request, submit):

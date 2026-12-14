@@ -48,7 +48,7 @@ Set `WEB_EXT_API_SECRET` to the JWT secret.
 
 The job compares the signed files with the release build.
 It installs the extension in Firefox and opens Capture after a restart.
-Then it publishes the signed XPI and checksum and requests a site build.
+Then it publishes the signed XPI and its SHA-256 hash and requests a site build.
 The site uses the newest signed release for Firefox updates.
 
 ### Resume a pending review

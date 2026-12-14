@@ -54,6 +54,12 @@ jobs:
             (.event == "push" or .event == "workflow_dispatch")'
           gh api "$repo/releases/tags/$TAG" | jq -e '(.draft or .prerelease) | not'
           gh run download "$RUN" --name firefox-submission --dir submission
+      - name: Use the Ubuntu JWT library
+        run: |
+          if ! /usr/bin/python3 -I -c 'import jwt'; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends python3-jwt
+          fi
       - name: Collect the signed version or submit a new release
         working-directory: submission
         env:
@@ -63,7 +69,7 @@ jobs:
         run: |
           args=()
           if [[ -z "$RECOVERY" ]]; then args+=(--submit); fi
-          python3 -I ../.github/firefox/sign.py "$TAG" "${args[@]}"
+          /usr/bin/python3 -I ../.github/firefox/sign.py "$TAG" "${args[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: signed-firefox
