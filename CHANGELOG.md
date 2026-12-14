@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.6](https://github.com/enmesh-app/enmesh/compare/v0.1.5...v0.1.6) (2026-12-14)
+
+
+### Features
+
+* **capture:** prepare Firefox signing and self-hosted updates ([#139](https://github.com/enmesh-app/enmesh/issues/139)) ([b28a142](https://github.com/enmesh-app/enmesh/commit/b28a1429277c5f433325b483ee70cdbc02d93491))
+* **capture:** preview models and find matching projects by name ([#142](https://github.com/enmesh-app/enmesh/issues/142)) ([a573b0d](https://github.com/enmesh-app/enmesh/commit/a573b0d77a63822dbeb843e935460fa1f153e6ac))
+
 ## [0.1.5](https://github.com/enmesh-app/enmesh/compare/v0.1.4...v0.1.5) (2026-12-13)
 
 
