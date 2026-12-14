@@ -1,0 +1,16 @@
+---
+import Footer from "@astrojs/starlight/components/Footer.astro";
+import { trademarkNotice } from "../trademarks";
+---
+
+<Footer />
+<p id="trademarks" data-pagefind-ignore>{trademarkNotice}</p>
+
+<style>
+  #trademarks {
+    margin-block-start: 2rem;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-xs);
+    line-height: 1.65;
+  }
+</style>

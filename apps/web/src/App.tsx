@@ -457,7 +457,7 @@ export function App() {
   return (
     <div className="h-screen flex bg-background text-foreground overflow-hidden">
       {/* Left Sidebar */}
-      <aside className={`w-64 shrink-0 border-r border-border bg-card flex flex-col ${tab === "duplicates" || tab === "print-queue" || tab === "filaments" ? "max-md:hidden" : ""}`}>
+      <aside className={`w-64 shrink-0 border-r border-border bg-card flex flex-col ${tab === "duplicates" || tab === "print-queue" || tab === "filaments" || tab === "settings" ? "max-md:hidden" : ""}`}>
         {/* Brand & Radix Workspace Switcher */}
         <div className="p-3.5 border-b border-border flex flex-col gap-3">
           <div className="flex items-center justify-between px-0.5">
@@ -742,7 +742,7 @@ export function App() {
                   rel="noreferrer"
                   className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground"
                 >
-                  <span>Printbuddy Fleet</span>
+                  <span>Printbuddy</span>
                   <ExternalLink className="size-3" aria-hidden="true" />
                 </a>
               )}

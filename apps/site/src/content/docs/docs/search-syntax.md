@@ -29,7 +29,8 @@ Enable workspace AI and save. Select **Update search index**.
 If you add or rename files, update the index again. If you change the provider or model, update the index for that choice.
 
 The Hub sends file names and paths to the selected service during indexing. It sends search terms during Relevance search and stores the index in PostgreSQL.
-If AI is off or the provider is unavailable, **Relevance** uses text search. If the server enables Jev, it can reorder the first 30 matches in an AI-enabled workspace.
+If AI is off or the provider is unavailable, **Relevance** uses text search. If the server enables reranking, a decision model can reorder the first 30 matches.
+This feature requires workspace AI. Hub sends TypeSafe the search terms, file names, paths, formats, plate counts, usage rights, and license identifiers.
 
 ## Search by thumbnail caption
 
@@ -49,7 +50,7 @@ If the endpoint is unavailable, file processing and catalog search continue. If 
 
 In **Creators & Licensors**, select two creator records and link them for search. The `creator:` filter includes files attributed to either directly linked record. Unlink the pair to search by each name separately. Creator links preserve file attribution and license terms.
 
-If the Hub server has a TypeSafe API key, enable workspace AI and **Jev creator matching** in **Settings → AI & Semantic Search**. Select the save button. In the creator panel, select **Compare creators with Jev**. Enmesh sends the selected names and supported platform profiles. If Jev recommends a match and both records use the same platform profile, Enmesh links the pair. If Jev is unavailable, you can still link the records manually.
+If the Hub server has a TypeSafe API key, enable workspace AI and **Creator matching** in **Settings → AI & Semantic Search**. Select the save button. In the creator panel, select **Compare creators**. Hub sends the selected names and supported platform profiles to TypeSafe. If the decision model recommends a match and both records use the same platform profile, Enmesh links the pair. If the model is unavailable, you can still link the records manually.
 
 ## Save and test provider keys
 
@@ -57,7 +58,7 @@ Set a private `BETTER_AUTH_SECRET` on the Hub server. In **Settings → AI & Sem
 
 Select **Test saved key** to check access with the provider. The test sends the key to its provider. The Hub stores the keys encrypted. If you change `BETTER_AUTH_SECRET`, enter the keys again.
 
-Semantic search can use saved Gemini and OpenRouter keys. Thumbnail captions can use saved Anthropic, Gemini, and OpenRouter keys. OpenAI key tests ask OpenAI for the list of available models. The caption and Jev controls keep their own opt-in settings.
+Semantic search can use saved Gemini and OpenRouter keys. Thumbnail captions can use saved Anthropic, Gemini, and OpenRouter keys. OpenAI key tests ask OpenAI for the list of available models. Enable captions and each decision model feature separately.
 
 ## Example Queries
 

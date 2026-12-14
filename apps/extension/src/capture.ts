@@ -211,7 +211,7 @@ suggestButton.addEventListener("click", async () => {
       return;
     }
     if (!suggestion.enabled) {
-      setStatus("suggestion-status", "Jev suggestions are disabled in Hub.");
+      setStatus("suggestion-status", "Metadata suggestions are disabled in Hub.");
       return;
     }
     const suggestions = [[nameField, suggestion.title], [creatorField, suggestion.creator]] as const;
@@ -224,7 +224,7 @@ suggestButton.addEventListener("click", async () => {
     refreshReview();
     setStatus("suggestion-status", applied
       ? "Review the suggested details before capture."
-      : "Jev did not change any fields. You can enter details manually.");
+      : "No fields changed. You can enter details manually.");
   } catch {
     setStatus("suggestion-status", "Suggestions are unavailable. You can still enter details and capture the model.", true);
   } finally {

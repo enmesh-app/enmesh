@@ -1,5 +1,6 @@
 ---
 import "../styles/landing.css";
+import { trademarkNotice } from "../trademarks";
 
 const tools = [
   {
@@ -188,7 +189,7 @@ const website = {
       </section>
       <aside class="wrap note">
         <h2>AI is optional</h2>
-        <div><p>Search your library, design parts, and prepare prints without an AI service. You can add captions, semantic search, Jev suggestions, or conversational design.</p>
+        <div><p>Search your library, design parts, and prepare prints without an AI service. Turn on captions or semantic search to find parts. A decision model can compare previews, and a design assistant can help you sketch a part.</p>
         <a class="link" href="/docs/search-syntax/">Explore search options<span class="arrow" aria-hidden="true"></span></a></div>
       </aside>
       <section class="wrap note" aria-labelledby="resume-builds">
@@ -210,6 +211,7 @@ const website = {
           <a href={github}>GitHub</a>
         </nav>
       </div>
+      <p class="wrap" id="trademarks">{trademarkNotice}</p>
     </footer>
     <script>
       const button = document.querySelector<HTMLButtonElement>(".menu")!;

@@ -351,7 +351,7 @@ describe("license evidence", () => {
     expect(doc).toContain(triage.evidence[0]!.excerpt);
   });
 
-  it("shows opposing terms, even when Jev assigns a high probability to one license", async () => {
+  it("shows opposing terms, even when the model assigns a high probability to one license", async () => {
     const grant = "You can sell prints of this model.";
     const ban = "Never sell prints of this model.";
     const doc = grant + "\n" + "Tighten the bolts. ".repeat(800) + "\n" + ban;

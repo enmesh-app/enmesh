@@ -106,25 +106,25 @@ Closing the scanner stops the schedule and clears the key.
 
 For an unattended server, see the [operator guide](https://github.com/enmesh-app/enmesh/blob/main/workers/geometry-rs/README.md#sync-a-read-only-nas-library).
 
-## Compare duplicate previews with Jev
+## Compare duplicate previews
 
-Jev can compare previews for files with matching geometry or similar shapes. Each comparison sends the two selected previews and their geometry match information to TypeSafe.
+A decision model can compare previews for files with matching geometry or similar shapes. Each comparison sends the two selected previews and their geometry match information to TypeSafe.
 
-Set `TYPESAFE_API_KEY` on the Hub server. In **Settings → AI & Semantic Search**, turn on workspace AI and **Jev thumbnail matching**. Select the save button.
+Set `TYPESAFE_API_KEY` on the Hub server. In **Settings → AI & Semantic Search**, turn on workspace AI and **Thumbnail matching**. Select the save button.
 
-In **Duplicate Review**, select two files and choose **Compare thumbnails with Jev**. The result applies to those files only. Use the manual controls to resolve duplicates. If Jev is unavailable, you can still inspect and resolve the files.
+In **Duplicate Review**, select two files and choose **Compare thumbnails**. The result applies to those files only. Use the manual controls to resolve duplicates. If the model is unavailable, you can still inspect and resolve the files.
 
 ## Classify files in a Model Set
 
 Open **Pack roles** on a Model Set. Select a role for each file or use the suggestions from file names and formats. Select **Save roles** to apply your changes. The roles describe files within the set. File contents and licensing stay the same.
 
-If the Hub server has a TypeSafe key, enable workspace AI and **Jev pack classification** in **Settings → AI & Semantic Search**. Select **Suggest roles with Jev** in the pack to send names, relative paths, and up to six rendered previews from the current page. Review the suggested roles before you save. If Jev is unavailable, you can still use local suggestions or set roles by hand.
+If the Hub server has a TypeSafe key, enable workspace AI and **Pack classification** in **Settings → AI & Semantic Search**. In the pack, select **Suggest roles with AI**. Hub sends names, relative paths, and up to six previews from this page to TypeSafe. Review the suggested roles before you save. If the model is unavailable, you can still use local suggestions or set roles by hand.
 
-## Review license terms with Jev
+## Review license terms
 
-On the Hub server, set `TYPESAFE_API_KEY` and `ENMESH_TYPESAFE_LICENSE_TRIAGE=true`. In **Settings → AI & Semantic Search**, enable workspace AI and **Jev license review**. Select the save button.
+On the Hub server, set `TYPESAFE_API_KEY` and `ENMESH_TYPESAFE_LICENSE_TRIAGE=true`. In **Settings → AI & Semantic Search**, enable workspace AI and **License review**. Select the save button.
 
-Open a model or document. Under **Rights & Licensing**, choose **Review with Jev** beside a text, Markdown, or PDF file. Hub sends selected passages, links, and dates to TypeSafe. Hub stores the request, answers, and document path in your workspace.
+Open a model or document. Under **Rights & Licensing**, choose **Review license terms** beside a text, Markdown, or PDF file. Hub sends selected passages, links, and dates to TypeSafe. Hub stores the request, answers, and document path in your workspace.
 
 Hub reads documents up to 1 MiB in the same folder or inside archives up to 64 MiB. Hub extracts PDF text locally and limits the output to 1 MiB. TypeSafe receives no PDF files or images.
 
@@ -132,7 +132,7 @@ Review scanned pages and password-protected PDFs manually. Hub only reads the te
 
 The Hub container includes Poppler. For a local installation, install Poppler with `pdftotext`. On Linux, also install `prlimit` from `util-linux`.
 
-Compare each suggestion with the original terms. If terms conflict, keep rights unverified until you resolve the conflict. Make sure that the grant covers commercial use before you select **Save Rights**. Jev never changes saved rights. You can edit rights without Jev.
+Compare each suggestion with the original terms. If terms conflict, keep rights unverified until you resolve the conflict. Make sure that the grant covers commercial use before you select **Save Rights**. The decision model never changes saved rights. You can edit rights without AI.
 
 ## Preview a slice
 

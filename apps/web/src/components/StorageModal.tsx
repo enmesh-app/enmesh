@@ -78,7 +78,7 @@ export function StorageModal({ open, sources, jobs, onClose, onImport, onOpenFul
         <DialogHeader>
           <DialogTitle>Libraries &amp; Worker Queue</DialogTitle>
           <DialogDescription>
-            Strictly read-only NAS volumes paired with your writable Managed Inbox or S3/R2 bucket.
+            Strictly read-only NAS volumes paired with your writable Managed Inbox or S3-compatible bucket.
           </DialogDescription>
         </DialogHeader>
 
@@ -177,7 +177,7 @@ export function StorageModal({ open, sources, jobs, onClose, onImport, onOpenFul
                     <SelectGroup>
                       <SelectItem value="local_ro">Local / NAS Volume (Read-Only)</SelectItem>
                       <SelectItem value="local_rw">Local Writable Folder</SelectItem>
-                      <SelectItem value="s3">S3 / Cloudflare R2 Bucket</SelectItem>
+                      <SelectItem value="s3">S3-compatible bucket</SelectItem>
                     </SelectGroup>
                   </SelectContent>
                 </Select>
@@ -227,7 +227,7 @@ export function StorageModal({ open, sources, jobs, onClose, onImport, onOpenFul
 
           <div className="flex flex-col gap-2">
             <h3 className="text-xs font-semibold text-foreground">
-              Recent Worker Jobs (PostgreSQL SKIP LOCKED)
+              Recent jobs
             </h3>
             <div className="rounded-lg border border-border divide-y divide-border max-h-44 overflow-y-auto">
               {jobs.length === 0 ? (

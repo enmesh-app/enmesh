@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { PACK_ROLE_PAGE_SIZE, PackRoleChangesSchema, type PackRoleMember, type PackRolePage } from "@enmesh/shared";
+import { decisionModelEnabled, PACK_ROLE_PAGE_SIZE, PackRoleChangesSchema, type PackRoleMember, type PackRolePage } from "@enmesh/shared";
 import { and, count, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -23,11 +23,11 @@ async function packExists(tx: OrgTx, orgId: string, id: string) {
   return Boolean(set);
 }
 
-async function packJevEnabled(tx: OrgTx, orgId: string) {
+async function packClassificationEnabled(tx: OrgTx, orgId: string) {
   if (!config.typesafe.apiKey) return false;
   const [row] = await tx.select({ settings: workspaceSettings.settingsJson })
     .from(workspaceSettings).where(eq(workspaceSettings.orgId, orgId));
-  return row?.settings.aiEnabled === true && row.settings.jevPackClassificationEnabled === true;
+  return decisionModelEnabled(row?.settings, "aiPackClassificationEnabled");
 }
 
 function eligibleMembers(orgId: string, packId: string) {
@@ -81,10 +81,11 @@ packRoleRoutes.get("/:id/pack-roles", async c => {
   const page = await withOrgTx(orgId, async tx => {
     if (!await packExists(tx, orgId, id)) return null;
     const { members, total } = await loadPage(tx, orgId, id, offset);
-    return { members, total, canEdit, jevEnabled: canEdit && await packJevEnabled(tx, orgId) };
+    return { members, total, canEdit, modelEnabled: canEdit && await packClassificationEnabled(tx, orgId) };
   });
   if (!page) return c.json({ error: "Model Set not found." }, 404);
-  return c.json<PackRolePage>(page);
+  // Retain the original v1 field for clients that predate modelEnabled.
+  return c.json<PackRolePage & { jevEnabled: boolean }>({ ...page, jevEnabled: page.modelEnabled });
 });
 
 packRoleRoutes.post("/:id/pack-roles/suggest", async c => {
@@ -96,11 +97,11 @@ packRoleRoutes.post("/:id/pack-roles/suggest", async c => {
   const { id, offset } = params.data;
   const page = await withOrgTx(orgId, async tx => {
     if (!await packExists(tx, orgId, id)) return null;
-    if (!await packJevEnabled(tx, orgId)) return "disabled";
+    if (!await packClassificationEnabled(tx, orgId)) return "disabled";
     return loadPage(tx, orgId, id, offset);
   });
   if (!page) return c.json({ error: "Model Set not found." }, 404);
-  if (page === "disabled") return c.json({ error: "Jev pack classification is off for this workspace." }, 403);
+  if (page === "disabled") return c.json({ error: "Pack classification is off for this workspace." }, 403);
 
   let previews = 0;
   const candidates = await Promise.all(page.rows.map(async (row, index) => {

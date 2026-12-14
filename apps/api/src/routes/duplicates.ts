@@ -3,7 +3,7 @@ import { resolutionRoutes } from "./duplicate-resolution.js";
 import { Hono } from "hono";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { DuplicateThumbnailPairSchema, type DuplicateThumbnailPair, type DuplicateThumbnailMatch } from "@enmesh/shared";
+import { decisionModelEnabled, DuplicateThumbnailPairSchema, type DuplicateThumbnailPair, type DuplicateThumbnailMatch } from "@enmesh/shared";
 import { isRenderedThumbnail, matchDuplicateThumbnails, readMatchingThumbnail } from "../ai/duplicate-thumbnail-matching.js";
 import { workspaceAiEnabled } from "../ai/workspace-consent.js";
 import {
@@ -32,7 +32,7 @@ async function thumbnailMatchingEnabled(tx: OrgTx, orgId: string) {
   if (!config.typesafe.apiKey) return false;
   const [row] = await tx.select({ settings: workspaceSettings.settingsJson })
     .from(workspaceSettings).where(eq(workspaceSettings.orgId, orgId));
-  return row?.settings.aiEnabled === true && row.settings.jevThumbnailMatchingEnabled === true;
+  return decisionModelEnabled(row?.settings, "aiThumbnailMatchingEnabled");
 }
 
 export const duplicateRoutes = new Hono<{ Variables: AppVariables }>();
@@ -809,7 +809,7 @@ duplicateRoutes.post("/:groupId/thumbnail-match", async (c) => {
       : [];
     return { current, images };
   });
-  if (snapshot === "disabled") return c.json({ error: "Jev thumbnail matching is off for this workspace." }, 403);
+  if (snapshot === "disabled") return c.json({ error: "Thumbnail matching is off for this workspace." }, 403);
   if (!snapshot) return c.json({ error: "This pair no longer qualifies for thumbnail matching." }, 409);
 
   const { matchStage, cosineSimilarity } = snapshot.current;
@@ -844,7 +844,7 @@ duplicateRoutes.post("/:groupId/triage", async (c) => {
   }
   if (!config.typesafe.apiKey) {
     return c.json(
-      { error: "TypeSafe AI triage is not configured (set TYPESAFE_API_KEY)" },
+      { error: "Duplicate triage is unavailable. Set TYPESAFE_API_KEY on the server." },
       503,
     );
   }

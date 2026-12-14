@@ -84,23 +84,23 @@ export function CreatorLinks({ creators, links, matchingEnabled }: {
           </Button>
           {matchingEnabled && (
             <Button variant="outline" disabled={!valid || pending || linked} onClick={() => compare.mutate(pair)}>
-              {compare.isPending ? "Comparing creators…" : "Compare creators with Jev"}
+              {compare.isPending ? "Comparing creators…" : "Compare creators"}
             </Button>
           )}
         </div>
         {matchingEnabled && (
           <p className="text-xs text-muted-foreground">
-            A comparison can link the selected records when they share a matching platform profile.
+            Hub sends selected names and platform profiles to TypeSafe. Hub can link records that share a profile.
           </p>
         )}
         {(compare.error || toggle.error) && <p role="alert" className="text-sm text-destructive">{(compare.error ?? toggle.error)?.message}</p>}
-        {report?.status === "unavailable" && <p role="status" className="text-sm">Jev is unavailable. You can still review and link the records.</p>}
+        {report?.status === "unavailable" && <p role="status" className="text-sm">The decision model is unavailable. You can still review and link the records.</p>}
         {report?.status === "assessed" && (
           <div role="status" className="space-y-1 text-sm">
             <p>{{
-              separate: "Jev suggests keeping these creators separate.",
+              separate: "The decision model suggests keeping these creators separate.",
               manual_review: "Review the creator records before linking.",
-              linked: "Linked for search after Jev matched the shared profile.",
+              linked: "Hub linked these creators for search because their profiles match.",
             }[report.recommendation]}</p>
             <p className="text-xs text-muted-foreground">
               Same name {percent(report.sameName)} · Same account {percent(report.sameAccount)} · Same creator {percent(report.sameBrand)}

@@ -107,4 +107,13 @@ Follow the [development guide](https://enmesh.app/docs/local-development/) for d
 | `pnpm build` | Build the packages, API, web app, and extension. |
 | `pnpm build:site` | Build the public site and documentation. |
 
-[Roadmap](https://enmesh.app/docs/roadmap/) · [Project board](https://github.com/orgs/enmesh-app/projects/1) · [Report a security issue privately](SECURITY.md) · [MIT license](LICENSE)
+See the [roadmap](https://enmesh.app/docs/roadmap/) and [project board](https://github.com/orgs/enmesh-app/projects/1).
+[Report a security issue privately](SECURITY.md).
+Enmesh uses the [MIT license](LICENSE).
+
+## Trademarks and independence
+
+All third-party trademarks, registered trademarks, service marks, and logos are the property of their respective owners.
+Enmesh uses these marks solely to identify products and services or describe compatibility.
+Enmesh is an independent project.
+The owners of these marks do not sponsor, endorse, or certify Enmesh and have no affiliation with the project.

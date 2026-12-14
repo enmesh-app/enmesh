@@ -186,7 +186,7 @@ describe("FileDetailDrawer rights & licensing UI", () => {
           onClose={vi.fn()} onSelectChild={vi.fn()} onNotify={vi.fn()} />
       </QueryClientProvider>,
     );
-    const button = await screen.findByRole("button", { name: "Review kit.zip / README.md with Jev" });
+    const button = await screen.findByRole("button", { name: "Review license terms in kit.zip / README.md" });
     expect(api.reviewLicense).not.toHaveBeenCalled();
     await user.click(button);
     expect(await screen.findByText("You can sell prints.")).toBeInTheDocument();

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   CreateSlicerTokenSchema,
+  decisionModelEnabled,
+  WorkspaceSettingsSchema,
+  UpdateWorkspaceSettingsSchema,
+  workspaceSettingsForV1,
   ManyfoldCreateModelSchema,
   PrintbuddyHandoffRequestSchema,
   StudioRevisionIngestJsonSchema,
@@ -14,7 +18,7 @@ import {
 } from "./index.js";
 
 describe("@enmesh/shared", () => {
-  it("parses Meshory-style search query AST tokens", () => {
+  it("parses catalog search tokens", () => {
     const ast = parseSearchQuery(
       'gridfinity "base plate" format:3mf -format:gcode tag:functional -tag:unsupported creator:"Zack Freedman" license:commercial in:archive is:multiplate',
     );
@@ -100,10 +104,29 @@ describe("@enmesh/shared", () => {
   });
 });
 
-describe("workspace license review", () => {
-  it("requires separate consent even when workspace AI is on", async () => {
-    const { WorkspaceSettingsSchema } = await import("./schemas.js");
-    expect(WorkspaceSettingsSchema.parse({ aiEnabled: true }).jevLicenseTriageEnabled).toBe(false);
-    expect(WorkspaceSettingsSchema.parse({ jevLicenseTriageEnabled: true }).jevLicenseTriageEnabled).toBe(true);
+describe("workspace decision model permissions", () => {
+  it("requires separate consent even when workspace AI is on", () => {
+    expect(WorkspaceSettingsSchema.parse({ aiEnabled: true }).aiLicenseTriageEnabled).toBe(false);
+    expect(decisionModelEnabled({ jevLicenseTriageEnabled: true }, "aiLicenseTriageEnabled")).toBe(false);
+  });
+
+  it("preserves old opt-ins and lets either generation of client revoke them", () => {
+    const legacy = { aiEnabled: true, jevLicenseTriageEnabled: true, jevThumbnailMatchingEnabled: false,
+      jevPackClassificationEnabled: true, jevCreatorMatchingEnabled: true };
+    const settings = WorkspaceSettingsSchema.parse(legacy);
+    expect(workspaceSettingsForV1(settings)).toMatchObject(legacy);
+    expect(settings).toMatchObject({ aiLicenseTriageEnabled: true, aiPackClassificationEnabled: true,
+      aiCreatorMatchingEnabled: true, aiThumbnailMatchingEnabled: false });
+    expect(UpdateWorkspaceSettingsSchema.parse({ description: "test" })).toEqual({ description: "test" });
+    expect(UpdateWorkspaceSettingsSchema.safeParse({
+      ...workspaceSettingsForV1(settings), jevLicenseTriageEnabled: false,
+    }).success).toBe(false);
+    for (const key of ["jevLicenseTriageEnabled", "aiLicenseTriageEnabled"]) {
+      const patch = UpdateWorkspaceSettingsSchema.parse({ [key]: false });
+      expect(patch).toEqual({ aiLicenseTriageEnabled: false });
+      expect(decisionModelEnabled({ ...legacy, ...patch }, "aiLicenseTriageEnabled")).toBe(false);
+      expect(WorkspaceSettingsSchema.parse({ ...legacy, ...patch }).aiLicenseTriageEnabled).toBe(false);
+      expect(UpdateWorkspaceSettingsSchema.safeParse({ [key]: "true" }).success).toBe(false);
+    }
   });
 });

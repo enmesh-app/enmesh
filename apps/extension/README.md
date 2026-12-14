@@ -32,9 +32,9 @@ Capture reads model links and metadata from the active page. It can suggest a ti
 Capture can record a noncommercial license as personal use only. It keeps commercial rights unverified until you review them. A tier label on a page does not prove that you hold a license.
 
 <details>
-<summary>Optional metadata suggestions with Jev</summary>
+<summary>Optional metadata suggestions</summary>
 
-## Enable Jev suggestions
+## Enable metadata suggestions
 
 1. Set `TYPESAFE_API_KEY` on the Hub server.
 2. Add this line to the Hub environment file.
@@ -46,11 +46,11 @@ Capture can record a noncommercial license as personal use only. It keeps commer
 3. Restart Hub.
 4. In Hub, turn on AI for the workspace.
 5. In Capture, open Edit details and rights.
-6. Click Suggest metadata with Jev.
+6. Select **Suggest metadata**.
 
 When you click the button, Hub sends candidate titles and creator names to TypeSafe. It includes where each candidate appeared on the page.
 Capture shows model tier labels for review without sending them to TypeSafe. Review your license before you change usage rights.
-You can enter details and capture a model without Jev.
+You can enter details and capture a model without a decision model.
 
 </details>
 
@@ -118,3 +118,10 @@ Restart Firefox and open Capture again.
 Use the recovery workflow to publish the signed XPI after approval.
 
 </details>
+
+## Trademarks and independence
+
+All third-party trademarks, registered trademarks, service marks, and logos are the property of their respective owners.
+Enmesh uses these marks solely to identify products and services or describe compatibility.
+Enmesh is an independent project.
+The owners of these marks do not sponsor, endorse, or certify Enmesh and have no affiliation with the project.

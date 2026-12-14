@@ -21,6 +21,7 @@ export default defineConfig({
       editLink: {
         baseUrl: "https://github.com/enmesh-app/enmesh/edit/main/apps/site/",
       },
+      components: { Footer: "./src/components/DocsFooter.astro" },
       customCss: ["./src/styles/starlight-custom.css"],
       sidebar: [
         {
