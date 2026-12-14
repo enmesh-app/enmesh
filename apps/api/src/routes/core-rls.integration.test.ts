@@ -45,7 +45,7 @@ import {
 import { runMigrations } from "../db/migrate.js";
 import { runNextWorkspaceCaptionJob } from "../jobs/workspace-captions.js";
 
-function makeBinaryStl(): Buffer {
+function makeBinaryStl() {
   const buf = Buffer.alloc(84 + 50);
   buf.write("core_rls_stl", 0, "ascii");
   buf.writeUInt32LE(1, 80);

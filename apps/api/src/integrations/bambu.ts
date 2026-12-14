@@ -90,6 +90,7 @@ export const bambu: PrinterAdapter = {
       });
       let bytes = 0;
       socket.on("data", chunk => {
+        if (!Buffer.isBuffer(chunk)) return finish({ state: "unavailable" });
         bytes += chunk.length;
         if (bytes > 256 * 1024) return finish({ state: "unavailable" });
         try { parser.parse(chunk); } catch { finish({ state: "unavailable" }); }
