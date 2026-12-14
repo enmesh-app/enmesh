@@ -46,7 +46,7 @@ jobs:
         run: |
           curl --fail --location --retry 2 -o "$FILE" "https://github.com/enmesh-app/enmesh/releases/download/v0.1.6/$FILE"
           echo "56a1a31a6be0e405b58889271cbf92d5c77ce5a6c1e470f03be72322a04f097f  $FILE" | sha256sum --check
-          xvfb-run -a python3 .github/firefox/restart.py "$FILE"
+          sh .github/firefox/restart.sh "$FILE"
 
   sign:
     if: github.ref == 'refs/heads/main' && github.repository == 'enmesh-app/enmesh'
@@ -106,7 +106,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: signed-firefox
-      - run: xvfb-run -a python3 .github/firefox/restart.py "$FILE"
+      - run: sh .github/firefox/restart.sh "$FILE"
 
   publish:
     needs: restart

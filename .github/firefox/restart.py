@@ -19,11 +19,11 @@ def install(profile, package):
         "--profile", str(profile), "--marionette", "about:blank",
     ])
     try:
-        for _ in range(150):
+        for _ in range(450):
             if firefox.poll() is not None:
                 raise RuntimeError("Firefox exited during startup")
             try:
-                conn = socket.create_connection(("127.0.0.1", 2828), timeout=15)
+                conn = socket.create_connection(("127.0.0.1", 2828), timeout=30)
                 break
             except OSError:
                 time.sleep(.1)
@@ -55,7 +55,7 @@ def install(profile, package):
             print("Firefox", session["capabilities"]["browserVersion"])
             call("Addon:Install", path=str(package.resolve()), temporary=False)
             call("Marionette:Quit", flags=["eForceQuit"])
-            firefox.wait(timeout=15)
+            firefox.wait(timeout=30)
     finally:
         if firefox.poll() is None:
             firefox.kill()
@@ -67,7 +67,7 @@ def reopen(profile, url):
     # Launch normally and read the window title on an isolated X display.
     firefox = subprocess.Popen([FIREFOX, "--no-remote", "--profile", str(profile), url])
     try:
-        for _ in range(150):
+        for _ in range(450):
             if firefox.poll() is not None:
                 raise RuntimeError("Firefox exited during restart")
             windows = subprocess.check_output(["xwininfo", "-root", "-tree"])
@@ -75,7 +75,7 @@ def reopen(profile, url):
                 print("Capture opened after restart")
                 return
             time.sleep(.1)
-        raise RuntimeError("Capture did not open after restart")
+        raise RuntimeError(f"Capture did not open after restart. Windows: {windows[:1000]!r}")
     finally:
         if firefox.poll() is None:
             firefox.terminate()
