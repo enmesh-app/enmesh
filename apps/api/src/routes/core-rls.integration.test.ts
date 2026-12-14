@@ -374,10 +374,15 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       body: rows ? JSON.stringify(rows) : undefined,
     });
     const directory = async (key = orgAFullKey) => (await call(key)).json() as Promise<import("@enmesh/shared").WorkshopDirectory>;
-    const [spool] = await withOrgTx(orgAId, tx => tx.insert(filaments).values({
+    const sources = await withOrgTx(orgAId, tx => tx.insert(workspacePrinters).values(
+      ["FilaMan bridge", "Spoolman"].map((name, i) => ({
+        orgId: orgAId, name, kind: "spoolman" as const, origin: `https://private-${i}.invalid`,
+      })),
+    ).returning());
+    const [spool, other] = await withOrgTx(orgAId, tx => tx.insert(filaments).values(sources.map(source => ({
       orgId: orgAId, material: "PLA", brand: "Sample", colorHex: "#ff0000", colorName: "Cherry",
-      spoolmanId: 9, spoolmanSource: "private", remainingGrams: 400,
-    }).returning());
+      spoolmanId: 9, spoolmanSource: inventory.spoolmanSourceId(orgAId, source.origin), remainingGrams: 400,
+    }))).returning());
     const [printer] = await withOrgTx(orgAId, tx => tx.insert(workspacePrinters).values({
       orgId: orgAId, name: "Test", kind: "moonraker", origin: "https://private.invalid", encryptedKey: "secret",
     }).returning());
@@ -396,6 +401,9 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     const saved = await directory();
     expect(saved.entries).toHaveLength(4);
     expect(saved.entries.find(e => e.record.kind === "spool")?.link).toBe(spool!.id);
+    expect(saved.targets.find(t => t.id === spool!.id)?.label).toContain("FilaMan bridge #9");
+    expect(saved.targets.find(t => t.id === other!.id)?.label).toContain("Spoolman #9");
+    expect(saved.targets.some(t => sources.some(source => source.id === t.id))).toBe(false);
     expect(saved.entries.find(e => e.record.kind === "service")?.link).toBe(printer!.id);
     expect(JSON.stringify(saved)).not.toMatch(/private|secret/);
     expect(saved.collections).toContain("Drive spares");
@@ -412,7 +420,8 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     await withOrgTx(orgAId, async tx => {
       const [current] = await tx.select().from(filaments).where(eq(filaments.id, spool!.id));
       expect(current?.remainingGrams).toBe(400);
-      await tx.delete(filaments).where(eq(filaments.id, spool!.id));
+      await tx.delete(filaments).where(inArray(filaments.id, [spool!.id, other!.id]));
+      await tx.delete(workspacePrinters).where(inArray(workspacePrinters.id, sources.map(s => s.id)));
       await tx.delete(workspacePrinters).where(eq(workspacePrinters.id, printer!.id));
       await tx.delete(collections).where(and(eq(collections.orgId, orgAId), eq(collections.name, "Revised spares")));
     });

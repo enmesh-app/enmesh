@@ -7,6 +7,7 @@ function object(value: unknown): value is Record<string, unknown> {
 export function translateSearch(raw: string) {
   const reasons = new Set<string>();
   const tokens = new Set<string>();
+  let format: string | undefined;
   const reject = (rule: string) => {
     const label = rule.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
     reasons.add(label === "rating gte" ? "minimum rating" : label === "size gt" ? "minimum size" : label);
@@ -17,7 +18,12 @@ export function translateSearch(raw: string) {
     } else if (kind === "search") tokens.add(`"${value.trim()}"`);
     else if (kind === "tag") tokens.add(`tag:"${value.trim()}"`);
     else if (kind === "fileType" && /^(stl|3mf|obj|step|stp|gcode)$/i.test(value)) {
-      tokens.add("format:" + value.toLowerCase());
+      // Printventory groups both STEP extensions. Hub stores each extension separately.
+      const next = /^(step|stp)$/i.test(value) ? "step" : value.toLowerCase();
+      if (format && format !== next) return reject("conflicting file types");
+      format = next;
+      tokens.add("format:" + next);
+      if (next === "step") tokens.add("format:stp");
     } else reject(kind);
   }
   function expression(value: unknown) {
@@ -25,7 +31,8 @@ export function translateSearch(raw: string) {
     for (const token of value) {
       if (!object(token)) reject("search expression");
       else if (token.t === "clause" && token.field === "all") term("search", token.value);
-      else if (token.t === "filter" && token.kind === "tag") term("tag", token.value);
+      else if (token.t === "filter" && (token.kind === "tag" || token.kind === "fileType")) term(token.kind, token.value);
+      else if (token.t === "filterMulti" && token.kind === "tag") tags(token.values, token.combine);
       else if (token.t !== "op" || token.op !== "AND") {
         reject(String(token.kind ?? token.field ?? token.op ?? token.t ?? "search expression"));
       }

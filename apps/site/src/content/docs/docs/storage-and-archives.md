@@ -84,6 +84,7 @@ When you undo an import, Hub keeps your changes to a smart collection.
 A supported saved search becomes a smart collection across the workspace.
 Review the Hub query because the two applications search different fields.
 Hub supports text, tags that must all match and common file formats.
+The STEP filter includes both `.step` and `.stp` files.
 If any rule lacks a translation, Hub skips that search and lists the reasons.
 Hub also skips names that existing collections use.
 Manual collections remain names on the imported files.
@@ -97,7 +98,9 @@ To change a link, undo that record and import it again.
 
 A link never updates a spool balance or connects to a printer.
 A Spoolman number alone cannot identify a spool across servers.
-Choose the corresponding spool in Hub.
+Match the connection name and spool number before you choose a spool.
+If you already use a FilaMan bridge, select its existing Hub spool.
+The import does not set up a new connection.
 A service reminder records the original due date without scheduling a notification.
 
 JSON can include parts and printer service records.

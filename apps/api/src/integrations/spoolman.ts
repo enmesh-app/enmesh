@@ -63,10 +63,14 @@ function spoolFields({ id, filament, remaining_weight }: Spool) {
   };
 }
 
+export function spoolmanSourceId(orgId: string, origin: string) {
+  return createHash("sha256").update(JSON.stringify([orgId, origin])).digest("hex");
+}
+
 // Only publish a complete snapshot. Preserve local IDs, history and assignments on every refresh.
 export async function applySpools(connection: typeof workspacePrinters.$inferSelect, spools: Spool[]) {
   const { orgId, origin, id } = connection;
-  const source = createHash("sha256").update(JSON.stringify([orgId, origin])).digest("hex");
+  const source = spoolmanSourceId(orgId, origin);
   return withOrgTx(orgId, async tx => {
     // Do not hold a transaction across network calls. Reject an older response
     // if another sync committed or the connection changed while we read pages.

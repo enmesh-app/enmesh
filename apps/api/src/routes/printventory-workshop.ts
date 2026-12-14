@@ -5,6 +5,7 @@ import { z } from "zod";
 import { parseSearchQuery, WorkshopImportSchema, type WorkshopRecord } from "@enmesh/shared";
 import { hasRequiredScopes, type AppVariables } from "../auth/middleware.js";
 import { collections, filaments, printventoryWorkshop as records, withOrgTx, workspacePrinters } from "../db/index.js";
+import { spoolmanSourceId } from "../integrations/spoolman.js";
 
 // A changed balance is a new observation. Replaying the same one must never add stock.
 function fingerprint(record: WorkshopRecord) {
@@ -29,18 +30,24 @@ workshopImport.get("/", async c => {
       id: records.id, record: records.record, createdAt: records.createdAt,
       link: sql<string | null>`coalesce(${records.printerId}, ${records.filamentId})`,
     }).from(records).where(eq(records.orgId, orgId)).orderBy(desc(records.createdAt), asc(records.id));
-    const printers = await tx.select({ id: workspacePrinters.id, name: workspacePrinters.name, kind: workspacePrinters.kind })
-      .from(workspacePrinters).where(and(eq(workspacePrinters.orgId, orgId), ne(workspacePrinters.kind, "spoolman")));
+    const connections = await tx.select({ id: workspacePrinters.id, name: workspacePrinters.name,
+      kind: workspacePrinters.kind, origin: workspacePrinters.origin })
+      .from(workspacePrinters).where(eq(workspacePrinters.orgId, orgId));
+    const printers = connections.filter(p => p.kind !== "spoolman");
+    // Only expose the workspace label. Different servers can assign the same spool number.
+    const inventory = new Map(connections.filter(p => p.kind === "spoolman")
+      .map(p => [spoolmanSourceId(orgId, p.origin), p.name]));
     const spools = await tx.select({
       id: filaments.id, brand: filaments.brand, material: filaments.material, color: filaments.colorName,
-      number: filaments.spoolmanId, missing: filaments.spoolmanMissing,
+      number: filaments.spoolmanId, source: filaments.spoolmanSource, missing: filaments.spoolmanMissing,
     }).from(filaments).where(eq(filaments.orgId, orgId));
     const names = await tx.select({ name: collections.name }).from(collections).where(eq(collections.orgId, orgId));
     return { entries, collections: names.map(row => row.name), targets: [
       ...printers.map(p => ({ id: p.id, label: `${p.name} · ${p.kind} · ${p.id.slice(0, 8)}`, kind: "printer" })),
       ...spools.map(s => ({
         id: s.id, kind: "spool", missing: s.missing,
-        label: [s.brand, s.material, s.color, s.number == null ? "Local" : `Spoolman #${s.number}`, s.id.slice(0, 8)].join(" · "),
+        label: [s.brand, s.material, s.color, s.number == null ? "Local" :
+          `${inventory.get(s.source ?? "") ?? "Disconnected inventory"} #${s.number}`, s.id.slice(0, 8)].join(" · "),
       })),
     ] };
   }));

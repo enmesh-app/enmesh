@@ -5,6 +5,17 @@ import { readBackup, readJson } from "./reader.js";
 import { translateSearch } from "./translate.js";
 
 describe("Printventory workshop preview", () => {
+  it("keeps both STEP extensions and never turns conflicting formats into a union", () => {
+    for (const value of ["step", "stp"]) {
+      const searchTokens = [{ t: "filter", kind: "fileType", value }];
+      expect(translateSearch(JSON.stringify({ searchTokens })).query).toBe("format:step format:stp");
+      expect(translateSearch(JSON.stringify({ fileType: "obj", searchTokens })).query).toBeNull();
+    }
+    const tags = { t: "filterMulti", kind: "tag", values: ["gear", "drive"], combine: "AND" };
+    expect(translateSearch(JSON.stringify({ searchTokens: [tags] })).query).toBe('tag:"gear" tag:"drive"');
+    expect(translateSearch(JSON.stringify({ searchTokens: [{ ...tags, combine: "OR" }] })).query).toBeNull();
+  });
+
   it("supports the short and nested forms, and refuses partial translations", () => {
     expect(translateSearch('{"search":"drive gear"}').query).toBe('"drive gear"');
     const search = { filters: { tags: ["red", "blue"], tagCombine: "AND", fileType: "3mf",

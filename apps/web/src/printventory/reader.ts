@@ -50,7 +50,7 @@ export function readJson(text: string): Catalog {
 export function readBackup(db: Database): Catalog {
   db.run("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA hard_heap_limit=268435456;");
   const models = new Map<number, Model>();
-  // Only fixed queries against ordinary tables. Never read settings, devices or thumbnails.
+  // Fixed queries read only catalog and workshop fields. Skip device configuration and thumbnails.
   function each(sql: string, limit: number, consume: (row: Record<string, unknown>) => void) {
     const stmt = db.prepare(sql);
     try {
