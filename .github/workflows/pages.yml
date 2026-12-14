@@ -101,6 +101,12 @@ jobs:
         if: steps.check.outputs.should_build == 'true'
         run: pnpm install --frozen-lockfile --filter @enmesh/site...
 
+      - name: Use the latest signed Capture release for Firefox installs and updates
+        if: steps.check.outputs.should_deploy == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" | python3 .github/firefox/feed.py
+
       - name: Build Astro + Starlight site
         if: steps.check.outputs.should_build == 'true'
         env:
