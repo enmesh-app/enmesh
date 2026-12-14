@@ -1,39 +1,48 @@
-# Enmesh Capture
+# [![Enmesh Capture. Save more than the file. A gear inside the Capture viewfinder.](../../docs/assets/enmesh-capture.jpg)](https://enmesh.app/docs/capture/)
 
-Capture saves one model or archive to a Hub workspace. It creates a Model Set with the source, creator, cover image, and rights that you supply.
+<div align="center">
 
-[Install Capture and connect it to Hub](https://enmesh.app/docs/capture/).
-For projects with several parts, [plan a build](https://enmesh.app/docs/capture/#plan-a-build) and track your choices in Hub.
+[Firefox](https://enmesh.app/docs/capture/#firefox-142-or-later) · [Chromium](https://enmesh.app/docs/capture/#chrome-edge-or-brave) · [Pairing](https://enmesh.app/docs/capture/#connect-to-hub) · [Agents](#for-agents-and-contributors)
 
-## Test a local build
+</div>
 
-1. Run `pnpm build` from the repository root.
-2. In Chrome, Edge, or Brave, enable developer mode in the extensions page.
-3. Load the unpacked extension from `apps/extension/dist/chromium`.
-4. In Firefox, load `apps/extension/dist/firefox/manifest.json` as a temporary add-on.
-5. In Hub, open Settings, then API Keys.
-6. Create an Enmesh Capture key for the workspace.
-7. Open the source page and click the Capture toolbar icon.
-8. Enter the Hub origin and key.
-9. Grant the extension access to Hub.
-10. Review the detected file or choose a local model.
-11. Review the metadata under Edit details and rights.
-12. Click Capture model.
+Enmesh Capture saves browser downloads to [Hub](../../README.md#quick-start).
+Keep the source, creator, cover image, and license with the files.
 
-Select the workspace name to manage connections. For the project picker, choose Enmesh Capture with project search in Hub. A key grants access to one workspace. Capture asks for access to a source host before it downloads a file. The browser supplies site cookies for the download.
+## Quick start
 
-The model limit is 64 MiB. The cover image limit is 8 MiB. Keep the Capture tab open until Hub confirms the save.
+1. [Install Capture](https://enmesh.app/docs/capture/#install-the-extension) and pin it to your toolbar.
+2. In Hub, open Settings, then API Keys. Create an Enmesh Capture key for your workspace.
+3. Open a model page and select Capture. Enter your Hub address and key.
+4. Grant access to Hub. Review the file and its details.
+5. Select Capture model. Keep the tab open until Hub reports success.
+
+The model or archive limit is 64 MiB. The cover image limit is 8 MiB.
+If a site hides the file link, download the model in your browser and select Change file in Capture.
+
+## Keep the build instructions
+
+With a project search key, attach sections from [Printables](https://enmesh.app/docs/capture/#save-a-printables-section) or [MakerWorld](https://enmesh.app/docs/capture/#save-a-makerworld-section) to an existing Model Set.
+[Review corrections](https://enmesh.app/docs/capture/#review-corrections) and [plan a build](https://enmesh.app/docs/capture/#plan-a-build) in Hub.
 
 ## Capture page details
 
-Capture reads model links and metadata from the active page. It can suggest a title, creator, cover, and license. Review these fields before capture. If the site uses a download button with no file link, use the site's download button. Then select the downloaded file in Capture.
+Capture reads model links and metadata from the active page. It can suggest a title, creator, cover, and license. Review these fields before capture.
 
 Capture can record a noncommercial license as personal use only. It keeps commercial rights unverified until you review them. A tier label on a page does not prove that you hold a license.
+
+<details>
+<summary>Optional metadata suggestions with Jev</summary>
 
 ## Enable Jev suggestions
 
 1. Set `TYPESAFE_API_KEY` on the Hub server.
-2. Set `ENMESH_TYPESAFE_CAPTURE_SELECTION=true` on the Hub server.
+2. Add this line to the Hub environment file.
+
+   ```dotenv
+   ENMESH_TYPESAFE_CAPTURE_SELECTION=true
+   ```
+
 3. Restart Hub.
 4. In Hub, turn on AI for the workspace.
 5. In Capture, open Edit details and rights.
@@ -42,6 +51,29 @@ Capture can record a noncommercial license as personal use only. It keeps commer
 When you click the button, Hub sends candidate titles and creator names to TypeSafe. It includes where each candidate appeared on the page.
 Capture shows model tier labels for review without sending them to TypeSafe. Review your license before you change usage rights.
 You can enter details and capture a model without Jev.
+
+</details>
+
+## For agents and contributors
+
+[Repository instructions](../../AGENTS.md) · [Build guide](BUILD.md) · [Markdown guide](https://enmesh.app/docs/capture/index.md) · [Release workflow](../../.github/workflows/firefox.yml)
+
+- [Page extractors](src/extractors/) read source details and file links.
+- [Capture interface](src/capture.ts) and [review logic](src/review.ts) handle user choices.
+- [Hub client](src/client.ts) sends data to the workspace.
+
+## Test a local build
+
+From the repository root, follow the [development setup](../../README.md#local-development).
+Run `pnpm --filter @enmesh/extension test` and `pnpm build`.
+
+- In Chrome, Edge, or Brave, enable developer mode. Load `apps/extension/dist/chromium` as an unpacked extension.
+- In Firefox, open `apps/extension/dist/firefox`. Load `manifest.json` as a temporary add-on.
+
+Follow the [quick start](#quick-start) from step 2. Test with a source link and a local file.
+
+<details>
+<summary>Firefox signing, release recovery, and manual submission</summary>
 
 ## Firefox releases
 
@@ -84,3 +116,5 @@ For later versions, use the same add-on ID and increase the version.
 After Mozilla signs the file, test the signed XPI in a clean Firefox profile.
 Restart Firefox and open Capture again.
 Use the recovery workflow to publish the signed XPI after approval.
+
+</details>

@@ -1,36 +1,16 @@
+# [![Enmesh Hub. Find the part. Plan the print. A gear in solid and layer views.](docs/assets/enmesh-hub.jpg)](https://enmesh.app/)
+
 <div align="center">
 
-<img src="apps/site/public/favicon.svg" alt="" width="58" height="58" />
-
-# Enmesh
-
-A self-hosted workshop for 3D printing.
-
-[Quick start](#quick-start) · [Website](https://enmesh.app/) · [Docs](https://enmesh.app/docs/)
-
-| Solid | Wireframe | Layers |
-| :---: | :---: | :---: |
-| ![Solid teal gear](apps/site/public/models/gear-solid.webp) | ![Gear mesh](apps/site/public/models/gear-wire.webp) | ![Partial print](apps/site/public/models/gear-layers.webp) |
-
-[Download the demo gear](docs/assets/enmesh-gear.stl?raw=true) and open it in Hub to inspect the teeth in solid and wireframe views.
+[Quick start](#quick-start) · [Downloads](https://github.com/enmesh-app/enmesh/releases) · [Docs](https://enmesh.app/docs/) · [Agents](#for-agents-and-contributors)
 
 </div>
 
-Find the model you saved months ago, see which version you printed, and plan the next batch.
-Enmesh keeps the parts, source links, creator details, and print history together.
+Enmesh Hub is a self-hosted model library and print queue.
+Find a part inside an archive, see which version you printed, and pick up a build where you left off.
 
-## The Enmesh Suite
-
-| Tool | What you can do | Start here |
-| --- | --- | --- |
-| [Hub](apps/web/) | Search your library, inspect models, compare duplicates, and manage the print queue. | [Run Hub](#quick-start) |
-| [Capture](apps/extension/) | Save a model or archive from your browser with its source, cover, and creator. | [Install the extension](https://enmesh.app/docs/capture/) |
-| [Studio](https://github.com/enmesh-app/enmesh-studio) | Sketch and revise parts without AI, inspect assemblies, and prepare a body or plate for your slicer. | [Set up Studio](https://enmesh.app/docs/studio/) |
-
-Hub and Studio can run independently.
-Capture saves to a Hub workspace.
-You can search, edit metadata, and slice existing models without AI.
-[Optional tools](https://enmesh.app/docs/suite/) add captions, semantic search, Jev suggestions, and conversational CAD.
+This repository includes [Hub](apps/web/), [Capture](apps/extension/), and the [Enmesh website](apps/site/).
+For CAD, open [Enmesh Studio](https://github.com/enmesh-app/enmesh-studio). Each tool works without AI.
 
 ## Quick start
 
@@ -55,63 +35,61 @@ docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
 
 Open [Hub on this computer](http://localhost:3000/) and create your first workspace.
 If you mounted a library, attach `/library` in the setup wizard.
-You can also upload the [sample STL](docs/assets/enmesh-gear.stl?raw=true) to the Managed Inbox.
 
-## Pick up a build after a break
+## Try the gear
 
-Open a [build guide](https://enmesh.app/docs/capture/#plan-a-build) from a Model Set.
-Start with local files or save project details from Printables or MakerWorld.
-For example, you can build two sizes of an enclosure from the same project.
-Give each build a name to keep its part revisions, supplies, and progress separate.
+[Download the demo STL](docs/assets/enmesh-gear.stl?raw=true) and upload it to the Managed Inbox.
+Switch to wireframe to inspect the teeth.
+To [preview the layers](https://enmesh.app/docs/storage-and-archives/#preview-a-slice), slice the model and open the G-code in Hub.
+You can follow the whole workflow without a printer connection.
 
-When you [resume a build](https://enmesh.app/docs/capture/#resume-a-build), open Where you stopped to see the last recorded step.
-Use Needs review to resolve unfinished print attempts.
-Open All decisions to see why you chose a variant.
-Select Inventory and notes to find stored parts and see what you still need to buy.
+## Work with your library
 
-## Desktop downloads
+| What you have | Where to start |
+| --- | --- |
+| A folder of models | [Connect storage](https://enmesh.app/docs/storage-and-archives/) or [sync a NAS catalog](https://enmesh.app/docs/storage-and-archives/#sync-a-remote-nas-catalog). [Search](https://enmesh.app/docs/search-syntax/) for `format:3mf is:multiplate`. |
+| A project on Printables or MakerWorld | [Save it with Capture](https://enmesh.app/docs/capture/) and [review the designer’s corrections](https://enmesh.app/docs/capture/#review-corrections). |
+| An unfinished build | [Resume a build](https://enmesh.app/docs/capture/#resume-a-build) to see the last recorded step, missing parts, and your earlier decisions. |
+| A 3MF for another slicer | [Prepare a copy](https://enmesh.app/docs/print-queue/#move-a-3mf-project-between-slicers) and [match local presets](https://enmesh.app/docs/print-queue/#match-local-presets). |
+| A batch of parts | [Choose plates and quantities](https://enmesh.app/docs/print-queue/) and export a checklist. |
 
-Download the desktop tools from [Enmesh releases](https://github.com/enmesh-app/enmesh/releases).
-Use [Capture](https://enmesh.app/docs/capture/) in Firefox or Chromium to preview a model and save it to Hub.
-With project search, you can attach guide sections to a matching Model Set by name.
-[Pair a read-only NAS folder](https://enmesh.app/docs/storage-and-archives/#sync-a-remote-nas-catalog) with Hub.
-The scanner can refresh a catalog on demand or on a schedule while it stays open.
+[![Hub shows a two-plate desk stand.](docs/assets/viewer-3mf.png)](https://enmesh.app/docs/rights-and-licensing/)
 
-[Studio releases](https://github.com/enmesh-app/enmesh-studio/releases) include the local workbench for Apple silicon and Linux x86-64.
-Install SolidCraft separately to build parts.
-You can [return an edited part](https://enmesh.app/docs/studio/desktop-companion/) as a new revision without managing session files.
+<details>
+<summary>Connect printers and inventory</summary>
 
-## Choose a slicer
-
-In Hub, choose one plate or prepare up to 20 projects for the same slicer.
-Compare part positions, paint and material assignments before you open a copy.
-[Match your local presets](https://enmesh.app/docs/print-queue/#match-local-presets) and download the names you approve.
-
-Studio runs OrcaSlicer or PrusaSlicer locally.
-Studio includes a preset browser for OrcaSlicer.
-You can also export STL for Bambu Studio, Cura or another desktop slicer without installing a slicer on the server.
-
-[Compare slicer support](https://enmesh.app/docs/print-queue/#slicer-compatibility) for Hub desktop links, Studio profiles and 3MF conversion.
-To [review desktop G-code](https://enmesh.app/docs/studio/design-workspace/#use-a-desktop-slicer), open the saved revision and link the text file.
-Studio records the manual link and the file hash.
-Review never starts a print.
-
-## Try a project
-
-1. [Connect a folder, NAS share, or bucket](https://enmesh.app/docs/storage-and-archives/). Browse model packs without extracting them.
-2. [Search your catalog](https://enmesh.app/docs/search-syntax/) with a query such as `format:3mf is:multiplate`.
-3. Open a model to inspect its dimensions and plates. Review the [usage rights, rights holder, and license](https://enmesh.app/docs/rights-and-licensing/).
-4. [Prepare a 3MF in Hub](https://enmesh.app/docs/print-queue/#move-a-3mf-project-between-slicers). Review the copy and open it in your slicer.
-5. [Review the G-code](https://enmesh.app/docs/storage-and-archives/#preview-a-slice) and link the slice to its source.
-6. [Plan a batch](https://enmesh.app/docs/print-queue/) and export a checklist.
-
-![Hub shows a desk stand, two plates, measurements, and licensing details](docs/assets/viewer-3mf.png)
-
-The queue works without a printer connection.
-Hub can read printer status through Moonraker, PrusaLink, and Bambu LAN.
+Hub reads status from Moonraker, PrusaLink, and Bambu LAN.
 Direct printing requires [separate setup](https://enmesh.app/docs/integrations/#9-start-a-print-from-print-queue) for Moonraker or PrusaLink.
 Bambu LAN only reports status.
 You can also import Spoolman inventory or send files to Printbuddy without starting a print.
+
+</details>
+
+<details>
+<summary>Desktop downloads and slicer compatibility</summary>
+
+[Get desktop tools](https://github.com/enmesh-app/enmesh/releases) for Capture and NAS sync.
+[Studio downloads](https://github.com/enmesh-app/enmesh-studio/releases) support Apple silicon and Linux x86-64.
+Studio can run OrcaSlicer or PrusaSlicer locally, or export an STL for your desktop slicer.
+
+You can [compare slicers](https://enmesh.app/docs/print-queue/#slicer-compatibility), [review desktop G-code](https://enmesh.app/docs/studio/design-workspace/#use-a-desktop-slicer), or [return a desktop edit](https://enmesh.app/docs/studio/desktop-companion/) as a revision.
+
+</details>
+
+## For agents and contributors
+
+[Agent instructions](AGENTS.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Style guide](docs/style-guide.md) · [Markdown docs](https://enmesh.app/llms.txt)
+
+[Hub MCP tools](https://enmesh.app/docs/integrations/#5-enmesh-hub-mcp-tools) provide read-only access to a workspace.
+For code changes, start with the files for your task.
+
+| Task | Entry points |
+| --- | --- |
+| Change the interface | [Hub](apps/web/src/) · [UI components](packages/ui/src/) · [Shared types](packages/shared/src/) |
+| Work on the API | [Routes](apps/api/src/routes/) · [Database](apps/api/src/db/) · [Migrations](apps/api/drizzle/) · [Integrations](apps/api/src/integrations/) |
+| Save models from the browser | [Capture quick start](apps/extension/README.md) · [Extractors](apps/extension/src/extractors/) |
+| Inspect geometry or archives | [Rust worker](workers/geometry-rs/) · [Source](workers/geometry-rs/src/) |
+| Deploy or update docs | [Compose](deploy/docker-compose.yml) · [Website](apps/site/src/pages/) · [Guides](apps/site/src/content/docs/docs/) · [Studio originals](https://github.com/enmesh-app/enmesh-studio/tree/main/docs) |
 
 ## Local development
 
@@ -129,25 +107,4 @@ Follow the [development guide](https://enmesh.app/docs/local-development/) for d
 | `pnpm build` | Build the packages, API, web app, and extension. |
 | `pnpm build:site` | Build the public site and documentation. |
 
-## Repository structure
-
-- [Apps](apps/) contains Hub, its API, Capture, and the website.
-- [The geometry worker](workers/geometry-rs/) processes models and archives.
-- [Packages](packages/) contains shared schemas and UI components.
-- [Deployment](deploy/) contains the Dockerfiles and Compose definition.
-
-See the [architecture guide](https://enmesh.app/docs/architecture/) for storage, workspaces, and background jobs.
-[Studio](https://github.com/enmesh-app/enmesh-studio) has its own repository.
-
-## Roadmap
-
-See the [public roadmap](https://enmesh.app/docs/roadmap/) or track [individual issues](https://github.com/orgs/enmesh-app/projects/1) on GitHub.
-
-## Contributing and security
-
-Read the [contribution guide](CONTRIBUTING.md), [style guide](docs/style-guide.md), and [repository instructions](AGENTS.md).
-Report vulnerabilities privately through the [security policy](SECURITY.md).
-
-## License
-
-[MIT](LICENSE)
+[Roadmap](https://enmesh.app/docs/roadmap/) · [Project board](https://github.com/orgs/enmesh-app/projects/1) · [Report a security issue privately](SECURITY.md) · [MIT license](LICENSE)
