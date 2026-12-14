@@ -14,11 +14,11 @@
     "db:migrate": "tsx src/db/migrate.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.758.0",
+    "@aws-sdk/client-s3": "^3.1189.0",
     "@enmesh/shared": "workspace:*",
     "@hono/node-server": "^2.1.11",
     "@modelcontextprotocol/server": "^2.5.0",
-    "better-auth": "^1.2.4",
+    "better-auth": "^1.7.30",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.7.4",
     "mqtt-packet": "^9.0.2",
@@ -32,7 +32,7 @@
     "@types/node": "^26.6.12",
     "@types/pg": "^8.11.11",
     "@types/yauzl": "^3.4.0",
-    "drizzle-kit": "^0.30.5",
+    "drizzle-kit": "^0.31.11",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",
     "vitest": "^5.1.2"
