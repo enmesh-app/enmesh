@@ -60,7 +60,7 @@ You can also upload the [sample STL](docs/assets/enmesh-gear.stl?raw=true) to th
 ## Desktop downloads
 
 Download the desktop tools from [Enmesh releases](https://github.com/enmesh-app/enmesh/releases).
-Use [Capture](https://enmesh.app/docs/capture/) in Chromium to preview a model and save it to Hub.
+Use [Capture](https://enmesh.app/docs/capture/) in Firefox or Chromium to preview a model and save it to Hub.
 With project search, you can attach guide sections to a matching Model Set by name.
 [Pair a read-only NAS folder](https://enmesh.app/docs/storage-and-archives/#sync-a-remote-nas-catalog) with Hub.
 The scanner can refresh a catalog on demand or on a schedule while it stays open.

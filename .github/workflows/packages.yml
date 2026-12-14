@@ -46,12 +46,12 @@ jobs:
           pnpm --filter @enmesh/extension exec vite build --mode firefox
           unzip -q "$dist/Enmesh-Capture-Firefox-unsigned.zip" -d expected
           diff -qr expected apps/extension/dist/firefox
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: firefox-submission
           path: apps/extension/dist/Enmesh-Capture-Firefox-*.zip
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: maker-capture
           path: apps/extension/dist/Enmesh-Capture-Chromium.zip
@@ -66,7 +66,7 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
@@ -79,7 +79,7 @@ jobs:
           ENMESH_NAS_TEST_BIN: ${{ github.workspace }}/target/release/enmesh-geometry-worker
       - run: python -m pip install pyinstaller==6.22.3
       - run: sh workers/nas-desktop/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: maker-nas-${{ matrix.runner }}
           path: target/nas-desktop/Enmesh-NAS-*.tar.gz
@@ -91,7 +91,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: maker-*
           merge-multiple: true

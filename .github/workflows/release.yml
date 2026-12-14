@@ -103,7 +103,7 @@ jobs:
           touch "/tmp/digests/${IMAGE_DIGEST#sha256:}"
 
       - name: Upload platform digest artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: digests-${{ matrix.image }}-${{ matrix.arch }}
           path: /tmp/digests/*
@@ -129,7 +129,7 @@ jobs:
           - enmesh-geometry-worker
     steps:
       - name: Download platform digests
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: /tmp/digests
           pattern: digests-${{ matrix.image }}-*
@@ -184,5 +184,15 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/packages.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+
+  firefox:
+    needs: [release-please, maker-downloads]
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write
+      actions: write
+    uses: ./.github/workflows/firefox.yml
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
