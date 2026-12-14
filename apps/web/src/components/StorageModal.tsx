@@ -26,10 +26,11 @@ interface Props {
   sources: StorageSourceDto[];
   jobs: JobDto[];
   onClose: () => void;
+  onImport?: () => void;
   onOpenFullSettings: () => void;
 }
 
-export function StorageModal({ open, sources, jobs, onClose, onOpenFullSettings }: Props) {
+export function StorageModal({ open, sources, jobs, onClose, onImport, onOpenFullSettings }: Props) {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [kind, setKind] = useState<StorageSourceKind>("local_ro");
@@ -145,6 +146,13 @@ export function StorageModal({ open, sources, jobs, onClose, onOpenFullSettings 
               </div>
             ))}
           </div>
+
+          {onImport && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
+            <div className="text-xs"><h3 className="font-semibold">Already use Printventory?</h3>
+              <p className="mt-1 text-muted-foreground">Bring notes, tags and print history to a scanned library.</p>
+            </div>
+            <Button size="sm" variant="outline" onClick={onImport}>Import from Printventory</Button>
+          </div>}
 
           <form
             onSubmit={handleSubmit}

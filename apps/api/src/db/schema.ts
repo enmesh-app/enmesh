@@ -817,3 +817,15 @@ export const buildAttempts = pgTable("build_attempts", {
   uniqueIndex("build_attempts_number").on(t.orgId, t.queueId, t.number),
   index("build_attempts_project").on(t.orgId, t.modelSetId, t.buildId),
 ]);
+
+export const printventoryRecords = pgTable("printventory_records", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  fileId: uuid("file_id").notNull().references(() => fileEntries.id, { onDelete: "cascade" }),
+  batchId: uuid("batch_id").notNull(),
+  format: text("format").notNull(),
+  record: jsonb("record").$type<import("@enmesh/shared").PrintventoryRecord>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  primaryKey({ columns: [t.orgId, t.fileId] }),
+  index("printventory_batch").on(t.orgId, t.batchId),
+]);

@@ -51,6 +51,7 @@ import { api, type FileEntryDto } from "../lib/api.js";
 import { LicenseReviewPanel } from "./LicenseReviewPanel.js";
 import { ThreeViewer } from "./ThreeViewer.js";
 import { PlateFilamentAssignments } from "./printing/FilamentLibrary.js";
+import { SourceRecord } from "../printventory/SourceRecord.js";
 import { PrintHistory } from "./printing/PrintHistory.js";
 
 interface Props {
@@ -502,6 +503,8 @@ export function FileDetailDrawer({ file, preferences, canWrite = true, onClose, 
             {canWrite && onQueue && <Button variant="outline" size="sm" onClick={() => onQueue(entry)}>Add to queue</Button>}
             <PrintHistory key={entry.id} orgId={entry.orgId} target={{ fileEntryId: entry.id }} canWrite={canWrite} />
           </section>
+
+          {detailQuery.data?.printventory && <SourceRecord record={detailQuery.data.printventory} />}
 
           {/* Multi-Plate 3MF Breakdown */}
           {!isGcodeAsset && meta.plates && meta.plates.length > 0 && (

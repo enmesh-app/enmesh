@@ -25,6 +25,12 @@ function catalogTermMatches(term: string, caption?: SQL): SQL {
   return sql`(
     ${fileEntries.filename} ILIKE ${pattern}
     OR ${fileEntries.relativePath} ILIKE ${pattern}
+    OR EXISTS (
+      SELECT 1 FROM printventory_records pv
+      WHERE pv.org_id = ${fileEntries.orgId} AND pv.file_id = ${fileEntries.id}
+      AND concat_ws(' ', pv.record->>'designer', pv.record->>'parentModel', pv.record->>'notes',
+        pv.record->>'collections', pv.record->>'tags') ILIKE ${pattern}
+    )
     OR coalesce(${fileEntries.innerPath}, '') ILIKE ${pattern}
     ${caption ? sql`OR ${caption} ILIKE ${pattern}` : sql.empty()}
   )`;
@@ -108,10 +114,13 @@ export function catalogSearchConditions(
     [ast.excludedTags, false],
   ] as const) {
     for (const tag of names) {
-      clauses.push(sql`EXISTS (
+      clauses.push(sql`(EXISTS (
         SELECT 1 FROM file_entry_tags ft JOIN tags t ON t.id = ft.tag_id
         WHERE ft.file_entry_id = ${fileEntries.id} AND t.org_id = ${orgId} AND t.name = ${tag}
-      ) = ${include}`);
+      ) OR EXISTS (
+        SELECT 1 FROM printventory_records pv, jsonb_array_elements_text(pv.record->'tags') AS imported(name)
+        WHERE pv.org_id = ${orgId} AND pv.file_id = ${fileEntries.id} AND lower(imported.name) = lower(${tag})
+      )) = ${include}`);
     }
   }
   if (ast.creators.length) {
