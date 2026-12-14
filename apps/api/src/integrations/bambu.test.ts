@@ -11,7 +11,7 @@ const origin = "mqtts://192.168.7.6:8883";
 const trusted = new X509Certificate(tls.rootCertificates[0]!);
 const connection = { origin, orgId: "workshop", serial: "ABC123", apiKey: "fixture-code" };
 
-function broker(fingerprint256 = trusted.fingerprint256, returnCode = 0) {
+function broker(fingerprint256 = trusted.fingerprint256, returnCode = 0, textResponse = false) {
   config.bambuOrigins = "workshop=" + origin + "#" + trusted.raw.toString("base64");
   const sent: Packet[] = [];
   const parser = mqtt.parser();
@@ -20,7 +20,7 @@ function broker(fingerprint256 = trusted.fingerprint256, returnCode = 0) {
     destroy: vi.fn(),
     write: (data: Buffer) => parser.parse(data),
   });
-  const send = (packet: Packet) => socket.emit("data", mqtt.generate(packet));
+  const send = (packet: Packet) => socket.emit("data", textResponse ? "unexpected text" : mqtt.generate(packet));
   parser.on("packet", packet => {
     sent.push(packet);
     queueMicrotask(() => {
@@ -58,6 +58,12 @@ describe("Bambu LAN", () => {
     expect(tls.connect).not.toHaveBeenCalled();
     expect(await bambu.status(connection)).toEqual({ state: "blocked" });
     expect(sent).toEqual([]);
+  });
+
+  it("stops on text instead of passing decoded data to the binary MQTT parser", async () => {
+    const sent = broker(undefined, 0, true);
+    expect(await bambu.status(connection)).toEqual({ state: "unavailable" });
+    expect(sent).toHaveLength(1);
   });
 
   it("stops after a rejected access code", async () => {
