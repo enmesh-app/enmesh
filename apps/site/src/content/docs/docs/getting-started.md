@@ -1,11 +1,10 @@
 ---
 title: Quick Start (Docker Compose)
-description: Deploy the self-hosted Enmesh Hub Docker Compose stack in minutes.
+description: Run Enmesh Hub with Docker Compose and connect your first model library.
 ---
 
-Enmesh Hub runs as three containers (`app`, `geometry-worker`, and `postgres` with `pgvector/pgvector:pg17`). In self-hosted deployments, the `app` container serves both the Hono API and the React SPA from one port.
-
-The commands below build the app and worker from the source in your local checkout.
+Install Git and Docker with the Compose plugin on the computer that will run Hub.
+You can connect an existing folder or start with an empty library and upload models later.
 
 ## 1. Clone and Set Up Environment
 
@@ -27,7 +26,10 @@ Edit `.env` to set these variables:
 docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
 ```
 
-Run this command to make sure that the service is healthy:
+Compose starts Hub (`app`), the geometry worker (`geometry-worker`), and PostgreSQL 17 with pgvector (`postgres`).
+Hub serves the web interface and API on port 3000.
+
+Run this command to make sure that Hub can reach the database.
 
 ```bash
 curl -s http://localhost:3000/api/v1/health

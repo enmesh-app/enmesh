@@ -1,6 +1,11 @@
-# Test Enmesh Capture locally
+# Enmesh Capture
 
 Capture saves one model or archive to a Hub workspace. It creates a Model Set with the source, creator, cover image, and rights that you supply.
+
+[Install Capture and connect it to Hub](https://enmesh.app/docs/capture/).
+For projects with several parts, [plan a build](https://enmesh.app/docs/capture/#plan-a-build) and track your choices in Hub.
+
+## Test a local build
 
 1. Run `pnpm build` from the repository root.
 2. In Chrome, Edge, or Brave, enable developer mode in the extensions page.

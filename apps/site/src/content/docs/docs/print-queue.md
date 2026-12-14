@@ -31,7 +31,7 @@ Link the slice to the source file in a Model Set to keep a history of your revis
 ## Slicer compatibility
 
 Start with the slicer you already use.
-For a built-in preset browser, we recommend OrcaSlicer.
+Studio includes a preset browser for OrcaSlicer.
 Hub and Studio both work without it.
 
 | Slicer | Run on the Studio server | Open from Hub | Convert 3MF to this format |
@@ -46,8 +46,8 @@ Hub and Studio both work without it.
 
 [Configure a local slicer](/docs/studio/configuration/#local-slicers) and select a profile under Prepare slice.
 Studio copies the profile for each job.
-We tested OrcaSlicer 2.5.3 and PrusaSlicer 3.0.0-alpha11 with JSON profiles.
-These tests cover file generation and review only.
+File generation and review tests cover OrcaSlicer 2.5.3 and PrusaSlicer 3.0.0-alpha11 with JSON profiles.
+Before printing, [compare the profile with your printer](/docs/studio/design/#profile-scope).
 
 ### Use your desktop slicer
 

@@ -3,9 +3,10 @@ title: Rights, Licensing, and Creators
 description: Separate license terms from rights holders and track Creator merchant tiers.
 ---
 
-![Enmesh File Detail Drawer with 3D viewer and rights editor](/screenshots/viewer-3mf.png)
+![Hub model and rights editor](/screenshots/viewer-3mf.png)
 
-A boolean `"Can Sell Prints"` flag fails in real 3D printing libraries. Clients can own exclusive rights to custom parts, or merchant sales can depend on an active membership.
+A client agreement or merchant membership can limit print sales.
+Record who holds the rights, which license applies, and how you can use each model.
 
 Enmesh tracks three separate rights fields on files and Virtual Model Sets.
 

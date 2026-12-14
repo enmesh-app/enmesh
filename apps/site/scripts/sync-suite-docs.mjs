@@ -54,9 +54,9 @@ const STUDIO_PAGES = [
   {
     source: "docs/conversational-cad.md",
     slug: "conversational-cad",
-    title: "Conversational CAD Architecture",
+    title: "Conversational CAD",
     description:
-      "Design architecture for conversational SolidCraft authoring, single-solid revisions, and JSON command scripts.",
+      "Describe a part, review the proposed dimensions, and save a revision in Studio.",
   },
   {
     source: "docs/design-workspace.md",
