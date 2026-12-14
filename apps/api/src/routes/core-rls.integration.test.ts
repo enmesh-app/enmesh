@@ -2141,11 +2141,11 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     }
   }, 45_000);
 
-  async function createCaptureClient() {
+  async function createCaptureClient(scopes = ["capture:write"]) {
     const keyPayload = await app.request("/api/v1/api-keys", {
       method: "POST",
       headers: { "X-API-Key": orgAFullKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Capture fixture", scopes: ["capture:write"] }),
+      body: JSON.stringify({ name: "Capture fixture", scopes }),
     });
     expect(keyPayload.status).toBe(201);
     const { key } = await keyPayload.json() as { key: string };
@@ -2155,6 +2155,38 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       return app.request(url, { ...init, headers });
     };
   }
+
+  it("requires opt-in search and returns only names and IDs for the current source and workspace", async () => {
+    const regular = await createCaptureClient();
+    const request = await createCaptureClient(["capture:write", "capture:projects"]);
+    const path = "/api/v1/storage/captures/projects";
+    const query = (project: string, search = "") => ({
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project, search }),
+    });
+    for (const orgId of [orgAId, orgBId]) {
+      await withOrgTx(orgId, tx => tx.insert(modelSets).values([
+        { orgId, name: "Rack 10%", sourceUrl: "https://www.printables.com/en/model/80451-rack/files", notes: "Private" },
+        { orgId, name: "Rack 100", sourceUrl: "https://printables.com/model/80451" },
+        { orgId, name: "Wrong ID", sourceUrl: "https://printables.com/model/804510-rack" },
+        { orgId, name: "Other site", sourceUrl: "https://makerworld.com/en-US/models/80451-rack" },
+      ]));
+    }
+    expect((await regular(path, query("printables:80451"))).status).toBe(403);
+    expect((await request(path, query("printables:.*"))).status).toBe(400);
+    expect((await request("/api/v1/model-sets")).status).toBe(403);
+    const lookup = async (project: string, search = "") => {
+      const response = await request(path, query(project, search));
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect(await lookup("printables:80451", "rACK 10%")).toEqual({
+      items: [{ id: expect.any(String), name: "Rack 10%" }], more: false,
+    });
+    expect(await lookup("printables:80451")).toMatchObject({ items: [expect.anything(), expect.anything()] });
+    expect(await lookup("makerworld:80451")).toEqual({
+      items: [{ id: expect.any(String), name: "Other site" }], more: false,
+    });
+  });
 
   it("keeps guide visits in the paired workspace and rejects remixes and unsafe source links", async () => {
     const requested = await createCaptureClient();

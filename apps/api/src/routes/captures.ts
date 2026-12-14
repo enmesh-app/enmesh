@@ -3,6 +3,8 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import {
   CAPTURE_SCOPE,
+  CAPTURE_PROJECTS_SCOPE,
+  CaptureProjectQuery,
   CaptureSourceSchema,
   projectKey,
   CaptureCandidatesSchema,
@@ -237,6 +239,30 @@ captureRoutes.post("/captures", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), 
     });
   }
   return c.json({ modelSetId: result.modelSetId }, result.replay ? 200 : 201);
+});
+
+// Search only matching source projects. A write-only Capture key cannot list names.
+captureRoutes.post("/captures/projects", requireAuth, bodyLimit({ maxSize: 2048 }), async (c) => {
+  const principal = c.get("principal");
+  if (principal.authMethod !== "api_key" || !principal.apiKeyScopes?.includes(CAPTURE_SCOPE) ||
+      !principal.apiKeyScopes.includes(CAPTURE_PROJECTS_SCOPE)) {
+    return c.json({ error: "Use a Capture key with project search." }, 403);
+  }
+  const parsed = CaptureProjectQuery.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Choose a valid source project." }, 400);
+  const { project, search } = parsed.data;
+  const [site, id] = project.split(":");
+  const path = site === "printables" ? "printables[.]com(:443)?/([a-z]{2}/)?model/"
+    : "makerworld[.]com(:443)?/([a-z]{2}(-[A-Za-z]{2})?/)?models/";
+  const pattern = "^https://(www[.])?" + path + id + "(-|/|[?#]|$)";
+  const { orgId } = principal;
+  const rows = await withOrgTx(orgId, tx =>
+    tx.select({ id: modelSets.id, name: modelSets.name, url: modelSets.sourceUrl }).from(modelSets)
+      .where(and(eq(modelSets.orgId, orgId), sql`${modelSets.sourceUrl} ~* ${pattern}`,
+        sql`strpos(lower(${modelSets.name}), lower(${search})) > 0`))
+      .orderBy(desc(modelSets.updatedAt), asc(modelSets.id)).limit(21));
+  const items = rows.filter(row => projectKey(row.url) === project).map(({ id, name }) => ({ id, name }));
+  return c.json({ items: items.slice(0, 20), more: rows.length > 20 });
 });
 
 captureRoutes.post("/captures/source", requireAuth, bodyLimit({ maxSize: 512 * 1024 }), async (c) => {

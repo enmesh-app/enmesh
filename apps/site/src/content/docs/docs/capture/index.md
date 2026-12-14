@@ -29,21 +29,29 @@ See the [contributor guide](https://github.com/enmesh-app/enmesh/blob/main/apps/
 ## Connect to Hub
 
 1. In Hub, open Settings and select API Keys.
-2. Create an Enmesh Capture key for your workspace.
-3. Open a model page in your browser.
-4. Select the Capture toolbar icon.
-5. Enter the Hub address and key.
-6. Grant the extension access to Hub.
+2. Choose Enmesh Capture with project search or Enmesh Capture only.
+3. Create the key for your workspace.
+4. Open a model page in your browser.
+5. Select the Capture toolbar icon.
+6. Enter the Hub address and key.
+7. Grant the extension access to Hub.
 
 Each key connects to one workspace.
-Repeat these steps for each workspace you use.
+Select the workspace name in Capture to switch, pair or forget a workspace.
+Project search shows only Model Set names for the same Printables or MakerWorld project in your workspace.
+Existing keys keep their permissions. To add search, pair a new key with project search.
 
 ## Save a model
 
-1. Choose a download link or a local file.
-2. If the browser requests access to the source site, review the request.
-3. Under Source and rights, review the title, creator, cover, and license.
-4. Select Capture model.
+Review the model, creator, source, license and file.
+If the page already shows a usable cover, Capture can show a thumbnail.
+For other covers, select Load preview to request an image without cookies.
+To correct the metadata, open Edit details and rights.
+
+1. If Capture finds several files, choose one from Files on this page.
+2. To replace a file, select Change file.
+3. Select Capture model.
+4. If the browser requests access to the source site, review the request.
 5. Keep the tab open until Hub reports success.
 
 The model or archive limit is 64 MiB.
@@ -69,13 +77,15 @@ Use the same Model Set for the description, files, and designer replies.
 2. On Printables, open the section that you need.
 3. Expand the folders or replies that you want to include.
 4. Select the Capture icon.
-5. Review the section and the Model Set ID.
+5. Review the section and its destination in Hub.
 6. Select Save this section only.
 7. In Hub, open Virtual Model Sets.
 8. Select Build guide on the Model Set.
 
 For a return visit, Capture remembers the last Model Set for the project and workspace.
-You can also copy the ID from the guide.
+To choose another destination, enter part of its name and select Search.
+Select a matching Model Set.
+If search is unavailable, select Use a Model Set ID and paste the ID from the guide.
 Hub keeps a remix separate from its source.
 
 A partial list can omit files or replies.

@@ -14,6 +14,7 @@ export interface SourcePage {
   url?: string;
   creator?: string;
   cover?: string;
+  thumbnail?: string;
   download?: string;
   downloads?: string[];
   usesPageDownload?: boolean;

@@ -86,11 +86,30 @@ export function extractPage(selectors: PageSelectors): SourcePage {
     ...otherUrls,
   ])].filter((url) => url.length <= 4096).slice(0, 12);
 
+  // Reuse pixels from the open page without making a new request to a page-supplied URL.
+  const cover = urlOf(content('meta[property="og:image"]') ?? content('meta[name="twitter:image"]'))?.href;
+  let thumbnail: string | undefined;
+  const image = cover && Array.from(document.images).find(img =>
+    img.complete && img.naturalWidth && (img.src === cover || img.currentSrc === cover));
+  if (image) {
+    try {
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 480 / Math.max(image.naturalWidth, image.naturalHeight));
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+        thumbnail = canvas.toDataURL("image/jpeg", 0.85);
+      }
+    } catch { /* Cross-origin images need an explicit preview request. */ }
+  }
+
   return {
     url: location.href,
     title: titles[0]?.value,
     creator: creators[0]?.value,
-    cover: urlOf(content('meta[property="og:image"]') ?? content('meta[name="twitter:image"]'))?.href,
+    cover, thumbnail,
     download: downloads[0],
     downloads,
     usesPageDownload: Boolean(selectors.downloadControl &&

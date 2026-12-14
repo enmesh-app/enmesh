@@ -97,3 +97,84 @@ it("sends only the reviewed guide section on a return visit without a file uploa
   expect(request.mock.calls[0]?.[0]).toBe(connection.hub + "/api/v1/storage/captures/source");
   expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toEqual({ source: guide, modelSetId: captureId });
 });
+
+function mockPage(page: SourcePage, connections = [connection]) {
+  vi.stubGlobal("chrome", {
+    permissions: { request: vi.fn(async () => true) },
+    storage: {
+      local: { get: async () => ({ connections }), set: async () => {} },
+      session: { get: async () => ({ [captureId]: page }), remove: async () => {} },
+    },
+  });
+}
+
+it("saves a single detected model in one action and keeps metadata editable", async () => {
+  const file = "https://example.test/bracket.stl";
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response("mesh"))
+    .mockResolvedValueOnce(new Response(null, { headers: { Location: "/api/v1/storage/upload/abcdefghijklmnopqrstuvwx" } }))
+    .mockResolvedValueOnce(new Response(null, { headers: { "Upload-Offset": "0" } }))
+    .mockResolvedValueOnce(new Response(null, { headers: { "Upload-Offset": "4" } }))
+    .mockResolvedValueOnce(Response.json({ modelSetId: captureId }));
+  vi.stubGlobal("fetch", request);
+  mockPage({ ...source, download: file, downloads: [file], licenses: ["CC-BY-4.0"] });
+  await openCapture();
+  expect(input("files").hidden).toBe(true);
+  expect(input("connection").hidden).toBe(true);
+  expect(input("model-license").textContent).toContain("CC-BY-4.0");
+  expect(input("model-creator").textContent).toContain(source.creator);
+  expect(request).not.toHaveBeenCalled();
+  input("capture-button").click();
+  await vi.waitFor(() => expect(input("capture-status").textContent).toContain("Model saved"));
+  expect(request).toHaveBeenCalledTimes(5);
+  expect(JSON.parse(String(request.mock.calls[4]?.[1]?.body))).toMatchObject({
+    name: source.title, creatorName: source.creator, sourceUrl: file, usageRights: "unverified", licenseSpdx: "CC-BY-4.0",
+  });
+});
+
+it("requires a choice for multiple files and never fetches a cover on open", async () => {
+  const downloads = ["https://example.test/a.stl", "https://example.test/b.stl"];
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  mockPage({ ...source, cover: "https://cdn.example.test/photo.jpg", downloads, download: downloads[0] });
+  await openCapture();
+  expect(input("files").hidden).toBe(false);
+  expect(input("download").value).toBe("");
+  input("capture-button").click();
+  expect(request).not.toHaveBeenCalled();
+  input("file-choices").value = downloads[1]!;
+  input("file-choices").dispatchEvent(new Event("change"));
+  expect(input("file-label").textContent).toContain("b.stl");
+});
+
+it("searches on request, ignores stale matches, and saves only to the chosen Model Set", async () => {
+  const guide = { section: "files", coverage: "partial", items: [], url: "https://www.printables.com/model/10-cap/files" } as const;
+  const first = { ...connection, canFindCaptureProjects: true };
+  mockPage({ ...source, guide: { ...guide, items: [] } }, [first, { ...first, workspaceId: "second" }]);
+  const results = { items: [{ name: "Cap", id: captureId }], more: false };
+  let resolve!: (value: Response) => void;
+  const request = vi.fn<typeof fetch>()
+    .mockReturnValueOnce(new Promise(done => { resolve = done; }))
+    .mockResolvedValueOnce(Response.json(results))
+    .mockResolvedValueOnce(Response.json({ status: "saved" }));
+  vi.stubGlobal("fetch", request);
+  await openCapture();
+  expect(request).not.toHaveBeenCalled();
+  input("find-project").click();
+  input("manage").click();
+  input("workspace").value = connection.hub + "|second";
+  input("workspace").dispatchEvent(new Event("change"));
+  resolve(Response.json(results));
+  await new Promise(done => setTimeout(done, 0));
+  expect(input("matches").childElementCount).toBe(0);
+  input("project-query").value = "Cap";
+  input("find-project").click();
+  await vi.waitFor(() => expect(input("matches").childElementCount).toBe(1));
+  expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body))).toEqual({ project: "printables:10", search: "Cap" });
+  input("matches").querySelector("button")!.click();
+  expect(input("selected-project").textContent).toContain("Cap");
+  expect(request).toHaveBeenCalledTimes(2);
+  input("save-guide").click();
+  await vi.waitFor(() => expect(input("guide-status").textContent).toContain("Section saved"));
+  expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body))).toEqual({ source: guide, modelSetId: captureId });
+});

@@ -1,4 +1,4 @@
-import { CAPTURE_SCOPE, NAS_SYNC_PATH, NAS_SYNC_SCOPE } from "@enmesh/shared";
+import { CAPTURE_PROJECTS_SCOPE, CAPTURE_SCOPE, NAS_SYNC_PATH, NAS_SYNC_SCOPE } from "@enmesh/shared";
 import crypto from "node:crypto";
 import type { Context, Next } from "hono";
 import { and, eq, isNull } from "drizzle-orm";
@@ -163,6 +163,8 @@ export async function requireAuth(c: Context<{ Variables: AppVariables }>, next:
       const path = c.req.path;
       const isCaptureRequest =
         (path === "/api/v1/auth/me" && c.req.method === "GET") ||
+        (path === "/api/v1/storage/captures/projects" && c.req.method === "POST" &&
+          scopes.includes(CAPTURE_PROJECTS_SCOPE)) ||
         (path === "/api/v1/storage/upload" && c.req.method === "POST") ||
         (/^\/api\/v1\/storage\/upload\/[A-Za-z0-9_-]{24}$/.test(path) &&
           ["GET", "HEAD", "PATCH"].includes(c.req.method)) ||
