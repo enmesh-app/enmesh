@@ -21,9 +21,10 @@ These features are on the roadmap for future releases.
 
 ### Set up the workshop
 
-The plan includes a [Windows x64 NAS scanner](https://github.com/enmesh-app/enmesh/issues/173) for local folders and network shares.
-You can follow [Windows signing](https://github.com/enmesh-app/enmesh/issues/178) separately.
-The [Hub release bundle](https://github.com/enmesh-app/enmesh/issues/174) will let you install and update Hub without compiling it.
+The [Compose bundle](https://github.com/enmesh-app/enmesh/issues/174) will run Hub and Studio on a server.
+Makers will use a browser on Windows, macOS or Linux.
+For a remote library, the [optional scanner container](https://github.com/enmesh-app/enmesh/issues/173) will read a mounted share.
+Capture will remain a browser extension.
 
 ### Turn a file list into a plan
 
