@@ -79,6 +79,7 @@ You can [compare slicers](https://enmesh.app/docs/print-queue/#slicer-compatibil
 [Agent instructions](AGENTS.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Style guide](docs/style-guide.md) · [Markdown docs](https://enmesh.app/llms.txt)
 
 [Hub MCP tools](https://enmesh.app/docs/integrations/#5-enmesh-hub-mcp-tools) provide read-only access to a workspace.
+[Compare two Model Sets](https://enmesh.app/docs/compare-revisions/) with Codex CLI or Antigravity CLI.
 For code changes, start with the files for your task.
 
 | Task | Entry points |

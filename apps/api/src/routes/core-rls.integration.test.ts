@@ -568,6 +568,14 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       headers: { Authorization: `Bearer ${created.key}` },
     });
     expect(revokedUse.status).toBe(401);
+    const revokedLookup = await app.request("/api/v1/mcp", {
+      method: "POST",
+      headers: { Host: "localhost", Authorization: `Bearer ${created.key}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
+        name: "search_models", arguments: { kind: "model_set", query: "bracket" },
+      } }),
+    });
+    expect(revokedLookup.status).toBe(401);
   });
 
   it("uploads to Managed Inbox (local_rw), blocks writes to local_ro, and enforces workspace isolation", async () => {
@@ -1159,14 +1167,15 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     const suffix = crypto.randomUUID().slice(0, 8);
     const term = `mcpfixture${suffix}`;
     const file = { orgId: orgAId, storageSourceId: orgARoSourceId, format: "3mf", category: "mesh" };
-    const [first, second, hidden, hiddenParent, trashed] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values([
+    const [first, second, hidden, hiddenParent, trashed, replacement] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values([
       { ...file, filename: `${term}-a.3mf`, relativePath: `${term}-a.3mf`, licenseSpdx: "CC-BY-4.0", usageRights: "licensed",
         rightsHolder: "Fixture author", dimensionsMm: { x: 20, y: 15, z: 8 }, plateCount: 2,
         extractedMetaJson: { triangleCount: 48, plates: [{ index: 0, name: "Base", thumbnailKey: "fixture/internal.png" }, { index: 1, objectCount: 2 }] } },
-      { ...file, filename: `${term}-b.3mf`, relativePath: `${term}-b.3mf` },
+      { ...file, filename: `${term}-b.3mf`, relativePath: `${term}-b.3mf`, dimensionsMm: { x: 40, y: 20, z: 3 } },
       { ...file, filename: `${term}-hidden.3mf`, relativePath: `${term}-hidden.3mf`, isHidden: true },
       { ...file, filename: `${term}-hidden.zip`, relativePath: `${term}-hidden.zip`, format: "zip", category: "archive", isHidden: true },
       { ...file, filename: `${term}-trash.3mf`, relativePath: `${term}-trash.3mf`, trashState: "trashed" },
+      { ...file, filename: `${term}-v2.stl`, relativePath: `${term}-v2.stl`, format: "stl", dimensionsMm: { x: 45, y: 20, z: 3 } },
     ]).returning({ id: fileEntries.id }));
     const [hiddenChild] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values({
       ...file, filename: `${term}-member.3mf`, relativePath: `${term}-hidden.zip`, innerPath: `${term}-member.3mf`, parentArchiveId: hiddenParent!.id,
@@ -1176,14 +1185,15 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       return tx.insert(fileEntries).values({ ...file, orgId: orgBId, storageSourceId: source!.id,
         filename: `${term}-foreign.3mf`, relativePath: `${term}-foreign.3mf` }).returning({ id: fileEntries.id });
     });
-    const [modelSet] = await withOrgTx(orgAId, async tx => {
-      const [model] = await tx.insert(modelSets).values({
-        orgId: orgAId, name: `${term} fixture pack`, usageRights: "personal_only", rightsHolder: "Pack author", licenseSpdx: "CC-BY-NC-4.0",
-      }).returning({ id: modelSets.id });
-      await tx.insert(modelSetItems).values([first!, second!, hidden!, hiddenChild!, trashed!].map((row, sortOrder) => ({
-        modelSetId: model!.id, fileEntryId: row.id, sortOrder, role: "printable_primary",
-      })));
-      return [model];
+    const [modelSet, revision] = await withOrgTx(orgAId, async tx => {
+      const models = await tx.insert(modelSets).values(["v1", "v2"].map(version => ({
+        orgId: orgAId, name: `${term} bracket ${version}`, usageRights: "personal_only" as const, rightsHolder: "Pack author", licenseSpdx: "CC-BY-NC-4.0",
+      }))).returning({ id: modelSets.id });
+      const members = [[first!, second!, hidden!, hiddenChild!, trashed!], [first!, replacement!]];
+      await tx.insert(modelSetItems).values(members.flatMap((rows, index) => rows.map((row, sortOrder) => ({
+        modelSetId: models[index]!.id, fileEntryId: row.id, sortOrder, role: "printable_primary",
+      }))));
+      return models;
     });
     const workspaceA = await withOrgTx(orgAId, async tx => {
       const [creatorA, creatorB] = await tx.insert(creators).values([
@@ -1263,7 +1273,13 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         structuredContent: { items: [{ id: first!.id }], nextOffset: null },
       });
       expect(await search(legacy, { query: term })).toMatchObject({ structuredContent: { items: [{ id: foreign!.id }], nextOffset: null } });
-      expect(await search(modern, { query: term, kind: "model_set" })).toMatchObject({ structuredContent: { items: [{ id: modelSet!.id }] } });
+      const revisions = { query: `${term} bracket`, kind: "model_set" };
+      expect(await search(modern, revisions)).toMatchObject({
+        structuredContent: { items: [{ id: modelSet!.id }, { id: revision!.id }], nextOffset: null },
+      });
+      expect(await search(legacy, revisions)).toMatchObject({ structuredContent: { items: [] } });
+      expect(await legacy.callTool({ name: "get_model_details", arguments: { id: revision!.id, kind: "model_set" } }))
+        .toMatchObject({ isError: true, content: [{ type: "text", text: "Model not found." }] });
       expect(await details(first!.id)).toMatchObject({ structuredContent: {
         usageRights: "licensed", rightsHolder: "Fixture author", licenseSpdx: "CC-BY-4.0", dimensionsMm: { x: 20, y: 15, z: 8 },
         geometry: { triangleCount: 48 }, plateCount: 2, plates: [{ index: 0, name: "Base" }, { index: 1, objectCount: 2 }],
@@ -1274,7 +1290,12 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         members: { items: [{ id: first!.id, role: "printable_primary" }], nextOffset: 1 },
       } });
       expect(await details(modelSet!.id, "model_set", 2, 1)).toMatchObject({
-        structuredContent: { members: { items: [{ id: second!.id }], nextOffset: null } },
+        structuredContent: { members: { items: [{ id: second!.id, dimensionsMm: { x: 40, y: 20, z: 3 } }], nextOffset: null } },
+      });
+      expect(await details(revision!.id, "model_set")).toMatchObject({
+        structuredContent: { members: { items: [
+          { id: first!.id }, { id: replacement!.id, dimensionsMm: { x: 45, y: 20, z: 3 } },
+        ], nextOffset: null } },
       });
       expect(JSON.stringify(await details(first!.id))).not.toContain("fixture/internal.png");
       for (const id of [foreign!.id, hidden!.id, hiddenChild!.id, trashed!.id, crypto.randomUUID()]) {

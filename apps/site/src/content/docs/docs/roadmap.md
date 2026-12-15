@@ -32,6 +32,12 @@ You can retry failed transfers without copying the other files again.
 Both Hub and Capture need [multi-file support](https://github.com/enmesh-app/enmesh/issues/175).
 Version 0.1.7 supports single-file capture.
 
+### Compare two revisions
+
+[Compare the members of two Model Sets](/docs/compare-revisions/) with an assistant you already use.
+The [Hub trial](https://github.com/enmesh-app/enmesh/issues/188) checked file IDs, dimensions and a question about fit.
+You can keep workspace AI off.
+
 ## Next phase · From library to repeatable builds
 
 You left a 20-plate build halfway through plate 10.
