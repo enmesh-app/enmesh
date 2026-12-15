@@ -2,10 +2,8 @@ name: Maker downloads
 on:
   pull_request:
     paths:
-      - "workers/**"
       - "apps/extension/**"
       - "packages/shared/**"
-      - "Cargo.*"
       - ".github/workflows/packages.yml"
       - ".github/workflows/release.yml"
   workflow_call:
@@ -56,37 +54,9 @@ jobs:
           name: maker-capture
           path: apps/extension/dist/Enmesh-Capture-Chromium.zip
           if-no-files-found: error
-  scanner:
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      matrix:
-        runner: [ubuntu-24.04, macos-15]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.tag || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: nas-release
-      - run: cargo build --locked --release -p enmesh-geometry-worker
-      - run: python -m unittest discover -s workers/nas-desktop
-        env:
-          ENMESH_NAS_TEST_BIN: ${{ github.workspace }}/target/release/enmesh-geometry-worker
-      - run: python -m pip install pyinstaller==6.22.3
-      - run: sh workers/nas-desktop/build.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: maker-nas-${{ matrix.runner }}
-          path: target/nas-desktop/Enmesh-NAS-*.tar.gz
-          if-no-files-found: error
   publish:
     if: inputs.tag != ''
-    needs: [capture, scanner]
+    needs: capture
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -99,5 +69,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
-          sha256sum Enmesh-NAS-*.tar.gz Enmesh-Capture-Chromium.zip > maker-sha256.txt
-          gh release upload "$TAG" Enmesh-NAS-*.tar.gz Enmesh-Capture-Chromium.zip maker-sha256.txt --repo "$GITHUB_REPOSITORY"
+          sha256sum Enmesh-Capture-Chromium.zip > maker-sha256.txt
+          gh release upload "$TAG" Enmesh-Capture-Chromium.zip maker-sha256.txt --repo "$GITHUB_REPOSITORY"

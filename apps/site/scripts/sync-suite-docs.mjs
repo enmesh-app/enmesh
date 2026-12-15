@@ -40,9 +40,9 @@ const STUDIO_PAGES = [
   {
     source: "docs/integrations.md",
     slug: "integrations",
-    title: "Desktop Editing & Integrations",
+    title: "File Exchange & Integrations",
     description:
-      "Round-trip revisions with desktop .sc exchange and hand off models and slices to Enmesh Hub, Manyfold, and Printbuddy.",
+      "Return an edited .sc file as a revision or send models and slices to Enmesh Hub, Manyfold, and Printbuddy.",
   },
   {
     source: "docs/cad-worker.md",
@@ -75,9 +75,9 @@ const STUDIO_PAGES = [
   {
     source: "desktop/README.md",
     slug: "desktop-companion",
-    title: "Desktop Companion",
+    title: "Return a CAD Edit",
     description:
-      "Open a desktop copy, save a revision and recover an interrupted edit.",
+      "Edit a copy in your CAD tool, save a revision and recover an interrupted edit.",
   },
 ];
 

@@ -2,6 +2,15 @@
 
 This guide defines code, visual design, and documentation conventions for the Enmesh suite (`Enmesh Hub`, `Enmesh Capture`, and `Enmesh Studio`).
 
+## Browser delivery
+
+Run Hub and Studio as independent web services on a Linux server.
+Use versioned images and test the Compose download before publication.
+Keep the remote scanner optional and its source mount read-only.
+Ship Capture as a browser extension. Do not add Enmesh desktop installers, launchers or required local helpers.
+Keep file exchange with external CAD tools and slicers available.
+When you change distribution, explain migration and preserve earlier releases.
+
 ## 1. TypeScript and Frontend (`apps/web`, `packages/ui`, `packages/shared`)
 
 - Write strict TypeScript everywhere. Avoid `any`. Narrow `unknown` inputs with Zod schemas or explicit type guards.

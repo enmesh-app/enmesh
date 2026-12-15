@@ -6,6 +6,14 @@ description: Monorepo layout, PostgreSQL job queue, multi-tenant RLS isolation, 
 Hub, Capture, and this site share a repository under the MIT license.
 [Studio](https://github.com/enmesh-app/enmesh-studio) has its own repository.
 
+## Delivery
+
+Hub and Studio are independent web services. Users open them in a browser.
+The [Compose bundle](/docs/getting-started/) pins Hub and its geometry worker to the same version.
+Studio has a separate release cycle and a persistent project volume.
+Capture is a browser extension. A remote scanner can send a catalog to Hub without direct database access.
+CAD tools, slicers and printers remain independent.
+
 ## Monorepo Layout
 
 ```text

@@ -1,0 +1,128 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-enmesh}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run sh setup.sh}
+      POSTGRES_DB: ${POSTGRES_DB:-enmesh}
+    volumes:
+      - enmesh_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-enmesh} -d ${POSTGRES_DB:-enmesh}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    image: ghcr.io/enmesh-app/enmesh-app:@HUB@
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      SERVE_WEB_DIST: "true"
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:${APP_PORT:-3000}}
+      DATABASE_URL: postgres://${POSTGRES_USER:-enmesh}:${POSTGRES_PASSWORD:?Run sh setup.sh}@postgres:5432/${POSTGRES_DB:-enmesh}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Run sh setup.sh}
+      BETTER_AUTH_URL: ${APP_ORIGIN:-http://localhost:${APP_PORT:-3000}}
+      TRUSTED_PROXY_HEADERS: ${TRUSTED_PROXY_HEADERS:-false}
+      TRUSTED_PROXY_USER_HEADER: ${TRUSTED_PROXY_USER_HEADER:-Remote-Email}
+      TRUSTED_PROXY_NAME_HEADER: ${TRUSTED_PROXY_NAME_HEADER:-Remote-Name}
+      TRUSTED_PROXY_SECRET: ${TRUSTED_PROXY_SECRET:-}
+      ENMESH_DATA_DIR: /data/inbox
+      ENMESH_DERIVATIVES_DIR: /data/derivatives
+      ENMESH_LIBRARY_ROOTS: /library
+      ENMESH_PRINTER_ORIGINS: ${ENMESH_PRINTER_ORIGINS:-}
+      ENMESH_DISPATCH_ORIGINS: ${ENMESH_DISPATCH_ORIGINS:-}
+      ENMESH_BAMBU_ORIGINS: ${ENMESH_BAMBU_ORIGINS:-}
+      ENMESH_SPOOLMAN_ORIGINS: ${ENMESH_SPOOLMAN_ORIGINS:-}
+      ENMESH_OLLAMA_BASE_URL: ${ENMESH_OLLAMA_BASE_URL:-http://localhost:11434}
+      TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
+      ENMESH_TYPESAFE_LICENSE_TRIAGE: ${ENMESH_TYPESAFE_LICENSE_TRIAGE:-false}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      ENMESH_STUDIO_URL: ${ENMESH_STUDIO_URL:-}
+      PRINTBUDDY_URL: ${PRINTBUDDY_URL:-}
+    volumes:
+      # Writable Managed Inbox & derivative cache (thumbnails, .glb previews)
+      - enmesh_data:/data
+      # Strictly read-only local/NAS library mount (customize ENMESH_HOST_LIBRARY_DIR in .env)
+      - type: bind
+        source: ${ENMESH_HOST_LIBRARY_DIR:-./library}
+        target: /library
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/v1/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 5s
+      start_period: 30s
+      timeout: 5s
+      retries: 5
+
+  geometry-worker:
+    image: ghcr.io/enmesh-app/enmesh-geometry-worker:@HUB@
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      RUST_LOG: ${RUST_LOG:-info,enmesh_geometry_worker=debug}
+      DATABASE_URL: postgres://${POSTGRES_USER:-enmesh}:${POSTGRES_PASSWORD:?Run sh setup.sh}@postgres:5432/${POSTGRES_DB:-enmesh}
+      WORKER_ID: ${WORKER_ID:-geometry-worker-1}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+      WORKER_POLL_INTERVAL_MS: ${WORKER_POLL_INTERVAL_MS:-2000}
+      ENMESH_OLLAMA_BASE_URL: ${ENMESH_OLLAMA_BASE_URL:-http://localhost:11434}
+      ENMESH_OPENAI_COMPATIBLE_BASE_URL: ${ENMESH_OPENAI_COMPATIBLE_BASE_URL:-}
+      ENMESH_OPENAI_COMPATIBLE_API_KEY: ${ENMESH_OPENAI_COMPATIBLE_API_KEY:-}
+      ENMESH_DATA_DIR: /data/inbox
+      ENMESH_DERIVATIVES_DIR: /data/derivatives
+      ENMESH_LIBRARY_ROOTS: /library
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      SOLIDCRAFT_BIN: ${SOLIDCRAFT_BIN:-/usr/local/bin/solidcraft-cli}
+      F3D_BIN: /usr/bin/f3d
+    volumes:
+      - enmesh_data:/data
+      - type: bind
+        source: ${ENMESH_HOST_LIBRARY_DIR:-./library}
+        target: /library
+        read_only: true
+        bind:
+          create_host_path: false
+
+  studio:
+    profiles: [studio]
+    image: ghcr.io/enmesh-app/enmesh-studio:@STUDIO@
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      STUDIO_PUBLIC_ORIGIN: ${STUDIO_PUBLIC_ORIGIN:-}
+      STUDIO_TRUSTED_PROXY: ${STUDIO_TRUSTED_PROXY:-}
+      STUDIO_SOLIDCRAFT_BIN: /opt/bin/solidcraft-cli
+    volumes:
+      - studio-data:/data
+      - type: bind
+        source: ./tools
+        target: /opt/bin
+        read_only: true
+        bind:
+          create_host_path: false
+
+volumes:
+  enmesh_pgdata:
+  enmesh_data:
+  studio-data:

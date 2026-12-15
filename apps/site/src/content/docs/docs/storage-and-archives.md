@@ -166,32 +166,48 @@ For local libraries, Hub also reads RAR, 7Z, TAR, and TGZ archives.
 
 ## Sync a remote NAS catalog
 
-Use Enmesh NAS on a computer that can read the share.
-Hub receives relative paths, sizes, dates, hashes and available dimensions and previews.
-The scanner never changes your files.
-Catalog entries support search and preview.
-To download, convert or slice a model, give Hub access to a local copy.
+If the Hub host can mount your share, use a direct read-only library mount.
+Set `ENMESH_HOST_LIBRARY_DIR` in the release bundle's `.env` file to the share's absolute host path.
+Start Hub, then attach `/library` as a read-only library in the setup wizard.
+Hub can index and open original files through that mount.
+Do not use the optional scanner for a share that Hub can mount directly.
 
-1. Download the `Enmesh-NAS` archive for Apple silicon or Linux x86-64 from [Enmesh releases](https://github.com/enmesh-app/enmesh/releases).
-2. Extract the archive and open `Enmesh-NAS`.
-3. In Hub, open API Keys and select NAS sync only.
-4. Name the key after your library.
-5. In the scanner, enter your HTTPS Hub address and the new key.
-6. Choose the mounted folder.
-7. Select Pair and scan.
+If Hub cannot mount the share, run the optional `nas` service on a host that can.
+The service uses the same geometry worker image as Hub.
+It sends file names, sizes, dates, hashes and available previews to Hub.
+It does not send original model files or write to the share.
+To download, convert or slice a file, give Hub access to a local copy.
 
-Use a separate key for each folder.
-Select Hourly or Daily for automatic scans while the window stays open.
-Select Refresh now for an immediate scan.
+1. Copy only `nas.compose.yaml` to a private folder on the scanner host. Create a separate `.env` there.
+2. Set `ENMESH_HOST_LIBRARY_DIR` in `.env` to the share's absolute host path.
+3. Set `ENMESH_NAS_HUB_ORIGIN` in `.env` to the HTTPS address of Hub.
+4. In Hub, open API Keys and choose NAS sync only.
+5. Create a key with a unique name for this library.
+6. Save the key in `./nas-key` beside `nas.compose.yaml` and set file permissions to `0600`.
+7. Set `ENMESH_NAS_UID` and `ENMESH_NAS_GID` in `.env` to the numeric user and group IDs of the key owner.
+   Run `id -u` and `id -g` as that user. This account needs read access to the share.
+8. Start the service with `docker compose --env-file .env -f nas.compose.yaml up -d nas`.
+
+The service mounts the share at `/library:ro` and the key at `/run/secrets/nas-key:ro`.
+Keep the key file outside the source library and out of Git.
+Use one key and one scanner service per library.
+The default schedule is daily. Set `ENMESH_NAS_INTERVAL=hourly` for hourly scans.
+For an immediate one-time scan, run this command beside `nas.compose.yaml`:
+
+```sh
+docker compose --env-file .env -f nas.compose.yaml run --rm -e ENMESH_NAS_INTERVAL=once nas
+```
+
 Hub shows the last successful scan under Libraries.
-The scanner shows the last result and the next scheduled scan.
+An incomplete scan keeps earlier catalog entries.
+If the share goes offline, reconnect it and start another scan.
+If Hub refuses a revoked key, create a new key with the same library name and replace `./nas-key`.
+After you replace the file, run `docker compose -f nas.compose.yaml up -d --force-recreate nas`.
 
-If the share goes offline, reconnect it and select Refresh now.
-If Hub refuses a revoked key, create a new key with the same library name.
-Pair the folder again.
-Closing the scanner stops the schedule and clears the key.
-
-For an unattended server, see the [operator guide](https://github.com/enmesh-app/enmesh/blob/main/workers/geometry-rs/README.md#sync-a-read-only-nas-library).
+For an existing desktop scanner, stop its schedule before you start the container service.
+Use the same library name so that Hub can reconcile the catalog.
+Store the key in `./nas-key` or create a new NAS sync key in Hub.
+The old desktop downloads remain available in earlier releases, but Enmesh does not publish new ones.
 
 ## Compare duplicate previews
 
