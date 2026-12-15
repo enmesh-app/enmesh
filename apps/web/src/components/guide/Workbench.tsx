@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { countedPlan, type Attempt, currentSources, evidenceId, fileLabel, planChanges, resolvePlan,
+import { ReserveHardware, type Hardware } from "./Hardware.js";
+import { withHardware, hardwareNeeds, type Build, countedPlan, type Attempt, currentSources, evidenceId, fileLabel, planChanges, resolvePlan,
   type Decision, type Requirement, type BuildPlan } from "@enmesh/shared";
 import { Button } from "@enmesh/ui";
 import { card, field, type Editor } from "./fields.js";
@@ -47,14 +48,17 @@ function Answer({ item, change, disabled }: {
   </form>;
 }
 
-export function Workbench({ editor, attempts }: { editor: Editor; attempts: Attempt[] }) {
+export function Workbench({ editor, attempts, hardware, build, modelSetId }: {
+  editor: Editor; attempts: Attempt[]; hardware: Hardware; build: Build; modelSetId: string;
+}) {
   const { plan, data, disabled, save } = editor;
   const [editing, edit] = useState<Requirement | Decision>();
   const [answerDraft, setAnswerDraft] = useState<Decision>();
   const [preview, setPreview] = useState<BuildPlan>();
   const [inspect, setInspect] = useState(false);
   const [search, setSearch] = useState("");
-  const counted = countedPlan(plan, attempts);
+  const needs = hardwareNeeds(plan);
+  const counted = countedPlan(withHardware(plan, editor.held ?? []), attempts);
   const states = resolvePlan(counted, data.files);
   const entries = currentSources(data.records).flatMap(section => section.entries);
   const suggestions = new Map<string, Set<string>>();
@@ -108,7 +112,7 @@ export function Workbench({ editor, attempts }: { editor: Editor; attempts: Atte
     save({ ...plan, requirements: plan.requirements.map(r => r.id === row.id ? row : r) });
   }
   if (preview) {
-    const changes = planChanges(counted, countedPlan(preview, attempts), data.files);
+    const changes = planChanges(counted, countedPlan(withHardware(preview, editor.held ?? []), attempts), data.files);
     const inactive = [...preview.decisions, ...preview.requirements].filter(row => {
       const previous = all.find(old => old.id === row.id);
       return previous && "answers" in previous && "answers" in row && previous.answers.some(a => !row.answers.includes(a));
@@ -193,21 +197,24 @@ export function Workbench({ editor, attempts }: { editor: Editor; attempts: Atte
           const done = row.status === "done";
           const skipped = row.status === "skip";
           const have = counted.requirements.find(r => r.id === row.id)!.have;
+          const held = editor.held?.find(request => request.requirementId === row.id);
           const missing = Math.max(0, state.quantity - have);
           return <article key={row.id} className={card}>
             <h4 className="font-semibold">{row.name} {row.variant} {row.revision}{row.optional && " · Optional"}</h4>
             {file && <p className="text-xs">{file.path || file.filename}</p>}
             {skipped ? <p>Skipped</p> : step ? <p>{done ? "Complete" : "Open"}</p> :
-              <p>{have} on hand · {state.quantity} required · {missing} {kind === "part" ? "to print" : "to get"}</p>}
+              <p>{held ? row.have + " set aside" : have + " on hand"} · {state.quantity} required · {missing} {kind === "part" ? "to print" : "to get"}</p>}
+            {kind === "hardware" && <ReserveHardware hardware={hardware} modelSetId={modelSetId} build={build}
+              requirementId={row.id} held={held} requested={needs.get(row.id)?.requested} disabled={disabled} />}
             {row.location && <p>Stored · {row.location}</p>}
             {explain(row)}
             {!disabled && <div className="flex flex-wrap gap-2">
               {!skipped && step && <Button size="sm" disabled={!done && (state.applies !== "yes" || !!state.issues.length)}
                 onClick={() => update({ ...row, status: done ? "open" : "done", completedAt: done ? undefined : new Date().toISOString() })}>
                 {done ? "Reopen step" : "Complete step"}</Button>}
-              {!skipped && !step && missing > 0 && state.applies === "yes" && <Button size="sm" variant="outline"
+              {!held && !skipped && !step && missing > 0 && state.applies === "yes" && <Button size="sm" variant="outline"
                 onClick={() => update({ ...row, have: row.have + missing })}>Mark on hand</Button>}
-              {row.optional && !done && <Button size="sm" variant="outline"
+              {!held && row.optional && !done && <Button size="sm" variant="outline"
                 onClick={() => update({ ...row, status: skipped ? "open" : "skip" })}>{skipped ? "Restore" : "Skip"}</Button>}
               <Button size="sm" variant="ghost" onClick={() => edit(row)}>Edit</Button>
             </div>}

@@ -25,6 +25,7 @@ import { printHistoryRoutes } from "./routes/print-history.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { setupRoutes } from "./routes/setup.js";
 import { storageRoutes } from "./routes/storage.js";
+import { hardwareRoutes } from "./routes/hardware.js";
 import { relinkRoutes } from "./routes/relink.js";
 import { workshopRoutes } from "./routes/workshop.js";
 
@@ -90,6 +91,7 @@ export function createApp(): Hono {
   app.route("/api/v1", orgRoutes);
   app.route("/api/v1", settingsRoutes);
   app.route("/api/v1/storage-sources", storageRoutes);
+  app.route("/api/v1/hardware", hardwareRoutes);
   app.route("/api/v1/relinks", relinkRoutes);
   app.route("/api/v1/storage", captureRoutes);
   app.route("/api/v1/files", fileRoutes);

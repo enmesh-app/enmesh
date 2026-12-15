@@ -1,4 +1,5 @@
 import type {
+  HardwareChange, HardwareDirectory,
   RelinkChoice, RelinkHistory, RelinkMapping, RelinkPage,
   WorkshopDirectory, WorkshopSelection,
   ProjectData, ImportBatch, ImportPreview, ImportApply, ImportMatch, PrintventoryRecord,
@@ -355,6 +356,12 @@ export interface DuplicateGroup {
 }
 
 export const api = {
+  hardware: (orgId: string) => apiFetch<HardwareDirectory>("/api/v1/hardware", {
+    headers: { "X-Enmesh-Org-Id": orgId },
+  }),
+  changeHardware: (orgId: string, change: HardwareChange) => apiFetch<{ saved: true }>("/api/v1/hardware", {
+    method: "POST", body: JSON.stringify(change), headers: { "X-Enmesh-Org-Id": orgId },
+  }),
   previewRelink: (orgId: string, mapping: RelinkMapping) => apiFetch<RelinkPage>("/api/v1/relinks/preview", {
     method: "POST", headers: { "X-Enmesh-Org-Id": orgId }, body: JSON.stringify(mapping),
   }),
@@ -725,6 +732,7 @@ export function subscribeLiveEvents(onEvent: (event: LiveEvent) => void): () => 
     "scan.file_indexed",
     "thumbnail.ready",
     "prints.changed",
+    "hardware.changed",
   ];
 
   for (const type of eventTypes) {

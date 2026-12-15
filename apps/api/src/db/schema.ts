@@ -856,3 +856,43 @@ export const libraryRelinks = pgTable("library_relinks", {
   uniqueIndex("library_relinks_org_id_target_id_key").on(t.orgId, t.targetId),
   index("library_relinks_original_idx").on(t.orgId, t.originalId),
 ]);
+
+export const hardwareStock = pgTable("hardware_stock", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  onHand: integer("on_hand").notNull(),
+  revision: integer("revision").notNull().default(1),
+}, t => [
+  uniqueIndex("hardware_stock_org_id_id_key").on(t.orgId, t.id),
+  uniqueIndex("hardware_stock_name").on(t.orgId, sql`lower(${t.name})`),
+  check("hardware_stock_on_hand_check", sql`${t.onHand} >= 0`),
+]);
+
+export const hardwareRequests = pgTable("hardware_requests", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  position: bigint("position", { mode: "number" }).generatedAlwaysAsIdentity(),
+  orgId: uuid("org_id").notNull(),
+  stockId: uuid("stock_id").notNull(),
+  modelSetId: uuid("model_set_id").notNull(),
+  buildId: uuid("build_id").notNull(),
+  requirementId: uuid("requirement_id").notNull(),
+  item: text("item").notNull(),
+  requested: integer("requested").notNull(),
+}, t => [
+  foreignKey({ columns: [t.orgId, t.stockId], foreignColumns: [hardwareStock.orgId, hardwareStock.id] }).onDelete("cascade"),
+  foreignKey({ columns: [t.orgId, t.modelSetId, t.buildId],
+    foreignColumns: [namedBuilds.orgId, namedBuilds.modelSetId, namedBuilds.id] }).onDelete("cascade"),
+  uniqueIndex("hardware_request_item").on(t.orgId, t.modelSetId, t.buildId, t.requirementId),
+  index("hardware_requests_order").on(t.orgId, t.stockId, t.position),
+  check("hardware_requests_requested_check", sql`${t.requested} > 0`),
+]);
+
+export const hardwareEvents = pgTable("hardware_events", {
+  id: bigint("id", { mode: "number" }).generatedAlwaysAsIdentity().primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  actorId: text("actor_id").notNull(),
+  actor: text("actor").notNull(),
+  event: jsonb("event").$type<import("@enmesh/shared").HardwareEvent>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}, t => [index("hardware_events_org").on(t.orgId, t.id)]);

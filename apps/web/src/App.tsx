@@ -70,6 +70,7 @@ import { QueueItemDialog, type QueueSource } from "./components/printing/QueueIt
 import { SliceHistory } from "./components/SliceRevisions.js";
 import { ProjectGuide } from "./components/ProjectGuide.js";
 import { PackRolesDialog } from "./components/PackRolesDialog.js";
+import { WorkspaceHardware } from "./components/guide/Hardware.js";
 import { RelinkDialog } from "./components/RelinkDialog.js";
 import { PrintventoryDialog } from "./printventory/PrintventoryDialog.js";
 import { StorageModal } from "./components/StorageModal.js";
@@ -222,6 +223,9 @@ export function App() {
         void queryClient.invalidateQueries({ queryKey: ["files"] });
         void queryClient.invalidateQueries({ queryKey: ["jobs"] });
         void queryClient.invalidateQueries({ queryKey: ["storage-sources"] });
+      }
+      if (evt.type === "hardware.changed") {
+        void queryClient.invalidateQueries({ queryKey: ["hardware", currentOrgId] });
       }
       if (evt.type === "prints.changed") {
         void queryClient.invalidateQueries({ queryKey: ["print-runs", currentOrgId] });
@@ -1262,6 +1266,7 @@ export function App() {
                 )}
               </div>
 
+              {!focusedModelSetId && activeOrg && <WorkspaceHardware key={activeOrg.id} orgId={activeOrg.id} canWrite={activeOrg.role !== "viewer"} />}
               {!focusedModelSetId && !!recent.data?.items.length && (
                 <section className="shrink-0">
                   <h3 className="mb-2 text-sm font-medium">Resume a build</h3>

@@ -27,6 +27,7 @@ A project can include several versions of a part and corrections from the design
 [Review corrections](/docs/capture/#review-corrections) alongside their sources.
 If the designer updates the project, [choose which changes to accept](/docs/capture/#review-changes-to-a-project).
 Each named build keeps its own choices and progress.
+[Reserve shared hardware](/docs/capture/#reserve-shared-hardware) and see one shopping list across builds.
 
 ### Design and revise a part
 

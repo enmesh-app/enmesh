@@ -10,6 +10,7 @@ import { ResumeCard } from "./guide/ResumeCard.js";
 import { SourceReview } from "./guide/SourceReview.js";
 import { PlateHistory } from "./guide/PlateHistory.js";
 import { StudioReviews } from "./guide/StudioReviews.js";
+import { HardwarePanel, useHardware } from "./guide/Hardware.js";
 import { Workbench } from "./guide/Workbench.js";
 import { FeatureComparison } from "./guide/FeatureComparison.js";
 import { Choice, field } from "./guide/fields.js";
@@ -80,14 +81,17 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite, buildId }: {
   const review = data && active ? reviewSources(data, active.plan) : undefined;
   const current = review?.current ?? data;
   const attempts = data?.attempts?.filter(row => row.buildId === active?.id) ?? [];
-  const editor = active && current ? { data: current, plan: active.plan, disabled: !canWrite || write.isPending,
+  const hardware = useHardware(orgId);
+  const held = hardware.items.flatMap(item => item.requests.filter(row => row.modelSetId === id && row.buildId === active?.id));
+  const editor = active && current ? { data: current, plan: active.plan, held, disabled: !canWrite || write.isPending,
     save: (plan: BuildPlan, onSaved?: () => void) => write.mutate({ id: active.id, revision: active.revision, plan }, { onSuccess: onSaved }) } : undefined;
   return (
-    <Dialog open onOpenChange={open => { if (!open && !write.isPending) onClose(); }}>
+    <Dialog open onOpenChange={open => { if (!open && !write.isPending && !hardware.change.isPending) onClose(); }}>
       <DialogContent className="flex max-h-[92dvh] min-w-0 flex-col gap-4 overflow-hidden p-4 sm:max-w-3xl sm:p-6">
         <div className="min-w-0 shrink-0 pr-6">
           <DialogTitle className="truncate">{name}</DialogTitle>
           <DialogDescription>Build guide</DialogDescription>
+          {hardware.error && <p role="alert" className="text-sm text-destructive">{hardware.error.message}</p>}
           {write.error && <p role="alert" className="text-sm text-destructive">{write.error.message}</p>}
         </div>
         <div className="grid min-h-0 min-w-0 gap-5 overflow-y-auto px-1 pb-1 [overflow-wrap:anywhere]">
@@ -103,7 +107,9 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite, buildId }: {
             </>}
             <Corrections key={active?.id} data={current} editor={editor} />
             {editor && active && <>
-              <Workbench key={active.id + active.revision} editor={editor} attempts={attempts} />
+              <HardwarePanel hardware={hardware} canWrite={canWrite} />
+              <Workbench key={active.id + active.revision} editor={editor} attempts={attempts}
+                hardware={hardware} build={active} modelSetId={id} />
               <PlateHistory key={"plates-" + active.id} model={id} orgId={orgId} editor={editor} attempts={attempts} build={active} />
               <FeatureComparison key={active.id} editor={editor} />
             </>}

@@ -165,6 +165,39 @@ Under Requires, select the parts and earlier steps that you need.
 Link to the source or enter a personal note.
 Use Reopen step to correct a mistake.
 
+### Reserve shared hardware
+
+Use **Shared hardware** to track pieces that several builds need.
+Keep hardware that you already set aside for one build out of the shared count.
+
+1. Open Virtual Model Sets > Shared hardware.
+2. Select Add stock.
+3. Enter a stock name and the total number of pieces on hand.
+4. Select Save count.
+5. Open the build guide and choose a named build.
+6. Under Workbench, add a hardware item and enter its required quantity.
+7. Enter any pieces you already set aside outside shared stock.
+8. Select Review changes.
+9. Select Apply changes.
+10. Under Hardware, choose the matching item from Shared stock.
+11. Select Request to reserve the remaining quantity.
+
+Hub fills requests in order.
+If you have ten inserts and the first build requests eight, two remain available.
+If the next build requests six, Hub reserves two for it.
+The shopping list shows four inserts to buy.
+
+Open Shared hardware in any build guide or under Virtual Model Sets.
+The shopping list combines shortages from all active requests in the workspace.
+Select Update count to record a delivery or correct a count.
+Include reserved pieces in the total.
+Open Recent activity to see who changed a count or requested or released hardware.
+
+To cancel a request, select Release request on the hardware item.
+Hub gives the available pieces to the next request in line.
+Release the request before you change the item or a choice that changes its quantity.
+A reservation never deducts filament or marks a part as printed.
+
 ### Choices
 
 If the project offers alternatives, select Add decision.
