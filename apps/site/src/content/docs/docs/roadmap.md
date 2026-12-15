@@ -12,19 +12,25 @@ A change can reach the main branch before it appears in a release.
 Compare your installed version with the [Hub and Capture releases](https://github.com/enmesh-app/enmesh/releases) or [Studio releases](https://github.com/enmesh-app/enmesh-studio/releases).
 Hub and Studio have separate release schedules.
 
+### Set up the workshop
+
+Run [Hub](/docs/getting-started/) and [Studio](/docs/studio/) together or on separate servers.
+Open them in a browser on Windows, macOS or Linux. [Capture](/docs/capture/) stays in your browser.
+Look for `Enmesh-Compose.zip` in the Hub release assets.
+For releases without a bundle, follow the [source setup](/docs/getting-started/#build-hub-from-source).
+
+Mount a library directly on the Hub server where possible.
+For a share on another host, [sync the catalog](/docs/storage-and-archives/#sync-a-remote-nas-catalog) without copying the original files.
+[Return a CAD edit](/docs/studio/desktop-companion/) through the browser and keep the earlier revision.
+
+Track release checks for the [Compose bundle](https://github.com/enmesh-app/enmesh/issues/174), [scanner](https://github.com/enmesh-app/enmesh/issues/173) and [Studio image](https://github.com/enmesh-app/enmesh-studio/issues/64).
+
 ## Next phase · From library to repeatable builds
 
 You left a 20-plate build halfway through plate 10.
 A month later, you want to finish it and start a second version.
 M5 focuses on reusing the plan without losing your decisions or counting the same parts twice.
 These features are on the roadmap for future releases.
-
-### Set up the workshop
-
-The [Compose bundle](https://github.com/enmesh-app/enmesh/issues/174) will run Hub and Studio on a server.
-Makers will use a browser on Windows, macOS or Linux.
-For a remote library, the [optional scanner container](https://github.com/enmesh-app/enmesh/issues/173) will read a mounted share.
-Capture will remain a browser extension.
 
 ### Turn a file list into a plan
 
