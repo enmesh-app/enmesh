@@ -24,6 +24,28 @@ pnpm build:site
 pnpm test:worker
 ```
 
+### Optional live provider checks
+
+CI uses fixtures. For a live test, build Hub and set `TEST_DATABASE_URL` to a local PostgreSQL test server with pgvector.
+The database role needs permission to create a temporary database. At the end of the run, the test removes it.
+
+Load only the selected provider key from your secret manager. Run one command at a time.
+These calls can incur API charges.
+
+```sh
+# OPENAI_API_KEY
+node apps/api/scripts/check-provider.mjs openai --live
+
+# GEMINI_API_KEY
+node apps/api/scripts/check-provider.mjs gemini --live
+```
+
+Each test checks a saved key with workspace AI off.
+It then enables thumbnail captions and checks that Hub saves a caption for a synthetic block.
+Gemini also indexes two sample files and runs one semantic query.
+The limit is two provider requests for OpenAI and four for Gemini.
+Keep credentials and private model data out of test reports.
+
 ## Conventional Commits
 
 Enmesh requires [Conventional Commits 1.0.0](https://www.conventionalcommits.org/) on all commit messages and pull request titles. CI rejects non-conforming PR titles.

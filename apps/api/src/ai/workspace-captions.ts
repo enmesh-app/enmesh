@@ -9,8 +9,16 @@ export type WorkspaceCaption = z.infer<typeof captionSchema>;
 
 const anthropicSchema = z.object({ content: z.array(z.object({ type: z.string(), text: z.string().optional() })) });
 const geminiSchema = z.object({ candidates: z.array(z.object({
+  finishReason: z.literal("STOP").optional(),
   content: z.object({ parts: z.array(z.object({ text: z.string().optional(), thought: z.boolean().optional() })) }),
 })).min(1) });
+const openAiSchema = z.object({
+  status: z.literal("completed"),
+  output: z.array(z.object({
+    type: z.string(),
+    content: z.array(z.object({ type: z.string(), text: z.string().optional() })).optional(),
+  })),
+});
 const openRouterSchema = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string() }) })).min(1) });
 
 export function validWorkspaceCaptionModel(provider: WorkspaceCaptionProvider, model: string) {
@@ -29,6 +37,21 @@ function captionRequest(provider: WorkspaceCaptionProvider, model: string, key: 
       { type: "image", source: { type: "base64", media_type: "image/jpeg", data } },
       { type: "text", text: prompt },
     ] }] },
+  };
+  if (provider === "openai") return {
+    url: "https://api.openai.com/v1/responses",
+    headers: { Authorization: `Bearer ${key}` },
+    body: {
+      model, store: false, max_output_tokens: 1024,
+      input: [{ role: "user", content: [
+        { type: "input_text", text: prompt },
+        { type: "input_image", detail: "low", image_url: `data:image/jpeg;base64,${data}` },
+      ] }],
+      text: { format: { type: "json_schema", name: "thumbnail_caption", strict: true, schema: {
+        type: "object", additionalProperties: false, required: ["caption", "tags"],
+        properties: { caption: { type: "string" }, tags: { type: "array", items: { type: "string" } } },
+      } } },
+    },
   };
   if (provider === "gemini") return {
     url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -49,6 +72,10 @@ function captionRequest(provider: WorkspaceCaptionProvider, model: string, key: 
 }
 
 function responseText(provider: WorkspaceCaptionProvider, payload: unknown) {
+  if (provider === "openai") {
+    const message = openAiSchema.parse(payload).output.find(item => item.type === "message");
+    return message?.content?.find(part => part.type === "output_text")?.text ?? "";
+  }
   if (provider === "anthropic") {
     return anthropicSchema.parse(payload).content.filter(block => block.type === "text").map(block => block.text).join("");
   }
