@@ -2650,6 +2650,72 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     }
   });
 
+  it("keeps concurrent Capture uploads together, deduplicates retries and isolates existing projects", async () => {
+    const request = await createCaptureClient();
+    const stage = async (filename: string, bytes = makeBinaryStl()) => {
+      const created = await request("/api/v1/storage/upload", { method: "POST", headers: {
+        "Tus-Resumable": "1.0.0", "Upload-Length": String(bytes.length),
+        "Upload-Metadata": `filename ${Buffer.from(filename).toString("base64")}`,
+      } });
+      expect(created.status).toBe(201);
+      const url = created.headers.get("Location")!;
+      const sent = await request(url, { method: "PATCH", headers: {
+        "Tus-Resumable": "1.0.0", "Upload-Offset": "0", "Content-Type": "application/offset+octet-stream",
+      }, body: new Uint8Array(bytes) });
+      expect(sent.status).toBe(204);
+      return url.split("/").pop()!;
+    };
+    const sourceUrl = "https://www.printables.com/model/175-mount/files";
+    const batchId = crypto.randomUUID();
+    const finish = (uploadId: string, options: object) => request("/api/v1/storage/captures", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ uploadId, name: "Project 175", sourceUrl, ...options }),
+    });
+    const a = await stage("mount.stl");
+    const b = await stage("arm.stl");
+    const [one, two] = await Promise.all([finish(a, { batchId }), finish(b, { batchId: batchId.toUpperCase() })]);
+    expect([one.status, two.status]).toEqual([201, 201]);
+    const { modelSetId } = await one.json() as { modelSetId: string };
+    expect(await two.json()).toEqual({ modelSetId });
+    expect(await (await finish(a, { batchId })).json()).toEqual({ modelSetId });
+    expect((await finish(a, { batchId: crypto.randomUUID() })).status).toBe(409);
+
+    const repeated = await stage("mount.stl");
+    const duplicate = await finish(repeated, { modelSetId, sourceUrl: "https://printables.com/en/model/175" });
+    expect(duplicate.status).toBe(200);
+    expect(await duplicate.json()).toEqual({ modelSetId, unchanged: true });
+    const changed = makeBinaryStl();
+    changed.writeFloatLE(14, 108);
+    const next = await stage("mount.stl", changed);
+    const [outside] = await withOrgTx(orgBId, tx => tx.insert(modelSets).values({
+      orgId: orgBId, name: "Other workspace", sourceUrl,
+    }).returning());
+    for (const options of [
+      { modelSetId: outside!.id }, { modelSetId, sourceUrl: undefined },
+      { modelSetId, sourceUrl: "https://makerworld.com/models/175" },
+      { modelSetId, sourceUrl: "https://printables.com/model/1750-remix" },
+      { batchId, sourceUrl: "https://printables.com/model/1750-remix" },
+    ]) expect((await finish(next, options)).status).toBe(404);
+    expect((await finish(next, { modelSetId, batchId })).status).toBe(400);
+    const twin = await stage("mount.stl", changed);
+    const simultaneous = await Promise.all([next, twin].map(id => finish(id, { modelSetId, name: "Keep original" })));
+    expect(simultaneous.map(r => r.status).sort()).toEqual([200, 201]);
+    const files = await withOrgTx(orgAId, tx => tx.select({
+      filename: fileEntries.filename, hash: fileEntries.sha256, title: modelSets.name,
+    }).from(modelSetItems).innerJoin(fileEntries, eq(fileEntries.id, modelSetItems.fileEntryId))
+      .innerJoin(modelSets, eq(modelSets.id, modelSetItems.modelSetId))
+      .where(eq(modelSetItems.modelSetId, modelSetId)));
+    expect(files.map(f => f.filename).sort()).toEqual(["arm.stl", "mount.stl", "mount.stl"]);
+    expect(new Set(files.map(f => f.hash)).size).toBe(2);
+    expect(files.every(f => f.title === "Project 175")).toBe(true);
+
+    const local = { batchId: crypto.randomUUID(), sourceUrl: undefined };
+    const first = await finish(await stage("left.stl"), local);
+    const second = await finish(await stage("right.stl"), local);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect(await first.json()).toEqual(await second.json());
+  });
+
   it("limits Capture keys and commits a chunked model with source and rights once", async () => {
     const requested = await createCaptureClient();
     const me = await requested("/api/v1/auth/me");

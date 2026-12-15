@@ -723,14 +723,20 @@ export type CaptureSuggestions = {
   creator?: string;
 };
 const CaptureUploadIdSchema = z.string().regex(/^[A-Za-z0-9_-]{24}$/);
-export const CompleteCaptureSchema = z.object({
-  uploadId: CaptureUploadIdSchema,
-  coverUploadId: CaptureUploadIdSchema.optional(),
+export const CaptureMetadataSchema = z.object({
+  // New batches use a client nonce. An explicit destination must match the source project.
+  batchId: z.uuid().toLowerCase().optional(),
+  modelSetId: z.uuid().toLowerCase().optional(),
   name: z.string().trim().min(1).max(200),
   creatorName: z.string().trim().min(1).max(160).optional(),
   sourceUrl: z.string().url().max(2048).refine(value => /^https?:\/\//i.test(value)).optional(),
   usageRights: UsageRightsStatusSchema.default("unverified"),
   rightsHolder: z.string().trim().min(1).max(200).optional(),
   licenseSpdx: z.string().trim().min(1).max(64).default("UNKNOWN"),
-}).strict().refine(value => value.uploadId !== value.coverUploadId);
+}).strict();
+export const CompleteCaptureSchema = CaptureMetadataSchema.extend({
+  uploadId: CaptureUploadIdSchema,
+  coverUploadId: CaptureUploadIdSchema.optional(),
+}).refine(value => value.uploadId !== value.coverUploadId &&
+  !(value.modelSetId && (value.batchId || value.coverUploadId)));
 export type CompleteCapture = z.input<typeof CompleteCaptureSchema>;

@@ -100,3 +100,14 @@ it("uses browser credentials for downloads without sending the Hub API key", asy
     expect.objectContaining({ credentials: "include", cache: "no-store" }),
   );
 });
+
+it("stops an oversized download without creating an upload and rejects an expired login page", async () => {
+  const url = new URL("https://files.example.test/model.stl");
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response("beyond limit"))
+    .mockResolvedValueOnce(new Response("<html>Sign in</html>", { headers: { "Content-Type": "text/html" } }));
+  vi.stubGlobal("fetch", fetcher);
+  await expect(downloadFile(url, 4)).rejects.toThrow("exceeds");
+  await expect(downloadFile(url, 64)).rejects.toThrow("Sign in to the source site");
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});

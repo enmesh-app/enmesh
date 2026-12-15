@@ -143,8 +143,7 @@ it("requires a choice for multiple files and never fetches a cover on open", asy
   expect(input("download").value).toBe("");
   input("capture-button").click();
   expect(request).not.toHaveBeenCalled();
-  input("file-choices").value = downloads[1]!;
-  input("file-choices").dispatchEvent(new Event("change"));
+  input("file-choices").querySelectorAll("input")[1]!.click();
   expect(input("file-label").textContent).toContain("b.stl");
 });
 
@@ -183,4 +182,47 @@ it("searches on request, ignores stale matches, and saves only to the chosen Mod
   expect(input("guide-target").value).toBe("");
   input("save-guide").click();
   expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("saves only checked links, then retries an expired download without repeating successful transfers", async () => {
+  const downloads = ["a.stl", "b.stl", "leave.stl"].map(name => "https://files.example.test/" + name);
+  const seen: string[] = [];
+  const confirmations: Record<string, string>[] = [];
+  let count = 0;
+  const request = vi.fn<typeof fetch>(async (url, init) => {
+    const href = String(url);
+    if (new URL(href).origin === "https://files.example.test") {
+      seen.push(href);
+      if (href === downloads[1] && seen.length === 2) return new Response(null, { status: 403 });
+      return new Response("mesh");
+    }
+    if (href.endsWith("/captures")) {
+      confirmations.push(JSON.parse(String(init?.body)));
+      return Response.json({ modelSetId: captureId });
+    }
+    if (init?.method === "POST") return new Response(null, { headers: {
+      Location: "/api/v1/storage/upload/" + String(++count).padStart(24, "0"),
+    } });
+    return new Response(null, { headers: { "Upload-Offset": init?.method === "PATCH" ? "4" : "0" } });
+  });
+  vi.stubGlobal("fetch", request);
+  mockPage({ ...source, url: "https://printables.com/model/175-test?signature=private", downloads });
+  await openCapture();
+  const checks = input("file-choices").querySelectorAll("input");
+  checks[0]!.click();
+  checks[1]!.click();
+  expect(request).not.toHaveBeenCalled();
+  expect(input("transfer-list").textContent).toContain("a.stl");
+  input("capture-button").click();
+  await vi.waitFor(() => expect(input("capture-button").textContent).toBe("Retry failed (1)"));
+  expect(input("transfer-list").textContent).toContain("403");
+  expect(input("transfer-list").textContent).toContain("Saved");
+  input("capture-button").click();
+  await vi.waitFor(() => expect(input("capture-button").textContent).toBe("Saved"));
+  expect(seen).toEqual([downloads[0], downloads[1], downloads[1]]);
+  expect(confirmations).toHaveLength(2);
+  expect(confirmations[0]!.batchId).toBeTruthy();
+  expect(confirmations[0]!.batchId).toBe(confirmations[1]!.batchId);
+  expect(confirmations[0]!.sourceUrl).toBe("https://printables.com/model/175-test");
+  expect(input("capture-button").disabled).toBe(true);
 });

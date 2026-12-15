@@ -14,11 +14,15 @@ Keep the source, creator, cover image, and license with the files.
 1. [Install Capture](https://enmesh.app/docs/capture/#install-the-extension) and pin it to your toolbar.
 2. In Hub, open Settings, then API Keys. Create an Enmesh Capture key for your workspace.
 3. Open a model page and select Capture. Enter your Hub address and key.
-4. Grant access to Hub. Review the file and its details.
-5. Select Capture model. Keep the tab open until Hub reports success.
+4. Grant access to Hub. Select visible file links or choose several local files.
+5. Review the workspace, Model Set and rights. Select the capture button and keep the tab open.
+6. If a transfer fails, select Retry failed. Capture skips successful files.
 
-The model or archive limit is 64 MiB. The cover image limit is 8 MiB.
-If a site hides the file link, download the model in your browser and select Change file in Capture.
+Each model or archive can be up to 64 MiB. A cover can be up to 8 MiB.
+On Printables and MakerWorld, choose an existing match or start a new Model Set.
+If a site hides a link, download the files in your browser and select them under Local files.
+[Multi-file capture](https://enmesh.app/docs/capture/#save-several-files-together) requires support in both Hub and Capture.
+Version 0.1.7 supports one file at a time.
 
 ## Keep the build instructions
 
@@ -60,12 +64,15 @@ You can enter details and capture a model without a decision model.
 
 - [Page extractors](src/extractors/) read source details and file links.
 - [Capture interface](src/capture.ts) and [review logic](src/review.ts) handle user choices.
-- [Hub client](src/client.ts) sends data to the workspace.
+- [Transfers](src/transfers.ts) send one selected file at a time through the [Hub client](src/client.ts).
+- [Hub](../api/src/routes/captures.ts) checks the source, workspace and file contents before it adds a part.
 
 ## Test a local build
 
 From the repository root, follow the [development setup](../../README.md#local-development).
 Run `pnpm --filter @enmesh/extension test` and `pnpm build`.
+With Playwright, Chromium and Firefox installed, run `node apps/extension/tests/guide.mjs`.
+The browser test uses local Printables and MakerWorld fixtures. It checks file selection, interrupted saves and retries.
 
 - In Chrome, Edge, or Brave, enable developer mode. Load `apps/extension/dist/chromium` as an unpacked extension.
 - In Firefox, open `apps/extension/dist/firefox`. Load `manifest.json` as a temporary add-on.

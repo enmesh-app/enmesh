@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, like, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, like, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import {
@@ -72,10 +72,31 @@ captureRoutes.post("/captures", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), 
   if (!parsed.success) return c.json({ error: "Invalid Capture metadata." }, 400);
   const { orgId, userId } = principal;
   const input = parsed.data;
-  const ids = input.coverUploadId ? [input.uploadId, input.coverUploadId] : [input.uploadId];
   const commercial = isCommercialAllowed(undefined, input.licenseSpdx, input.usageRights);
 
   const result = await withOrgTx(orgId, async (tx) => {
+    let destination = input.modelSetId;
+    if (input.batchId) {
+      // Serialize the first completion. There is no Model Set row to lock yet.
+      const lock = [orgId, userId, input.batchId].join(":");
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0))`);
+      const [previous] = await tx.select({ id: tusUploads.captureModelSetId }).from(tusUploads)
+        .where(and(eq(tusUploads.orgId, orgId), eq(tusUploads.userId, userId),
+          eq(tusUploads.captureBatchId, input.batchId))).limit(1);
+      if (previous && !previous.id) return { error: "The destination no longer exists.", status: 409 } as const;
+      destination = previous?.id ?? undefined;
+    }
+    if (destination) {
+      const [set] = await tx.select({ url: modelSets.sourceUrl }).from(modelSets)
+        .where(and(eq(modelSets.id, destination), eq(modelSets.orgId, orgId))).for("update");
+      const key = projectKey(input.sourceUrl);
+      // Only this user's own new batch can continue without a supported project URL.
+      const matches = key ? key === projectKey(set?.url)
+        : input.batchId && (set?.url ?? undefined) === input.sourceUrl;
+      if (!set || !matches) return { error: "No matching Model Set.", status: 404 } as const;
+    }
+    // An earlier completion may have consumed the shared cover before its response was lost.
+    const ids = !destination && input.coverUploadId ? [input.uploadId, input.coverUploadId] : [input.uploadId];
     const uploads = await tx
       .select({ upload: tusUploads, source: storageSources })
       .from(tusUploads)
@@ -95,6 +116,10 @@ captureRoutes.post("/captures", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), 
       .for("update", { of: tusUploads });
     const primary = uploads.find((row) => row.upload.id === input.uploadId);
     if (primary?.upload.captureModelSetId) {
+      if (primary.upload.captureBatchId !== (input.batchId ?? null) ||
+          (destination && primary.upload.captureModelSetId !== destination)) {
+        return { error: "This upload belongs to another capture.", status: 409 } as const;
+      }
       return { modelSetId: primary.upload.captureModelSetId, replay: true } as const;
     }
     if (
@@ -115,6 +140,21 @@ captureRoutes.post("/captures", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), 
     const category = classifyFileFormat(format);
     if (!["cad", "mesh", "archive"].includes(category)) {
       return { error: "Choose a supported model or archive.", status: 415 } as const;
+    }
+    const consume = (modelSetId: string) => tx.update(tusUploads)
+      .set({ consumedAt: new Date(), captureModelSetId: modelSetId, captureBatchId: input.batchId })
+      .where(and(eq(tusUploads.orgId, orgId), eq(tusUploads.id, input.uploadId)));
+    if (destination && primary.upload.sha256) {
+      // Compare within the locked set. Keep both versions when the name stays the same.
+      const [duplicate] = await tx.select({ id: fileEntries.id }).from(modelSetItems)
+        .innerJoin(fileEntries, eq(fileEntries.id, modelSetItems.fileEntryId))
+        .where(and(eq(modelSetItems.modelSetId, destination), eq(fileEntries.orgId, orgId),
+          eq(fileEntries.filename, primary.upload.filename), eq(fileEntries.sha256, primary.upload.sha256),
+          isNull(fileEntries.trashState), eq(fileEntries.isHidden, false))).limit(1);
+      if (duplicate) {
+        await consume(destination);
+        return { modelSetId: destination, replay: false, unchanged: true, uploads } as const;
+      }
     }
     const driver = createStorageDriver(primary.source);
     const target = `capture/${primary.upload.id}/${primary.upload.filename}`;
@@ -189,18 +229,16 @@ captureRoutes.post("/captures", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), 
         )
         .returning({ id: fileEntries.id });
     }
-    const [model] = await tx
-      .insert(modelSets)
-      .values({
-        orgId,
-        name: input.name,
-        sourceUrl: input.sourceUrl,
-        creatorId,
-        coverThumbnailKey,
-        ...rights,
-      })
-      .returning({ id: modelSets.id });
-    const modelSetId = model!.id;
+    if (!destination) {
+      const [model] = await tx.insert(modelSets).values({
+        orgId, name: input.name, sourceUrl: input.sourceUrl, creatorId, coverThumbnailKey, ...rights,
+      }).returning({ id: modelSets.id });
+      destination = model!.id;
+    } else {
+      await tx.update(modelSets).set({ updatedAt: new Date() })
+        .where(and(eq(modelSets.orgId, orgId), eq(modelSets.id, destination)));
+    }
+    const modelSetId = destination;
     await tx.insert(modelSetItems).values({ modelSetId, fileEntryId: file!.id, role: "part" });
     if (category === "archive" || shouldEnqueueGeometryJob(format, category)) {
       await insertJobRow(tx, {
@@ -210,10 +248,7 @@ captureRoutes.post("/captures", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), 
         payload: { fileEntryId: file!.id, storageSourceId: primary.source.id },
       });
     }
-    await tx
-      .update(tusUploads)
-      .set({ consumedAt: new Date(), captureModelSetId: modelSetId })
-      .where(and(eq(tusUploads.orgId, orgId), eq(tusUploads.id, input.uploadId)));
+    await consume(modelSetId);
     if (cover) {
       await tx
         .update(tusUploads)
@@ -238,7 +273,9 @@ captureRoutes.post("/captures", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), 
       });
     });
   }
-  return c.json({ modelSetId: result.modelSetId }, result.replay ? 200 : 201);
+  const unchanged = "unchanged" in result && result.unchanged;
+  return c.json({ modelSetId: result.modelSetId, ...(unchanged && { unchanged }) },
+    result.replay || unchanged ? 200 : 201);
 });
 
 // Search only matching source projects. A write-only Capture key cannot list names.
