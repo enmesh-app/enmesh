@@ -70,6 +70,7 @@ import { QueueItemDialog, type QueueSource } from "./components/printing/QueueIt
 import { SliceHistory } from "./components/SliceRevisions.js";
 import { ProjectGuide } from "./components/ProjectGuide.js";
 import { PackRolesDialog } from "./components/PackRolesDialog.js";
+import { RelinkDialog } from "./components/RelinkDialog.js";
 import { PrintventoryDialog } from "./printventory/PrintventoryDialog.js";
 import { StorageModal } from "./components/StorageModal.js";
 import {
@@ -121,6 +122,7 @@ export function App() {
   const [showBulkEditor, setShowBulkEditor] = useState(false);
   const [batch, setBatch] = useState<FileEntryDto[]>([]);
   const [checkedFileIds, setCheckedFileIds] = useState<string[]>([]);
+  const [showRelink, setShowRelink] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showStorageModal, setShowStorageModal] = useState(false);
   const [showModelSetModal, setShowModelSetModal] = useState(false);
@@ -1378,7 +1380,15 @@ export function App() {
         <PrintventoryDialog key={activeOrg.id} orgId={activeOrg.id} sources={sources}
           initial={activeStorageId} close={() => setShowImport(false)} />
       )}
+      {showRelink && activeOrg && activeOrg.role !== "viewer" && (
+        <RelinkDialog key={activeOrg.id} orgId={activeOrg.id} sources={sources}
+          initial={activeStorageId} close={() => setShowRelink(false)} />
+      )}
       <StorageModal
+        onRelink={activeOrg?.role === "viewer" ? undefined : () => {
+          setShowStorageModal(false);
+          setShowRelink(true);
+        }}
         onImport={activeOrg?.role === "viewer" ? undefined : () => {
           setShowStorageModal(false);
           setShowImport(true);

@@ -273,6 +273,7 @@ export const fileEntries = pgTable(
     isHidden: boolean("is_hidden").notNull().default(false),
     mtimeMs: bigint("mtime_ms", { mode: "number" }),
     nasSeenIn: uuid("nas_seen_in"),
+    relinkShadow: boolean("relink_shadow").notNull().default(false),
     nasMissing: boolean("nas_missing").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -288,8 +289,8 @@ export const fileEntries = pgTable(
       t.orgId,
       t.storageSourceId,
       t.relativePath,
-      t.innerPath,
-    ),
+      sql`COALESCE(${t.innerPath}, '')`,
+    ).where(sql`NOT ${t.relinkShadow}`),
   ],
 );
 
@@ -840,3 +841,18 @@ export const printventoryWorkshop = pgTable("printventory_workshop", {
   printerId: uuid("printer_id").references(() => workspacePrinters.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [uniqueIndex("printventory_workshop_identity").on(t.orgId, t.fingerprint)]);
+
+export const libraryRelinks = pgTable("library_relinks", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  originalId: uuid("original_id").notNull().references(() => fileEntries.id, { onDelete: "cascade" }),
+  targetId: uuid("target_id").notNull().references(() => fileEntries.id, { onDelete: "cascade" }),
+  originalLibrary: uuid("original_library").notNull().references(() => storageSources.id),
+  originalPath: text("original_path").notNull(),
+  originalMtime: bigint("original_mtime", { mode: "number" }),
+  sha256: text("sha256").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex("library_relinks_org_id_target_id_key").on(t.orgId, t.targetId),
+  index("library_relinks_original_idx").on(t.orgId, t.originalId),
+]);

@@ -26,11 +26,12 @@ interface Props {
   sources: StorageSourceDto[];
   jobs: JobDto[];
   onClose: () => void;
+  onRelink?: () => void;
   onImport?: () => void;
   onOpenFullSettings: () => void;
 }
 
-export function StorageModal({ open, sources, jobs, onClose, onImport, onOpenFullSettings }: Props) {
+export function StorageModal({ open, sources, jobs, onClose, onImport, onRelink, onOpenFullSettings }: Props) {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [kind, setKind] = useState<StorageSourceKind>("local_ro");
@@ -146,6 +147,13 @@ export function StorageModal({ open, sources, jobs, onClose, onImport, onOpenFul
               </div>
             ))}
           </div>
+
+          {onRelink && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4">
+            <div className="text-xs"><h3 className="font-semibold">Moved a library?</h3>
+              <p className="mt-1 text-muted-foreground">Keep your build progress, notes and slice links.</p>
+            </div>
+            <Button size="sm" variant="outline" onClick={onRelink}>Relink files</Button>
+          </div>}
 
           {onImport && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
             <div className="text-xs"><h3 className="font-semibold">Already use Printventory?</h3>

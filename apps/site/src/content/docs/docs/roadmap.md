@@ -18,7 +18,8 @@ Hub and Studio have separate release schedules.
 
 [Bring your Printventory catalog into Hub](/docs/storage-and-archives/#import-from-printventory) from a database backup or a JSON export.
 [Review saved searches and workshop records](/docs/storage-and-archives/#review-workshop-records) before you link printers or spools.
-You can also track [moved folders](https://github.com/enmesh-app/enmesh/issues/162) and [other library formats](https://github.com/enmesh-app/enmesh/issues/165) on GitHub.
+[Relink moved files](/docs/storage-and-archives/#relink-a-moved-library) to keep build progress, notes and slice links.
+Track [other library formats](https://github.com/enmesh-app/enmesh/issues/165) on GitHub.
 
 ### Keep the instructions with the parts
 
