@@ -42,7 +42,13 @@ Thumbnail captions add searchable descriptions and suggested tags to rendered pr
 
 In **Settings → AI & Semantic Search**, enable workspace AI and thumbnail captions. Select the caption provider, enter a model that accepts images, and save. Enmesh sends new previews to the selected endpoint. Select **Queue captions for existing thumbnails** to queue up to 100 previews at a time. Use **Jobs** to see the results.
 
-To use Anthropic, Gemini, or OpenRouter, save a key in **Workspace provider keys**. Select the same provider for captions. The Hub sends rendered previews to that provider with your workspace key.
+For Anthropic, Gemini, OpenAI or OpenRouter, save a key in **Workspace provider keys**.
+Select that provider for captions and enter a vision model.
+For example, choose **OpenAI** and enter `gpt-4.1-mini`.
+Hub sends the rendered preview to that provider. API charges can apply.
+
+For **OpenAI-compatible endpoint**, the worker uses the address and credentials from the server operator.
+Hub never sends your saved OpenAI key to that endpoint.
 
 If the endpoint is unavailable, file processing and catalog search continue. If the same caption provider and model are enabled, search still uses saved captions. If you turn captions off, search uses regular catalog data.
 
@@ -58,7 +64,15 @@ Set a private `BETTER_AUTH_SECRET` on the Hub server. In **Settings → AI & Sem
 
 Select **Test saved key** to check access with the provider. The test sends the key to its provider. The Hub stores the keys encrypted. If you change `BETTER_AUTH_SECRET`, enter the keys again.
 
-Semantic search can use saved Gemini and OpenRouter keys. Thumbnail captions can use saved Anthropic, Gemini, and OpenRouter keys. OpenAI key tests ask OpenAI for the list of available models. Enable captions and each decision model feature separately.
+A successful key check means the provider accepted the key. The selected model can still require separate access or quota.
+
+| Workspace key | Semantic search | Thumbnail captions |
+| --- | --- | --- |
+| Gemini or OpenRouter | Yes | Yes |
+| OpenAI or Anthropic | No | Yes |
+
+For captions without semantic search, choose **Full-text search only** under **Search provider**.
+Enable each decision model feature separately.
 
 ## Example Queries
 

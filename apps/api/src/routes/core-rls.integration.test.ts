@@ -2016,6 +2016,8 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         { provider: "anthropic", model: "claude-fixture", url: "https://api.anthropic.com/v1/messages", header: "x-api-key", value: "fixture-anthropic", response: { content: [{ type: "text", text: result }] } },
         { provider: "gemini", model: "gemini-fixture", url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-fixture:generateContent", header: "x-goog-api-key", value: "fixture-gemini", response: { candidates: [{ content: { parts: [{ thought: true, text: "fixture" }, { text: result }] } }] } },
         { provider: "openrouter", model: "vendor/vision-fixture", url: "https://openrouter.ai/api/v1/chat/completions", header: "authorization", value: "Bearer fixture-openrouter", response: { choices: [{ message: { content: `\`\`\`json\n${result}\n\`\`\`` } }] } },
+        { provider: "openai", model: "gpt-vision", url: "https://api.openai.com/v1/responses", header: "authorization", value: "Bearer fixture-openai",
+          response: { status: "completed", output: [{ type: "reasoning" }, { type: "message", content: [{ type: "output_text", text: result }] }] } },
       ];
       for (const fixture of cases) {
         mock.mockReset().mockResolvedValueOnce(Response.json(fixture.response));
@@ -2042,7 +2044,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       const gemini = cases[1]!;
       const savedCaptions = () => withOrgTx(orgAId, tx => tx.select({ model: aiEnrichments.model })
         .from(aiEnrichments).where(eq(aiEnrichments.fileEntryId, id)));
-      expect(await savedCaptions()).toHaveLength(3);
+      expect(await savedCaptions()).toHaveLength(cases.length);
       expect((await configure("gemini", "gemini-rotation")).status).toBe(200);
       expect(await (await queue()).json()).toEqual({ queued: 1 });
       mock.mockImplementationOnce(async () => {
@@ -2050,12 +2052,23 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         return Response.json(gemini.response);
       });
       expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
-      expect(await savedCaptions()).toHaveLength(3);
+      expect(await savedCaptions()).toHaveLength(cases.length);
       await retryNow();
       mock.mockResolvedValueOnce(Response.json(gemini.response));
       expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
       expect(new Headers(mock.mock.calls.at(-1)?.[1]?.headers).get("x-goog-api-key")).toBe("fixture-rotated-gemini");
-      expect(await savedCaptions()).toHaveLength(4);
+      expect(await savedCaptions()).toHaveLength(cases.length + 1);
+
+      expect((await configure("openai", "gpt-removed")).status).toBe(200);
+      expect(await (await queue()).json()).toEqual({ queued: 1 });
+      mock.mockImplementationOnce(async () => {
+        const removed = await app.request("/api/v1/settings/workspace/providers/openai", { method: "DELETE", headers });
+        expect(removed.status).toBe(200);
+        return Response.json(cases.find(item => item.provider === "openai")!.response);
+      });
+      expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
+      expect(await savedCaptions()).toHaveLength(cases.length + 1);
+      expect((await queue()).status).toBe(409);
 
       expect((await configure("gemini", "gemini-no-consent")).status).toBe(200);
       expect(await (await queue()).json()).toEqual({ queued: 1 });
@@ -2064,7 +2077,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         return Response.json(gemini.response);
       });
       expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
-      expect(await savedCaptions()).toHaveLength(4);
+      expect(await savedCaptions()).toHaveLength(cases.length + 1);
       expect(await find('"leveling screw"')).toMatchObject({ total: 0 });
 
       expect((await configure("gemini", "gemini-down")).status).toBe(200);
@@ -2076,7 +2089,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
       expect(await withOrgTx(orgAId, tx => tx.select({ attempts: jobs.attempts }).from(jobs)
         .where(and(cloudJobs, eq(jobs.status, "failed"))))).toEqual([{ attempts: 2 }]);
-      expect(await savedCaptions()).toHaveLength(4);
+      expect(await savedCaptions()).toHaveLength(cases.length + 1);
       expect(await find("workspace-caption-fixture")).toMatchObject({ total: 1, items: [{ id }] });
     } finally {
       vi.unstubAllGlobals();
