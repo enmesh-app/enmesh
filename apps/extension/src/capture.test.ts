@@ -191,7 +191,7 @@ it("saves only checked links, then retries an expired download without repeating
   let count = 0;
   const request = vi.fn<typeof fetch>(async (url, init) => {
     const href = String(url);
-    if (href.startsWith("https://files.example.test")) {
+    if (new URL(href).origin === "https://files.example.test") {
       seen.push(href);
       if (href === downloads[1] && seen.length === 2) return new Response(null, { status: 403 });
       return new Response("mesh");
