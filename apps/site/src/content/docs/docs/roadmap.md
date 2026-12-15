@@ -46,4 +46,5 @@ Hub keeps the original file intact.
 
 [Review unfinished work](/docs/capture/#resume-a-build) before you [queue another plate](/docs/print-queue/#queue-a-plate-from-a-build).
 You can track progress without a printer connection.
+[Track material costs](/docs/print-queue/#track-material-costs) across failed prints and retries to see the cost per usable part.
 To start a print from Hub, [set up direct printing](/docs/integrations/#9-start-a-print-from-print-queue) separately.

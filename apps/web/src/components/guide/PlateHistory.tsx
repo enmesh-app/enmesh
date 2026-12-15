@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { withHardware, countedPlan, matchesOutput, resolvePlan, type Attempt, type Build, type Outcome, type QueueBuild } from "@enmesh/shared";
+import { hasOutcome, materialTotals, withHardware, countedPlan, matchesOutput, resolvePlan, type Attempt, type Build, type Outcome, type QueueBuild } from "@enmesh/shared";
 import { Button } from "@enmesh/ui";
 import { api } from "../../lib/api.js";
+import { AttemptMaterials, BuildCosts } from "./AttemptMaterials.js";
 import { card, Choice, field, type Editor } from "./fields.js";
 
 function Resolve({ row, record }: { row: Attempt; record: (outcome: Outcome) => void }) {
@@ -63,10 +64,12 @@ export function PlateHistory({ model, orgId, editor, build, attempts }: {
   const pending = queue.data?.items.filter(row => row.fileEntryId === fileId && ["queued", "printing"].includes(row.status))
     .reduce((total, row) => total + row.quantity, 0) ?? 0;
   const busy = save.isPending || editor.disabled;
+  const totals = materialTotals(attempts);
   const included = selected.filter(r => outputs[r.id]);
   if (!attempts.length && !parts.length) return null;
   return <section className="grid min-w-0 gap-2 text-sm" id="plate-history">
     <h3 className="font-semibold">Print queue and plate history</h3>
+    <BuildCosts totals={totals} />
     {save.error && <p role="alert">{save.error.message}</p>}
     {parts.map(row => {
       const state = states.get(row.id)!;
@@ -106,10 +109,13 @@ export function PlateHistory({ model, orgId, editor, build, attempts }: {
       <Button variant="ghost" onClick={() => setAdding(false)}>Cancel</Button>
     </form>}
     {[...attempts].reverse().map(row => <article className={card} key={row.id} id={"attempt-" + row.id}>
-      <p className="font-medium">{row.plate} · {row.status === "printing" ? "Last seen printing · outcome unknown" : row.status}</p>
+      <p className="font-medium">{row.plate} · Attempt {row.number} · {row.status === "printing" ? "Last seen printing · outcome unknown" : row.status}</p>
       <p className="text-xs text-muted-foreground">{new Date(row.updatedAt).toLocaleString()} · {row.copies} plate copies</p>
       {row.outputs.map(o => <p key={o.part}>{o.name} {o.revision} · {o.quantity * row.copies} planned
+        {row.status === "done" && " · " + o.quantity * row.copies + " usable"}
+        {row.status === "failed" && " · 0 usable"}
         {row.status === "partial" && " · " + row.usable.find(u => u.part === o.part)?.quantity + " usable"}</p>)}
+      {hasOutcome(row) && <AttemptMaterials row={row} model={model} orgId={orgId} disabled={busy} currency={totals.currency} />}
       {!busy && row.status === "queued" && <Button size="sm" variant="outline"
         onClick={() => save.mutate({ start: row.queueId })}>Mark as printing</Button>}
       {!busy && (row.status === "printing" || row.status === "unknown") && <Resolve row={row} record={save.mutate} />}

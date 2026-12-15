@@ -11,6 +11,7 @@ export * from "./guide-source.js";
 export * from "./build-guide.js";
 export * from "./build-rules.js";
 export * from "./attempts.js";
+export * from "./attempt-materials.js";
 export * from "./source-changes.js";
 export * from "./resume.js";
 export * from "./slicer-project.js";

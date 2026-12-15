@@ -3,7 +3,7 @@ import type {
   RelinkChoice, RelinkHistory, RelinkMapping, RelinkPage,
   WorkshopDirectory, WorkshopSelection,
   ProjectData, ImportBatch, ImportPreview, ImportApply, ImportMatch, PrintventoryRecord,
-  Outcome, QueueBuild, Attempt,
+  Outcome, QueueBuild, Attempt, RecordMaterials,
   Build,
   GcodePreview,
   GcodeRevision,
@@ -666,6 +666,8 @@ export const api = {
   guide: (id: string) => apiFetch<ProjectData>(`/api/v1/model-sets/${id}/guide`),
   queueBuild: (model: string, build: string, input: QueueBuild) =>
     apiFetch<Attempt>(`/api/v1/model-sets/${model}/guide/${build}/queue`, { method: "POST", body: JSON.stringify(input) }),
+  recordMaterials: (model: string, build: string, input: RecordMaterials) =>
+    apiFetch<Attempt>(`/api/v1/model-sets/${model}/guide/${build}/materials`, { method: "POST", body: JSON.stringify(input) }),
   buildOutcome: (model: string, build: string, input: Outcome) =>
     apiFetch<Attempt>(`/api/v1/model-sets/${model}/guide/${build}/outcome`, { method: "POST", body: JSON.stringify(input) }),
   saveBuild: (id: string, { id: buildId, revision, plan }: Omit<Build, "updatedAt">) =>
