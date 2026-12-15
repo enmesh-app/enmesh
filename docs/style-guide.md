@@ -11,6 +11,18 @@ Ship Capture as a browser extension. Do not add Enmesh desktop installers, launc
 Keep file exchange with external CAD tools and slicers available.
 When you change distribution, explain migration and preserve earlier releases.
 
+## Infrastructure as code
+
+Start with the Enmesh Pulumi project for changes to shared infrastructure.
+Check which stack owns the resource. Make the change in code and review the preview before applying it.
+After deployment, check the result from the user's point of view.
+
+If the provider lacks a setting, check for a supported API before you use an admin console.
+Record the intended policy and the manual steps in the infrastructure repository.
+Document what automation can check and what still needs an owner.
+For public container releases, pull the image without signing in. A public repository can have private packages.
+Never commit credentials or private configuration to a public repository.
+
 ## 1. TypeScript and Frontend (`apps/web`, `packages/ui`, `packages/shared`)
 
 - Write strict TypeScript everywhere. Avoid `any`. Narrow `unknown` inputs with Zod schemas or explicit type guards.
