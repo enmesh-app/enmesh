@@ -26,6 +26,7 @@ import {
   creators,
   db,
   fileEntries,
+  filaments,
   jobs,
   memberships,
   modelSets,
@@ -363,6 +364,67 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect(after.printventory).toBeUndefined();
     expect(after.entry.rightsHolder).toBe("Later edit");
     await withOrgTx(orgAId, tx => tx.delete(fileEntries).where(inArray(fileEntries.id, [file!.id, hidden!.id])));
+  });
+
+  it("isolates workshop imports, preserves linked balances and removes only unchanged searches", async () => {
+    const url = "/api/v1/printventory/workshop";
+    const call = (key: string, rows?: unknown, id?: string) => app.request(id ? url + "/" + id : url, {
+      method: id ? "DELETE" : rows ? "POST" : "GET",
+      headers: { "X-API-Key": key, "Content-Type": "application/json" },
+      body: rows ? JSON.stringify(rows) : undefined,
+    });
+    const directory = async (key = orgAFullKey) => (await call(key)).json() as Promise<import("@enmesh/shared").WorkshopDirectory>;
+    const sources = await withOrgTx(orgAId, tx => tx.insert(workspacePrinters).values(
+      ["FilaMan bridge", "Spoolman"].map((name, i) => ({
+        orgId: orgAId, name, kind: "spoolman" as const, origin: `https://private-${i}.invalid`,
+      })),
+    ).returning());
+    const [spool, other] = await withOrgTx(orgAId, tx => tx.insert(filaments).values(sources.map(source => ({
+      orgId: orgAId, material: "PLA", brand: "Sample", colorHex: "#ff0000", colorName: "Cherry",
+      spoolmanId: 9, spoolmanSource: inventory.spoolmanSourceId(orgAId, source.origin), remainingGrams: 400,
+    }))).returning());
+    const [printer] = await withOrgTx(orgAId, tx => tx.insert(workspacePrinters).values({
+      orgId: orgAId, name: "Test", kind: "moonraker", origin: "https://private.invalid", encryptedKey: "secret",
+    }).returning());
+    const filter = { record: { kind: "search", name: "Drive spares", query: '"gear"' }, link: null };
+    const balance = { record: { kind: "spool", name: "Lagoon", remainingGrams: 759, pricePerKg: 25 }, link: spool!.id };
+    const service = { record: { kind: "service", name: "Belt", date: "2026-12-10", printer: "Old" }, link: printer!.id };
+    const stock = { record: { kind: "part", name: "Insert", quantity: 16 }, link: null };
+    const rows = [filter, balance, service, stock];
+    expect((await call(orgAReadKey, rows)).status).toBe(403);
+    expect((await call(orgBFullKey, rows)).status).toBe(409);
+    expect((await directory(orgBFullKey)).entries).toEqual([]);
+    expect((await call(orgAFullKey, [{ ...balance, link: printer!.id }])).status).toBe(409);
+    expect((await call(orgAFullKey, [{ record: { ...service.record, host: "private" }, link: null }])).status).toBe(400);
+    expect(await (await call(orgAFullKey, rows)).json()).toEqual({ added: 4, skipped: 0 });
+    expect(await (await call(orgAFullKey, rows)).json()).toEqual({ added: 0, skipped: 4 });
+    const saved = await directory();
+    expect(saved.entries).toHaveLength(4);
+    expect(saved.entries.find(e => e.record.kind === "spool")?.link).toBe(spool!.id);
+    expect(saved.targets.find(t => t.id === spool!.id)?.label).toContain("FilaMan bridge #9");
+    expect(saved.targets.find(t => t.id === other!.id)?.label).toContain("Spoolman #9");
+    expect(saved.targets.some(t => sources.some(source => source.id === t.id))).toBe(false);
+    expect(saved.entries.find(e => e.record.kind === "service")?.link).toBe(printer!.id);
+    expect(JSON.stringify(saved)).not.toMatch(/private|secret/);
+    expect(saved.collections).toContain("Drive spares");
+    const first = saved.entries[0]!.id;
+    expect(await (await call(orgBFullKey, undefined, first)).json()).toEqual({ removed: false });
+    for (const row of saved.entries) expect(await (await call(orgAFullKey, undefined, row.id)).json()).toEqual({ removed: true });
+    expect((await directory()).collections).not.toContain("Drive spares");
+    await call(orgAFullKey, [filter]);
+    const [again] = (await directory()).entries;
+    await withOrgTx(orgAId, tx => tx.update(collections).set({ name: "Revised spares" })
+      .where(and(eq(collections.orgId, orgAId), eq(collections.name, filter.record.name))));
+    await call(orgAFullKey, undefined, again!.id);
+    expect((await directory()).collections).toContain("Revised spares");
+    await withOrgTx(orgAId, async tx => {
+      const [current] = await tx.select().from(filaments).where(eq(filaments.id, spool!.id));
+      expect(current?.remainingGrams).toBe(400);
+      await tx.delete(filaments).where(inArray(filaments.id, [spool!.id, other!.id]));
+      await tx.delete(workspacePrinters).where(inArray(workspacePrinters.id, sources.map(s => s.id)));
+      await tx.delete(workspacePrinters).where(eq(workspacePrinters.id, printer!.id));
+      await tx.delete(collections).where(and(eq(collections.orgId, orgAId), eq(collections.name, "Revised spares")));
+    });
   });
 
   it("manages API keys with org isolation and revokes access immediately", async () => {

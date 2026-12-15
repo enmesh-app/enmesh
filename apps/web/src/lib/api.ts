@@ -1,4 +1,5 @@
 import type {
+  WorkshopDirectory, WorkshopSelection,
   ProjectData, ImportBatch, ImportPreview, ImportApply, ImportMatch, PrintventoryRecord,
   Outcome, QueueBuild, Attempt,
   Build,
@@ -353,6 +354,17 @@ export interface DuplicateGroup {
 }
 
 export const api = {
+  workshopDirectory: (orgId: string) => apiFetch<WorkshopDirectory>("/api/v1/printventory/workshop", {
+    headers: { "X-Enmesh-Org-Id": orgId },
+  }),
+  importWorkshop: (orgId: string, items: WorkshopSelection[]) =>
+    apiFetch<{ added: number; skipped: number }>("/api/v1/printventory/workshop", {
+      headers: { "X-Enmesh-Org-Id": orgId }, method: "POST", body: JSON.stringify(items),
+    }),
+  undoWorkshop: (orgId: string, id: string) =>
+    apiFetch<{ removed: boolean }>(`/api/v1/printventory/workshop/${id}`, {
+      headers: { "X-Enmesh-Org-Id": orgId }, method: "DELETE",
+    }),
   previewPrintventory: (input: ImportPreview, orgId: string) =>
     apiFetch<ImportMatch[]>("/api/v1/printventory/preview", {
       method: "POST", body: JSON.stringify(input), headers: { "X-Enmesh-Org-Id": orgId },

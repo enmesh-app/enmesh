@@ -829,3 +829,14 @@ export const printventoryRecords = pgTable("printventory_records", {
   primaryKey({ columns: [t.orgId, t.fileId] }),
   index("printventory_batch").on(t.orgId, t.batchId),
 ]);
+
+export const printventoryWorkshop = pgTable("printventory_workshop", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  fingerprint: text("fingerprint").notNull(),
+  record: jsonb("record").$type<import("@enmesh/shared").WorkshopRecord>().notNull(),
+  collectionId: uuid("collection_id").references(() => collections.id, { onDelete: "set null" }),
+  filamentId: uuid("filament_id").references(() => filaments.id, { onDelete: "set null" }),
+  printerId: uuid("printer_id").references(() => workspacePrinters.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [uniqueIndex("printventory_workshop_identity").on(t.orgId, t.fingerprint)]);
