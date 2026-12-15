@@ -25,6 +25,8 @@ SIGNED = Path(NAME + ".xpi")
 
 
 def token():
+    if not os.environ.get("WEB_EXT_API_KEY") or not os.environ.get("WEB_EXT_API_SECRET"):
+        raise ValueError("Check both Mozilla credentials in the firefox-signing environment and the release workflow.")
     now = int(time.time())
     claims = {"iss": os.environ["WEB_EXT_API_KEY"], "jti": secrets.token_hex(16),
               "iat": now, "exp": now + 60}

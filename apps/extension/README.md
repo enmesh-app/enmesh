@@ -88,16 +88,17 @@ It installs the extension in Firefox and opens Capture after a restart.
 Then it publishes the signed XPI and its SHA-256 hash and requests a site build.
 The site uses the newest signed release for Firefox updates.
 
-### Resume a pending review
+### Resume Firefox signing
 
-1. In Mozilla Developer Hub, make sure that Mozilla approved the version.
+1. Check the version in Mozilla Developer Hub. If a review is pending, wait for approval.
 2. Open Firefox signing in GitHub Actions.
 3. Select Run workflow on `main`.
 4. Enter the release tag and the original Release & Publish Images run ID.
 
-This action only collects an existing submission.
+By default, the workflow only downloads an existing submission.
+If the release stopped before submission, select **Submit the original build**.
+The workflow checks the release tag and run ID. If Mozilla has no record of that version, the workflow uploads the original build.
 If validation fails, review the error in Developer Hub.
-If the original release job stopped before submission, rerun the failed job.
 
 ### Submit manually
 
