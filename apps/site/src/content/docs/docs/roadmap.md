@@ -12,6 +12,42 @@ A change can reach the main branch before it appears in a release.
 Compare your installed version with the [Hub and Capture releases](https://github.com/enmesh-app/enmesh/releases) or [Studio releases](https://github.com/enmesh-app/enmesh-studio/releases).
 Hub and Studio have separate release schedules.
 
+## Next phase · From library to repeatable builds
+
+You left a 20-plate build halfway through plate 10.
+A month later, you want to finish it and start a second version.
+M5 focuses on reusing the plan without losing your decisions or counting the same parts twice.
+These features are on the roadmap for future releases.
+
+### Set up the workshop
+
+The plan includes a [Windows x64 NAS scanner](https://github.com/enmesh-app/enmesh/issues/173) for local folders and network shares.
+You can follow [Windows signing](https://github.com/enmesh-app/enmesh/issues/178) separately.
+The [Hub release bundle](https://github.com/enmesh-app/enmesh/issues/174) will let you install and update Hub without compiling it.
+
+### Turn a file list into a plan
+
+Capture will let you [select several files](https://github.com/enmesh-app/enmesh/issues/175) for one project.
+If a transfer fails, you will be able to retry that file alone.
+Hub will [draft a parts list and steps](https://github.com/enmesh-app/enmesh/issues/176) from selected files and instructions.
+You will see the source for each suggestion and choose what to keep.
+These steps will work without AI.
+
+A [copy of the plan](https://github.com/enmesh-app/enmesh/issues/177) will let you reuse your answers for another version.
+The new build will start without completed steps, reserved hardware or print history.
+
+### Keep design work with the build
+
+Studio will offer [draft recovery](https://github.com/enmesh-app/enmesh-studio/issues/62) after a reload or a switch to another design.
+You will be able to [send a slice review](https://github.com/enmesh-app/enmesh-studio/issues/63) directly to a named Hub build.
+You will choose the part and review the change in Hub.
+Sending a review will never start a print.
+
+### Other integrations
+
+The plans for [FilaMan](https://github.com/enmesh-app/enmesh/issues/158) cover read-only spool inventory.
+Work on [other library imports](https://github.com/enmesh-app/enmesh/issues/165) starts with real exports.
+
 ## Follow a project from download to print
 
 ### Move an existing library
@@ -19,7 +55,6 @@ Hub and Studio have separate release schedules.
 [Bring your Printventory catalog into Hub](/docs/storage-and-archives/#import-from-printventory) from a database backup or a JSON export.
 [Review saved searches and workshop records](/docs/storage-and-archives/#review-workshop-records) before you link printers or spools.
 [Relink moved files](/docs/storage-and-archives/#relink-a-moved-library) to keep build progress, notes and slice links.
-Track [other library formats](https://github.com/enmesh-app/enmesh/issues/165) on GitHub.
 
 ### Keep the instructions with the parts
 

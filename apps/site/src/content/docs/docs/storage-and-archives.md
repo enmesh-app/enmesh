@@ -172,7 +172,10 @@ The scanner never changes your files.
 Catalog entries support search and preview.
 To download, convert or slice a model, give Hub access to a local copy.
 
-1. Download the `Enmesh-NAS` archive for Apple silicon or Linux x86-64 from [Enmesh releases](https://github.com/enmesh-app/enmesh/releases).
+The scanner runs on Apple silicon and Linux x86-64.
+You can follow [plans for Windows x64](https://github.com/enmesh-app/enmesh/issues/173) on the roadmap.
+
+1. Download the `Enmesh-NAS` archive for your computer from [Enmesh releases](https://github.com/enmesh-app/enmesh/releases).
 2. Extract the archive and open `Enmesh-NAS`.
 3. In Hub, open API Keys and select NAS sync only.
 4. Name the key after your library.
