@@ -194,6 +194,9 @@ jobs:
       contents: write
       actions: write
     uses: ./.github/workflows/firefox.yml
+    secrets:
+      WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
+      WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
 
