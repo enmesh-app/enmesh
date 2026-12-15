@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.7](https://github.com/enmesh-app/enmesh/compare/v0.1.6...v0.1.7) (2026-12-15)
+
+
+### Features
+
+* **deploy:** ship a versioned Compose bundle and remote NAS service ([#181](https://github.com/enmesh-app/enmesh/issues/181)) ([82cf941](https://github.com/enmesh-app/enmesh/commit/82cf941a26f1acfea63e85cb9df9df821160387f))
+* **hub:** relink moved library files without losing build history ([#170](https://github.com/enmesh-app/enmesh/issues/170)) ([36f5042](https://github.com/enmesh-app/enmesh/commit/36f504261703465617b693a5d39ae710a69221de)), refs [#162](https://github.com/enmesh-app/enmesh/issues/162)
+* **hub:** reserve shared hardware across named builds ([#171](https://github.com/enmesh-app/enmesh/issues/171)) ([3ff2e6f](https://github.com/enmesh-app/enmesh/commit/3ff2e6fe235621088b7b4b77c101646ed09c1474)), refs [#163](https://github.com/enmesh-app/enmesh/issues/163)
+* **import:** review Printventory backups and JSON in Hub ([#166](https://github.com/enmesh-app/enmesh/issues/166)) ([dbd6bab](https://github.com/enmesh-app/enmesh/commit/dbd6baba166c6820e77929a3724be11a6ec02677)), refs [#159](https://github.com/enmesh-app/enmesh/issues/159) [#160](https://github.com/enmesh-app/enmesh/issues/160)
+* **import:** review Printventory workshop records and saved searches ([#169](https://github.com/enmesh-app/enmesh/issues/169)) ([66ce2ff](https://github.com/enmesh-app/enmesh/commit/66ce2ffc6f074730e10ca003db9904ac7e67f903)), refs [#161](https://github.com/enmesh-app/enmesh/issues/161)
+
+
+### Documentation
+
+* give Hub and Capture a visual quick start and source links ([#157](https://github.com/enmesh-app/enmesh/issues/157)) ([a57fdac](https://github.com/enmesh-app/enmesh/commit/a57fdacf840b70134d71a84a6781e8d5a6970271))
+* **site:** focus public guides on maker workflows and compatibility ([#155](https://github.com/enmesh-app/enmesh/issues/155)) ([64d05a9](https://github.com/enmesh-app/enmesh/commit/64d05a9aa00fc96345f921106aba0718f397b7c9))
+* **site:** outline M5 and restore readable light theme colors ([#180](https://github.com/enmesh-app/enmesh/issues/180)) ([6deb573](https://github.com/enmesh-app/enmesh/commit/6deb57364aea5426a7abbcf85a1e3fcf10c7b9d5))
+
 ## [0.1.6](https://github.com/enmesh-app/enmesh/compare/v0.1.5...v0.1.6) (2026-12-14)
 
 
