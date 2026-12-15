@@ -196,3 +196,12 @@ jobs:
     uses: ./.github/workflows/firefox.yml
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
+
+  compose:
+    needs: [release-please, merge-images]
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/compose.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}

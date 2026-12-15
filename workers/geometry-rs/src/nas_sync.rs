@@ -17,8 +17,13 @@ use crate::archive::{validate_member_bounds, MAX_ARCHIVE_MEMBERS};
 use crate::formats::{detect_format, is_indexable_format};
 use crate::geometry::{parse_format_bytes, render::render_mesh_thumbnail_png, DimensionsMm};
 
-const USAGE: &str = "Usage: enmesh-geometry-worker sync-nas --hub https://hub.example.org /mounted/library\nSet ENMESH_NAS_KEY to a NAS sync key.";
+const USAGE: &str = "Usage: enmesh-geometry-worker sync-nas --hub https://hub.example.org /mounted/library\nSet ENMESH_NAS_KEY_FILE to a mounted secret file, or ENMESH_NAS_KEY for a direct run.";
 const MAX_RENDER_BYTES: u64 = 16 * 1024 * 1024;
+
+fn read_key_file(path: &Path) -> Result<String> {
+    let key = std::fs::read_to_string(path).context("Cannot read NAS key file")?;
+    Ok(key.trim_end_matches(['\r', '\n']).to_owned())
+}
 
 fn endpoint(origin: &str) -> Result<Url> {
     let url = Url::parse(origin)?;
@@ -259,7 +264,13 @@ pub async fn run(args: Vec<OsString>) -> Result<()> {
     }
     ensure!(args.len() == 3 && args[0] == "--hub", "{USAGE}");
     let url = endpoint(args[1].to_str().context("Invalid Hub origin")?)?;
-    let key = std::env::var("ENMESH_NAS_KEY").context("Set ENMESH_NAS_KEY")?;
+    let key = match std::env::var("ENMESH_NAS_KEY_FILE") {
+        Ok(path) => read_key_file(Path::new(&path))?,
+        Err(std::env::VarError::NotPresent) => {
+            std::env::var("ENMESH_NAS_KEY").context("Set ENMESH_NAS_KEY_FILE or ENMESH_NAS_KEY")?
+        }
+        Err(error) => return Err(error.into()),
+    };
     ensure!(
         key.starts_with("enm_")
             && key
@@ -279,6 +290,17 @@ pub async fn run(args: Vec<OsString>) -> Result<()> {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn reads_mounted_key_without_newline() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("nas-key-{}", Uuid::new_v4()));
+        std::fs::write(&path, "enm_test\r\n")?;
+        assert_eq!(read_key_file(&path)?, "enm_test");
+        std::fs::write(&path, "enm_test extra")?;
+        assert!(read_key_file(&path)?.contains(' '));
+        std::fs::remove_file(path)?;
+        Ok(())
+    }
 
     #[test]
     fn limits_transport_to_https_or_loopback() {

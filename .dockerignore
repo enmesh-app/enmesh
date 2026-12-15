@@ -1,0 +1,11 @@
+.git
+**/.env*
+**/node_modules
+**/target
+**/dist
+**/*.tsbuildinfo
+**/data
+**/.astro
+**/.cache
+**/*.log
+.suite-sources

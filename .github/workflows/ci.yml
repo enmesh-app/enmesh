@@ -143,6 +143,7 @@ jobs:
         env:
           DATABASE_URL: postgres://enmesh:enmesh_dev_password@localhost:5432/enmesh
           ENMESH_REQUIRE_DB_TESTS: "1"
+          ENMESH_NAS_TEST_BIN: ${{ github.workspace }}/target/debug/enmesh-geometry-worker
           ENMESH_GEOMETRY_BIN: ${{ github.workspace }}/target/debug/enmesh-geometry-worker
           ENMESH_STUDIO_DIR: ${{ github.workspace }}/.suite-sources/enmesh-studio
         run: pnpm test
@@ -159,6 +160,9 @@ jobs:
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
+
+      - name: Test NAS service scheduling and key mounts
+        run: sh workers/geometry-rs/test-nas-service.sh
 
       - name: Run Rust unit tests
         run: cargo test --manifest-path workers/geometry-rs/Cargo.toml
