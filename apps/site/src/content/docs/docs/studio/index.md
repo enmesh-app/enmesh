@@ -4,21 +4,25 @@ description: Sketch parts without AI, inspect assemblies and review G-code from 
 ---
 
 [Draw a part](/docs/studio/design-workspace/) and change its dimensions without an AI service.
-Studio builds the solid on your computer with SolidCraft.
+Studio uses SolidCraft on the server to build the solid.
 You can also import SolidCraft (`.sc`) and STEP (`.step`, `.stp`) documents.
 An optional assistant can turn a description into an editable part.
 
 ## Quick start
 
-1. Download the [Studio package](https://github.com/enmesh-app/enmesh-studio/releases) for Apple silicon or Linux x86-64.
-2. Extract the archive into a private folder.
-3. Open `Enmesh-Studio` and keep the launcher open.
-4. In the browser, open Printer profiles to see the available tools.
+For Studio alone, follow the [container setup guide](/docs/studio/configuration/).
+For a shared installation, start in your [Compose bundle folder](/docs/getting-started/).
 
-Studio keeps projects under `~/.enmesh-studio`.
-Install SolidCraft CLI separately to build and export parts.
-You can [edit a saved revision on your desktop](/docs/studio/desktop-companion/) and return it as a new revision.
-For a shared server or a source installation, see the [operator guide](/docs/studio/configuration/).
+1. Put the Linux build of `solidcraft-cli` for your server in `tools/` and give it execute permission.
+2. Run `docker compose --profile studio up -d --wait`.
+3. Run `docker compose exec studio /opt/bin/solidcraft-cli --version` to check the tool.
+4. Open [Studio](http://127.0.0.1:8765/) on the server. Open Printer profiles to check available tools.
+
+The image keeps CAD tools and slicers separate. You can open Studio without them.
+For a remote host, use an SSH tunnel to port 8765 or [configure an authenticated HTTPS proxy](/docs/studio/configuration/).
+Studio stores work in the `studio-data` volume at `/data`.
+If you used the old launcher, stop it and [copy your projects](/docs/studio/configuration/#move-data-from-the-old-launcher) before you start.
+You can [edit a saved revision in another CAD tool](/docs/studio/desktop-companion/) and return the `.sc` file in your browser.
 
 You can start with [desktop file exchange](/docs/studio/design-workspace/#use-a-desktop-slicer) and no slicer on the server.
 To slice inside Studio, [configure OrcaSlicer or PrusaSlicer](/docs/studio/configuration/#local-slicers).
@@ -81,7 +85,7 @@ Studio requires an explicit choice for assemblies and keeps one solid per saved 
 
 ## Work with other tools
 
-- [Edit a design](/docs/studio/design-workspace/) in the browser or use the [desktop companion](/docs/studio/desktop-companion/).
+- [Edit a design](/docs/studio/design-workspace/) in the browser or return an [external CAD edit](/docs/studio/desktop-companion/).
 - [Send a revision to Hub](/docs/studio/integrations/) or save G-code to Printbuddy for review.
 - [Configure an assistant](/docs/studio/conversational-cad/) to create and revise parts.
 - [Connect an external MCP client](/docs/studio/cad-worker/#use-an-external-mcp-client) for CAD operations over HTTPS.

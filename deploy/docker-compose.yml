@@ -26,7 +26,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.app
-    image: ghcr.io/enmesh-app/enmesh:latest
+    image: enmesh-app:local
     container_name: enmesh-app
     restart: unless-stopped
     depends_on:
@@ -79,7 +79,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.worker
-    image: ghcr.io/enmesh-app/worker:latest
+    image: enmesh-geometry-worker:local
     container_name: enmesh-geometry-worker
     restart: unless-stopped
     depends_on:
