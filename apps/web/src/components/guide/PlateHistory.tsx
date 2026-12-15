@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { countedPlan, matchesOutput, resolvePlan, type Attempt, type Build, type Outcome, type QueueBuild } from "@enmesh/shared";
+import { withHardware, countedPlan, matchesOutput, resolvePlan, type Attempt, type Build, type Outcome, type QueueBuild } from "@enmesh/shared";
 import { Button } from "@enmesh/ui";
 import { api } from "../../lib/api.js";
 import { card, Choice, field, type Editor } from "./fields.js";
@@ -54,7 +54,7 @@ export function PlateHistory({ model, orgId, editor, build, attempts }: {
         client.invalidateQueries({ queryKey: ["print-queue", orgId] })]);
     },
   });
-  const plan = countedPlan(editor.plan, attempts);
+  const plan = countedPlan(withHardware(editor.plan, editor.held ?? []), attempts);
   const states = resolvePlan(plan, editor.data.files);
   const parts = plan.requirements.filter(row => row.kind === "part" && row.status !== "skip" && states.get(row.id)?.applies !== "no");
   const eligible = parts.filter(r => !states.get(r.id)!.issues.length && states.get(r.id)!.applies === "yes");

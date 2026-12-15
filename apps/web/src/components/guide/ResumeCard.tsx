@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { evidenceId, currentSources, resumeBuild, type Build, type Attempt } from "@enmesh/shared";
+import { withHardware, evidenceId, currentSources, resumeBuild, type Build, type Attempt } from "@enmesh/shared";
 import { Citation } from "./Citation.js";
 import { Button } from "@enmesh/ui";
 import { field, type Editor } from "./fields.js";
@@ -8,7 +8,7 @@ const stamp = (date: string) => new Date(date).toLocaleString();
 export function ResumeCard({ editor, build, attempts, changes }: {
   editor: Editor; build: Build; attempts: Attempt[]; changes: number;
 }) {
-  const state = resumeBuild(build, editor.data, attempts, changes);
+  const state = resumeBuild({ ...build, plan: withHardware(build.plan, editor.held ?? []) }, editor.data, attempts, changes);
   const { plan, disabled } = editor;
   const [notes, setNotes] = useState(plan.notes);
   const [next, setNext] = useState(plan.next);

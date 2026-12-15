@@ -18,3 +18,4 @@ export * from "./printventory.js";
 export * from "./printventory-workshop.js";
 
 export * from "./relink.js";
+export * from "./hardware.js";

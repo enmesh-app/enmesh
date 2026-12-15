@@ -2455,6 +2455,66 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect((await save("https://www.printables.com/model/10-storage", 2)).status).toBe(400);
   });
 
+  it("allocates shared hardware once across named builds and audits releases without consuming filament", async () => {
+    const orgId = orgAId;
+    const call = (path: string, body?: unknown, key = orgAFullKey, method = body ? "POST" : "GET") =>
+      app.request("/api/v1/" + path, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined });
+    const read = async (key = orgAReadKey) => (await call("hardware", undefined, key)).json() as Promise<import("@enmesh/shared").HardwareDirectory>;
+    const [first, second] = await withOrgTx(orgId, tx => tx.insert(modelSets).values([
+      { orgId, name: "Bench" }, { orgId, name: "Rack" },
+    ]).returning());
+    const [spool] = await withOrgTx(orgId, tx => tx.insert(filaments).values({
+      orgId, brand: "Test", material: "PLA", colorHex: "#111111", colorName: "Black", remainingGrams: 321,
+    }).returning());
+    const create = { action: "create", name: "M3 inserts", onHand: 10 };
+    expect((await call("hardware", create, orgAReadKey)).status).toBe(403);
+    expect((await call("hardware", { ...create, onHand: -1 })).status).toBe(400);
+    expect((await call("hardware", create)).status).toBe(200);
+    expect((await call("hardware", { ...create, name: "m3 inserts" })).status).toBe(409);
+    const stockId = (await read()).items[0]!.id;
+    const buildId = crypto.randomUUID(), requirementId = crypto.randomUUID();
+    const save = (model: string, quantity: number, revision = 0, have = 0) =>
+      call("model-sets/" + model + "/guide/builds", { id: buildId, revision,
+        plan: { name: "Blue", baseline: 0, requirements: [{ id: requirementId, kind: "hardware", name: "Insert", quantity, have }] },
+      }, orgAFullKey, "PUT");
+    expect((await save(first!.id, 9, 0, 1)).status).toBe(201);
+    expect((await save(second!.id, 6)).status).toBe(201);
+    const reserve = { action: "reserve", modelSetId: first!.id, buildId, requirementId, revision: 1, stockId };
+    expect((await call("hardware", reserve, orgBFullKey)).status).toBe(409);
+    expect((await call("hardware", { ...reserve, revision: 2 })).status).toBe(409);
+    const race = await Promise.all([call("hardware", reserve), call("hardware", reserve)]);
+    expect(race.map(r => r.status).sort()).toEqual([200, 409]);
+    expect((await save(first!.id, 2, 1)).status).toBe(409);
+    expect((await call("hardware", { ...reserve, modelSetId: second!.id })).status).toBe(200);
+    const inventory = await read();
+    expect(inventory.items).toMatchObject([{ onHand: 10, reserved: 10, available: 0, missing: 4, requests: [
+      { project: "Bench", requested: 8, reserved: 8, missing: 0 },
+      { project: "Rack", requested: 6, reserved: 2, missing: 4 },
+    ] }]);
+    expect(await read(orgBFullKey)).toEqual({ items: [], history: [] });
+    const release = { action: "release", requestId: inventory.items[0]!.requests[0]!.id };
+    expect((await call("hardware", release, orgBFullKey)).status).toBe(409);
+    expect((await call("hardware", release)).status).toBe(200);
+    expect((await call("hardware", release)).status).toBe(409);
+    const after = await read();
+    expect(after.items).toMatchObject([{ onHand: 10, reserved: 6, available: 4, missing: 0,
+      requests: [{ project: "Rack", reserved: 6 }] }]);
+    expect(after.history.map(h => h.event.action)).toEqual(["release", "reserve", "reserve", "create"]);
+    expect(after.history[0]!.event).toMatchObject({ requestId: release.requestId, quantity: 8, project: "Bench" });
+    expect((await save(first!.id, 2, 1)).status).toBe(200);
+    const count = { action: "count", stockId, revision: 1, onHand: 3 };
+    expect((await call("hardware", count)).status).toBe(200);
+    expect((await call("hardware", count)).status).toBe(409);
+    expect((await read()).items).toMatchObject([{ onHand: 3, reserved: 3, missing: 3 }]);
+    expect((await call("model-sets/" + second!.id, undefined, orgAFullKey, "DELETE")).status).toBe(200);
+    const final = await read();
+    expect(final.items).toMatchObject([{ available: 3, requests: [] }]);
+    expect(final.history[0]!.event).toMatchObject({ action: "release", project: "Rack" });
+    const [unchanged] = await withOrgTx(orgId, tx => tx.select().from(filaments).where(eq(filaments.id, spool!.id)));
+    expect(unchanged?.remainingGrams).toBe(321);
+  });
+
   it("keeps each named build guide independent and rejects stale updates", async () => {
     const [set] = await withOrgTx(orgAId, tx => tx.insert(modelSets)
       .values({ orgId: orgAId, name: "Local guide" }).returning());

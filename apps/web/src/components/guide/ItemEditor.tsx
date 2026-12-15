@@ -62,7 +62,7 @@ export function ItemEditor({ editor, initial, submit, close }: {
         <div className="grid grid-cols-2 gap-2">
           <label>Required<input type="number" min="1" max="10000" required className={field} value={item.quantity || ""}
             onChange={e => set({ ...item, quantity: Number(e.target.value) })} /></label>
-          <label>On hand outside the queue<input type="number" min="0" max="10000" required className={field} value={item.have}
+          <label>{item.kind === "hardware" ? "Set aside outside shared stock" : "On hand outside the queue"}<input type="number" min="0" max="10000" required className={field} value={item.have}
             onChange={e => set({ ...item, have: Number(e.target.value) })} /></label>
         </div>
         <label>Storage location<input className={field} maxLength={4000} value={item.location}

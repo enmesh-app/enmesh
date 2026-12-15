@@ -2,7 +2,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { countedPlan, OutcomeSchema, QueueBuildSchema, resolvePlan, type Output } from "@enmesh/shared";
+import { hardwareItems } from "./hardware.js";
+import { withHardware, countedPlan, OutcomeSchema, QueueBuildSchema, resolvePlan, type Output } from "@enmesh/shared";
 import { hasRequiredScopes, type AppVariables } from "../auth/middleware.js";
 import { buildAttempts as attempts, fileEntries, modelSetItems, namedBuilds, printBatches, printQueueItems as queue, withOrgTx } from "../db/index.js";
 import { availableBytes, visibleFile } from "./file-visibility.js";
@@ -52,7 +53,9 @@ attemptRoutes.post("/:id/guide/:build/queue", async c => {
       if (!batch) return "missing";
     }
     const history = await tx.select().from(attempts).where(and(scope, inArray(attempts.status, ["done", "partial"])));
-    const counted = countedPlan(build.plan, history);
+    const held = build.plan.requirements.some(r => r.kind === "hardware") ?
+      (await hardwareItems(tx, orgId)).flatMap(item => item.requests.filter(r => r.modelSetId === modelSetId && r.buildId === buildId)) : [];
+    const counted = countedPlan(withHardware(build.plan, held), history);
     const states = resolvePlan(counted, [file]);
     const selected: Output[] = [];
     for (const output of outputs) {

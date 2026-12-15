@@ -1,7 +1,8 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@enmesh/ui";
-import type { BuildPlan, GuideData } from "@enmesh/shared";
+import type { Allocation, BuildPlan, GuideData } from "@enmesh/shared";
 
 export type Editor = {
+  held?: Allocation[];
   plan: BuildPlan; data: GuideData; save: (plan: BuildPlan, onSaved?: () => void) => void; disabled: boolean;
 };
 export const field = "min-w-0 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm";

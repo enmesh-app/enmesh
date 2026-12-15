@@ -25,6 +25,7 @@ import { createDerivativesDriver } from "../storage/index.js";
 import { printStatsByModelSet, recordPrintRun } from "./print-history.js";
 import { revisionRoutes } from "./gcode-revisions.js";
 import { packRoleRoutes } from "./pack-roles.js";
+import { releaseHardware } from "./hardware.js";
 import { guideRoutes } from "./guides.js";
 
 export const modelSetRoutes = new Hono<{ Variables: AppVariables }>();
@@ -396,14 +397,22 @@ modelSetRoutes.patch("/:id", async (c) => {
 });
 
 modelSetRoutes.delete("/:id", async (c) => {
-  const { orgId } = c.get("principal");
+  const user = c.get("principal");
+  if (!hasRequiredScopes(user, ["write", "catalog:write"], "any")) {
+    return c.json({ error: "Catalog write permission required." }, 403);
+  }
+  const { orgId } = user;
   const id = c.req.param("id");
-  const deleted = await withOrgTx(orgId, (tx) =>
-    tx
-      .delete(modelSets)
-      .where(and(eq(modelSets.id, id), eq(modelSets.orgId, orgId)))
-      .returning({ id: modelSets.id }),
-  );
+  const deleted = await withOrgTx(orgId, async tx => {
+    const scope = and(eq(modelSets.id, id), eq(modelSets.orgId, orgId));
+    const [set] = await tx.select({ id: modelSets.id }).from(modelSets).where(scope).for("update");
+    if (!set) return [];
+    if (await releaseHardware(tx, user, { modelSetId: id })) {
+      const event = { type: "hardware.changed", orgId, timestamp: new Date().toISOString() };
+      await tx.execute(sql`SELECT pg_notify('enmesh_events', ${JSON.stringify(event)})`);
+    }
+    return tx.delete(modelSets).where(scope).returning({ id: modelSets.id });
+  });
   if (deleted.length === 0) return c.json({ error: "Model Set not found" }, 404);
   return c.json({ deleted: true, id });
 });

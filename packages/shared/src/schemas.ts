@@ -320,6 +320,7 @@ export const LiveEventSchema = z.object({
     "scan.file_indexed",
     "thumbnail.ready",
     "prints.changed",
+    "hardware.changed",
   ]),
   orgId: z.string().uuid(),
   jobId: z.string().uuid().optional(),
