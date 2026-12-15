@@ -25,6 +25,13 @@ For a share on another host, [sync the catalog](/docs/storage-and-archives/#sync
 
 Track release checks for the [Compose bundle](https://github.com/enmesh-app/enmesh/issues/174), [scanner](https://github.com/enmesh-app/enmesh/issues/173) and [Studio image](https://github.com/enmesh-app/enmesh-studio/issues/64).
 
+### Capture project files
+
+[Select several files](/docs/capture/#save-several-files-together) for one Model Set.
+You can retry failed transfers without copying the other files again.
+Both Hub and Capture need [multi-file support](https://github.com/enmesh-app/enmesh/issues/175).
+Version 0.1.7 supports single-file capture.
+
 ## Next phase · From library to repeatable builds
 
 You left a 20-plate build halfway through plate 10.
@@ -34,8 +41,6 @@ These features are on the roadmap for future releases.
 
 ### Turn a file list into a plan
 
-Capture will let you [select several files](https://github.com/enmesh-app/enmesh/issues/175) for one project.
-If a transfer fails, you will be able to retry that file alone.
 Hub will [draft a parts list and steps](https://github.com/enmesh-app/enmesh/issues/176) from selected files and instructions.
 You will see the source for each suggestion and choose what to keep.
 These steps will work without AI.

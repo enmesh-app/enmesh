@@ -38,6 +38,7 @@
         </div>
       </section>
 
+      <form id="project-search" hidden></form>
       <form id="capture-form" hidden>
         <fieldset>
           <legend>Save to Managed Inbox</legend>
@@ -61,18 +62,40 @@
             <button type="button" id="change-file" class="secondary" aria-controls="files" aria-expanded="false">Change file</button>
           </div>
           <div id="files" hidden>
-            <label hidden>Files on this page<select id="file-choices"><option value="">Choose a file</option></select></label>
-            <label>Download URL <input id="download" type="url" list="download-options" placeholder="https://example.com/model.stl" /></label>
-            <datalist id="download-options"></datalist>
-            <label>Or select a local model <input id="local-file" type="file" /></label>
-            <button type="button" class="secondary" id="clear-file" hidden>Clear local file</button>
-            <p id="page-download-hint" hidden>Download the model on the source page. Then select that file here.</p>
+            <div id="page-files" hidden>
+              <strong>Files on this page</strong>
+              <div id="file-choices" class="file-list"></div>
+            </div>
+            <p id="page-download-hint" hidden>Download files on the source page, then choose them here.</p>
+            <label>Local files <input id="local-file" type="file" multiple /></label>
+            <button type="button" class="secondary" id="clear-file" hidden>Clear local files</button>
+            <label>Or enter a download URL <input id="download" type="url" placeholder="https://example.com/model.stl" /></label>
           </div>
-          <div class="actions">
-            <button type="submit" id="capture-button">Capture model</button>
-            <a id="result" target="_blank" rel="noreferrer" hidden>Open in Hub</a>
+          <label id="cover-option" class="choice" hidden><input type="checkbox" id="include-cover" /> Save the cover image (up to 8 MiB)</label>
+          <p class="limit">64 MiB per file · Models and archives · One transfer at a time</p>
+          <div class="destination" id="destination">
+            <div class="actions">
+              <strong id="selected-project">New Model Set</strong>
+              <button id="new-project" class="secondary" type="button" hidden>Use a new Model Set</button>
+            </div>
+            <details id="choose-project" hidden>
+              <summary>Choose an existing Model Set</summary>
+              <p id="project-help"></p>
+              <div id="search-fields" hidden>
+                <label for="project-query">Search this project’s Model Sets</label>
+                <div class="actions">
+                  <input type="search" id="project-query" form="project-search" placeholder="Name in Hub" maxlength="200" />
+                  <button id="find-project" form="project-search" class="secondary">Search</button>
+                </div>
+              </div>
+              <p id="search-status" role="status"></p>
+              <div id="matches"></div>
+              <details id="manual-target">
+                <summary>Use a Model Set ID</summary>
+                <label>Model Set ID <input id="guide-target" maxlength="36" autocomplete="off" /></label>
+              </details>
+            </details>
           </div>
-          <p id="capture-status" role="status" aria-live="polite"></p>
           <details id="capture-details">
             <summary>Edit details and rights</summary>
             <div class="details">
@@ -80,7 +103,7 @@
               <label>Filename override <input id="filename" maxlength="255" /></label>
               <label>Source page URL <input id="source-url" type="url" maxlength="2048" /></label>
               <label>Creator <input id="creator" maxlength="160" /></label>
-              <label>Cover image URL <input id="cover" type="url" /></label>
+              <label>Cover image URL (up to 8 MiB) <input id="cover" type="url" /></label>
               <label>Usage rights <select id="rights"></select></label>
               <label>Rights holder <input id="rights-holder" maxlength="200" /></label>
               <label>License <input id="license" maxlength="64" placeholder="UNKNOWN" /></label>
@@ -96,6 +119,13 @@
             </div>
           </details>
         </fieldset>
+        <ol id="transfer-list" class="file-list" aria-label="Selected files"></ol>
+        <div class="actions">
+          <button type="submit" id="capture-button">Capture model</button>
+          <button type="button" class="secondary" id="start-over" hidden>Edit selection</button>
+          <a id="result" target="_blank" rel="noreferrer" hidden>Open in Hub</a>
+        </div>
+        <p id="capture-status" role="status" aria-live="polite"></p>
       </form>
       <section id="guide-panel" hidden>
         <h2>Build guide</h2>
@@ -105,23 +135,6 @@
           <summary>Review this section</summary>
           <ol id="guide-preview" style="max-height:14rem;overflow:auto;overflow-wrap:anywhere"></ol>
         </details>
-        <div class="destination">
-          <strong id="selected-project">Choose a project</strong>
-          <p id="project-help"></p>
-          <form id="project-search" hidden>
-            <label for="project-query">Search this project’s Model Sets</label>
-            <div class="actions">
-              <input type="search" id="project-query" placeholder="Name in Hub" maxlength="200" />
-              <button id="find-project" class="secondary">Search</button>
-            </div>
-          </form>
-          <p id="search-status" role="status"></p>
-          <div id="matches"></div>
-          <details id="manual-target">
-            <summary>Use a Model Set ID</summary>
-            <label>Model Set ID <input id="guide-target" maxlength="36" autocomplete="off" /></label>
-          </details>
-        </div>
         <button type="button" id="save-guide" class="secondary">Save this section only</button>
         <p id="guide-status" role="status"></p>
       </section>

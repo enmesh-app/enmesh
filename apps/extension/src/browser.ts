@@ -17,6 +17,7 @@ export interface SourcePage {
   thumbnail?: string;
   download?: string;
   downloads?: string[];
+  fileHints?: Array<{ name?: string; size?: string }>;
   usesPageDownload?: boolean;
   licenses?: string[];
   merchantLabels?: string[];

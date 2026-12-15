@@ -1,10 +1,10 @@
 ---
 title: Enmesh Capture
-description: Install the browser extension and save a model or archive to Enmesh Hub.
+description: Select files in the browser and save them together in Enmesh Hub.
 ---
 
-Capture saves a model or archive to the Managed Inbox in a Hub workspace.
-It creates a Model Set with the source and the details you supply.
+Capture saves models and archives to the Managed Inbox in a Hub workspace.
+A Model Set keeps the files together with the source and the details you supply.
 
 ## Install the extension
 
@@ -55,21 +55,40 @@ Existing keys keep their permissions. To add search, pair a new key with project
 
 ## Save a model
 
-Review the model, creator, source, license and file.
-If the page already shows a usable cover, Capture can show a thumbnail.
-For other covers, select Load preview to request an image without cookies.
-To correct the metadata, open Edit details and rights.
+Open a project and select the Capture icon. Review the name, creator, source and license under Edit details and rights.
+For one file, select Capture model. Keep the tab open until Hub confirms the save.
 
-1. If Capture finds several files, choose one from Files on this page.
-2. To replace a file, select Change file.
-3. Select Capture model.
-4. If the browser requests access to the source site, review the request.
-5. Keep the tab open until Hub reports success.
+### Save several files together
 
-The model or archive limit is 64 MiB.
-The cover limit is 8 MiB.
-For a members-only download, sign in to the source site in the same browser.
-If the page hides its file link, download the model yourself and select the local file in Capture.
+This workflow requires [multi-file support](https://github.com/enmesh-app/enmesh/issues/175) in both Hub and Capture.
+Version 0.1.7 supports one file per capture.
+
+1. Under Files on this page, select the files you need. For local downloads, select Change file or Local files.
+2. Review the names and sizes. Each model or archive can be up to 64 MiB.
+3. Review the workspace and Model Set. Capture remembers your last destination for each Printables or MakerWorld project.
+4. To start a separate set, select Use a new Model Set. To add files to another match, select Choose an existing Model Set.
+5. For a new set, you can include a cover image up to 8 MiB.
+6. Select the capture button with the file count. When the browser asks, grant access to the selected sites.
+7. Keep the tab open. Capture transfers one file at a time and shows each result.
+8. If a transfer fails, select Retry failed. Capture skips the files that Hub already confirmed.
+
+Within a Model Set, Hub skips a file with the same name and contents.
+If the contents change, Hub keeps both copies. A remix uses its own Model Set.
+To review the files, select Open in Hub.
+
+### Which files can I select?
+
+- **Printables** can show folders and filenames without direct links. Expand the folders in Files before you open Capture.
+- **MakerWorld** can show profiles and plate counts without links to the actual files. A profile alone cannot start a download.
+- **Local files** work on either site. If a page only offers a download button, download the files in your browser. Select them together in Capture.
+
+Capture lists up to 200 visible file links. If the page provides sizes, Capture shows them.
+For a single direct link, you can also enter a download URL.
+If access expires, sign in to the source site again. For a new link, open Capture again and choose the same Model Set.
+Saving a description, profile or file list never downloads models.
+
+For a cover preview, Capture can reuse an image from the page.
+Select Load preview to request an image without cookies.
 
 A membership label alone does not establish commercial rights.
 Review the [license terms](/docs/rights-and-licensing/) before you record commercial use.
@@ -95,7 +114,8 @@ Use the same Model Set for the description, files, and designer replies.
 8. Select Build guide on the Model Set.
 
 For a return visit, Capture remembers the last Model Set for the project and workspace.
-To choose another destination, enter part of its name and select Search.
+To change the destination, select Choose an existing Model Set.
+Enter part of its name and select Search.
 Select a matching Model Set.
 If search is unavailable, select Use a Model Set ID and paste the ID from the guide.
 Hub keeps a remix separate from its source.
