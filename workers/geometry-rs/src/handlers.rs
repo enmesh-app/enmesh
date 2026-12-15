@@ -137,7 +137,7 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
 
         let mut tx = begin_org_tx(pool, job.org_id).await?;
         let existing = sqlx::query_scalar::<_, bool>(
-            "SELECT trash_state IS NOT NULL FROM file_entries WHERE org_id = $1 AND storage_source_id = $2 AND relative_path = $3 AND inner_path IS NULL FOR UPDATE",
+            "SELECT trash_state IS NOT NULL FROM file_entries WHERE org_id = $1 AND storage_source_id = $2 AND relative_path = $3 AND inner_path IS NULL AND NOT relink_shadow FOR UPDATE",
         ).bind(job.org_id).bind(source.id).bind(&rel_path).fetch_optional(&mut *tx).await?;
         if existing == Some(true) {
             continue;
@@ -162,7 +162,7 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
                 format, category, size_bytes, sha256, mtime_ms
             )
             VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9)
-            ON CONFLICT (org_id, storage_source_id, relative_path, COALESCE(inner_path, ''))
+            ON CONFLICT (org_id, storage_source_id, relative_path, COALESCE(inner_path, '')) WHERE NOT relink_shadow
             DO UPDATE SET
                 size_bytes = EXCLUDED.size_bytes,
                 sha256 = EXCLUDED.sha256,
@@ -219,7 +219,7 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
     }
 
     sqlx::query(
-        "UPDATE storage_sources SET last_scanned_at = NOW(), file_count = (SELECT count(*)::int FROM file_entries WHERE storage_source_id = $1), updated_at = NOW() WHERE id = $1",
+        "UPDATE storage_sources SET last_scanned_at = NOW(), file_count = (SELECT count(*)::int FROM file_entries WHERE storage_source_id = $1 AND NOT relink_shadow), updated_at = NOW() WHERE id = $1",
     )
     .bind(source.id)
     .execute(pool)
@@ -277,11 +277,13 @@ async fn index_archive_members(
         "archiveManifestHash": manifest_hash,
     });
     let updated = sqlx::query(
-        "UPDATE file_entries SET extracted_meta_json = COALESCE(extracted_meta_json, '{}'::jsonb) || $1::jsonb WHERE id = $2 AND org_id = $3 AND trash_state IS NULL",
+        "UPDATE file_entries SET extracted_meta_json = COALESCE(extracted_meta_json, '{}'::jsonb) || $1::jsonb WHERE id = $2 AND org_id = $3 AND trash_state IS NULL AND NOT relink_shadow AND storage_source_id = $4 AND relative_path = $5",
     )
     .bind(&archive_meta)
     .bind(archive_entry_id)
     .bind(org_id)
+    .bind(storage_source_id)
+    .bind(rel_path)
     .execute(&mut *tx)
     .await?;
     if updated.rows_affected() == 0 {
@@ -296,7 +298,7 @@ async fn index_archive_members(
                 filename, format, category, size_bytes, compressed_size, byte_offset
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-            ON CONFLICT (org_id, storage_source_id, relative_path, COALESCE(inner_path, ''))
+            ON CONFLICT (org_id, storage_source_id, relative_path, COALESCE(inner_path, '')) WHERE NOT relink_shadow
             DO UPDATE SET
                 size_bytes = EXCLUDED.size_bytes,
                 compressed_size = EXCLUDED.compressed_size,
@@ -382,7 +384,7 @@ async fn handle_scan_s3_source(
                     format, category, size_bytes
                 )
                 VALUES ($1, $2, $3, NULL, $4, $5, $6, $7)
-                ON CONFLICT (org_id, storage_source_id, relative_path, COALESCE(inner_path, ''))
+                ON CONFLICT (org_id, storage_source_id, relative_path, COALESCE(inner_path, '')) WHERE NOT relink_shadow
                 DO UPDATE SET
                     size_bytes = EXCLUDED.size_bytes,
                     updated_at = NOW()

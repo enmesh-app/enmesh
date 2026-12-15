@@ -17,6 +17,43 @@ For uploads and browser captures, choose a writable destination such as the Mana
 Hub limits local paths to the folders in `ENMESH_LIBRARY_ROOTS`.
 It stores thumbnails and `.glb` previews in `ENMESH_DERIVATIVES_DIR`, outside your library folders.
 
+## Relink a moved library
+
+If you moved files between two read-only folders, keep the original library in Hub.
+Attach the destination as a second read-only library.
+Wait for its scan to finish.
+You need permission to edit the catalog.
+
+1. Open Libraries > Relink files.
+2. Choose the original library and the destination library.
+3. For a partial move, enter each folder relative to its library.
+4. For a whole library, leave both folders blank.
+5. Select Preview matches.
+6. Review the paths and select the copies to use.
+7. Select Relink selected.
+
+Hub compares the original scan with the contents of each destination file.
+If another file uses the old name, Hub can still find the renamed plate.
+If several copies match, choose one or select Keep separate.
+If the contents differ, Hub keeps the files separate.
+It also skips copies that already belong to a project or contain print history.
+
+Hub keeps the original file ID, build progress, notes and slice links.
+It hides the destination entry and keeps its data for undo.
+Neither folder changes.
+If the original folder goes offline, Hub uses its last scan.
+If the destination goes offline, reconnect it and scan again.
+
+To reverse a link, open Previous links and select Undo.
+Select Confirm undo to restore the original catalog path.
+If the file no longer exists there, restore it before you open it.
+If another entry occupies the old path, Hub cannot undo the link.
+
+This workflow needs two folders that the Hub server can read.
+It excludes remote NAS catalogs, uploads and object storage.
+When you upgrade Hub, upgrade the scanner worker at the same time.
+Older workers cannot scan with the new database index.
+
 ## Import from Printventory
 
 To bring over stock or service records alone, [review workshop records](#review-workshop-records).

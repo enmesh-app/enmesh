@@ -16,3 +16,5 @@ export * from "./resume.js";
 export * from "./slicer-project.js";
 export * from "./printventory.js";
 export * from "./printventory-workshop.js";
+
+export * from "./relink.js";

@@ -1,4 +1,5 @@
 import type {
+  RelinkChoice, RelinkHistory, RelinkMapping, RelinkPage,
   WorkshopDirectory, WorkshopSelection,
   ProjectData, ImportBatch, ImportPreview, ImportApply, ImportMatch, PrintventoryRecord,
   Outcome, QueueBuild, Attempt,
@@ -354,6 +355,19 @@ export interface DuplicateGroup {
 }
 
 export const api = {
+  previewRelink: (orgId: string, mapping: RelinkMapping) => apiFetch<RelinkPage>("/api/v1/relinks/preview", {
+    method: "POST", headers: { "X-Enmesh-Org-Id": orgId }, body: JSON.stringify(mapping),
+  }),
+  applyRelink: (orgId: string, mapping: RelinkMapping, choices: RelinkChoice[]) =>
+    apiFetch<{ linked: number }>("/api/v1/relinks/apply", {
+      method: "POST", headers: { "X-Enmesh-Org-Id": orgId }, body: JSON.stringify({ mapping, choices }),
+    }),
+  relinkHistory: (orgId: string) => apiFetch<RelinkHistory[]>("/api/v1/relinks", {
+    headers: { "X-Enmesh-Org-Id": orgId },
+  }),
+  undoRelink: (orgId: string, id: string) => apiFetch(`/api/v1/relinks/${id}`, {
+    method: "DELETE", headers: { "X-Enmesh-Org-Id": orgId },
+  }),
   workshopDirectory: (orgId: string) => apiFetch<WorkshopDirectory>("/api/v1/printventory/workshop", {
     headers: { "X-Enmesh-Org-Id": orgId },
   }),

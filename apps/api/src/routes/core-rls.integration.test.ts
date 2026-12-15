@@ -26,6 +26,8 @@ import {
   creators,
   db,
   fileEntries,
+  gcodeRevisions,
+  namedBuilds,
   filaments,
   jobs,
   memberships,
@@ -308,6 +310,98 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       }),
     });
     expect(dupInit.status).toBe(409);
+  });
+
+  it("relinks only verified copies across read-only mounts and keeps builds, notes and slice references through undo", async () => {
+    const orgId = orgAId;
+    const dirs = await Promise.all(["old", "new"].map(name => fs.mkdtemp(path.join(os.tmpdir(), "enmesh-" + name))));
+    const old = dirs[0]!, dest = dirs[1]!;
+    tempDirs.push(...dirs);
+    const digest = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
+    const sha256 = digest("plate");
+    const call = (route: string, body?: unknown, key = orgAFullKey, method = body ? "POST" : "GET") =>
+      app.request("/api/v1/" + route, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined });
+    const { from, to, fileId, modelSetId, sliceId } = await withOrgTx(orgId, async tx => {
+      const [a, b] = await tx.insert(storageSources).values(dirs.map(rootPath => ({
+        orgId, name: path.basename(rootPath), kind: "local_ro" as const, configJson: { rootPath },
+      }))).returning();
+      const from = a!.id, to = b!.id;
+      const record = (storageSourceId: string, relativePath: string, hash = sha256) => ({
+        storageSourceId, relativePath, orgId, filename: path.basename(relativePath), sha256: hash,
+        format: "3mf", category: "mesh", sizeBytes: 5,
+      });
+      const [original, slice] = await tx.insert(fileEntries).values([
+        record(from, "job/plate.3mf"),
+        { ...record(from, "out.gcode", digest("slice")), format: "gcode" },
+        record(to, "plate.3mf", digest("other")), record(to, "renamed.3mf"), record(to, "copy.3mf"),
+      ]).returning();
+      const fileId = original!.id, sliceId = slice!.id;
+      const [project] = await tx.insert(modelSets).values({ orgId, name: "Relink", notes: "Use the blue roll" }).returning();
+      const modelSetId = project!.id;
+      await tx.insert(modelSetItems).values({ modelSetId, fileEntryId: fileId });
+      await tx.insert(gcodeRevisions).values({ orgId, modelSetId, version: 1, fileEntryId: sliceId,
+        sourceFileEntryId: fileId, sha256: digest("slice"), sourceSha256: sha256 });
+      return { from, to, fileId, modelSetId, sliceId };
+    });
+    const guide = "model-sets/" + modelSetId + "/guide";
+    const plan = { name: "Bench", baseline: 0, requirements: [
+      { name: "Ring", id: crypto.randomUUID(), kind: "part", quantity: 4, have: 2, fileId },
+    ] };
+    expect((await call(guide + "/builds", { id: crypto.randomUUID(), revision: 0, plan }, orgAFullKey, "PUT")).status).toBe(201);
+    const mapping = { from, to, oldFolder: "job", newFolder: "" };
+    const preview = (key = orgAFullKey) => call("relinks/preview", mapping, key);
+    expect((await preview(orgAReadKey)).status).toBe(403);
+    expect((await preview(orgBFullKey)).status).toBe(409);
+    expect((await preview()).status).toBe(409);
+    expect((await call("relinks/preview", { ...mapping, to: orgAInboxSourceId })).status).toBe(409);
+    expect((await call("relinks/preview", { ...mapping, newFolder: ".." })).status).toBe(400);
+    await fs.writeFile(path.join(dest, "plate.3mf"), "other", { mode: 0o444 });
+    await fs.writeFile(path.join(dest, "copy.3mf"), "plate", { mode: 0o444 });
+    const renamed = path.join(dest, "renamed.3mf");
+    await fs.writeFile(renamed, "plate");
+    const page = await (await preview()).json() as import("@enmesh/shared").RelinkPage;
+    expect(page.sourceOffline).toBe(true);
+    expect(page.rows).toMatchObject([{ id: fileId, changed: true, choices: [{ destination: "copy.3mf" }, { destination: "renamed.3mf" }] }]);
+    const choices = [page.rows[0]!.choices[1]!];
+    const apply = () => call("relinks/apply", { mapping, choices });
+    await fs.writeFile(renamed, "stale");
+    expect((await apply()).status).toBe(409);
+    await fs.writeFile(renamed, "plate");
+    await fs.chmod(renamed, 0o444);
+    for (const dir of dirs) await fs.chmod(dir, 0o555);
+    const snapshot = async () => Promise.all(dirs.map(async dir =>
+      Promise.all((await fs.readdir(dir)).map(async name => [name, await fs.readFile(path.join(dir, name), "utf8")]))));
+    const before = await snapshot();
+    const history = async (key = orgAFullKey) => (await call("relinks", undefined, key)).json() as Promise<{ id: string }[]>;
+    const retained = async (library: string, relativePath: string) => withOrgTx(orgId, async tx => {
+      expect(await tx.select().from(fileEntries).where(eq(fileEntries.id, fileId))).toMatchObject([{ storageSourceId: library, relativePath }]);
+      expect(await tx.select().from(modelSets).where(eq(modelSets.id, modelSetId))).toMatchObject([{ notes: "Use the blue roll" }]);
+      expect(await tx.select().from(namedBuilds).where(eq(namedBuilds.modelSetId, modelSetId))).toMatchObject([{ plan }]);
+      expect(await tx.select().from(gcodeRevisions).where(eq(gcodeRevisions.modelSetId, modelSetId)))
+        .toMatchObject([{ fileEntryId: sliceId, sourceFileEntryId: fileId, sourceSha256: sha256 }]);
+    });
+    try {
+      expect((await apply()).status).toBe(200);
+      expect((await apply()).status).toBe(409);
+      await retained(to, "renamed.3mf");
+      const counts = await withOrgTx(orgId, tx => tx.select().from(storageSources).where(inArray(storageSources.id, [from, to])));
+      expect(counts.find(row => row.id === from)?.fileCount).toBe(1);
+      expect(counts.find(row => row.id === to)?.fileCount).toBe(3);
+      expect(await (await call(guide)).json()).toMatchObject({ files: [{ id: fileId, filename: "renamed.3mf" }] });
+      expect(await history(orgBFullKey)).toEqual([]);
+      const undo = "relinks/" + (await history())[0]!.id;
+      expect((await call(undo, undefined, orgBFullKey, "DELETE")).status).toBe(409);
+      expect((await call(undo, undefined, orgAFullKey, "DELETE")).status).toBe(200);
+      await retained(from, "job/plate.3mf");
+      await withOrgTx(orgId, tx => tx.insert(modelSetItems).values({ modelSetId, fileEntryId: choices[0]!.target }));
+      expect((await apply()).status).toBe(409);
+      expect(await (await preview()).json()).toMatchObject({ rows: [{ inUse: true, choices: [{ destination: "copy.3mf" }] }] });
+      expect(await history()).toEqual([]);
+      expect(await snapshot()).toEqual(before);
+    } finally {
+      for (const dir of dirs) await fs.chmod(dir, 0o755);
+    }
   });
 
   it("imports reviewed Printventory records once and undoes only those records", async () => {
