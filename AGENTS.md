@@ -46,6 +46,8 @@ enmesh/
 
 8. Browser delivery:
    - Follow the [delivery policy](docs/style-guide.md#browser-delivery). Ship server images and a browser extension. Keep independent CAD and slicer workflows available.
+9. Infrastructure:
+   - Follow the [infrastructure as code policy](docs/style-guide.md#infrastructure-as-code) for shared services, repository controls and release permissions.
 
 ## 3. Code Style, Docs, and Brand Assets
 
