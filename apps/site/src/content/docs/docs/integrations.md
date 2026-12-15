@@ -88,6 +88,7 @@ In **Settings → API Keys**, select **Read Only** for the `read` scope. Send it
 Pass `nextOffset` as `offset` to read the next page. A `null` value marks the last page.
 
 The tools work while workspace AI is off.
+To check which files changed, [compare two revisions with Codex CLI or Antigravity CLI](/docs/compare-revisions/).
 
 ## 6. Read Moonraker status in Print Queue
 

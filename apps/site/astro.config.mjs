@@ -43,6 +43,7 @@ export default defineConfig({
             { label: "Search Query Syntax", slug: "docs/search-syntax" },
             { label: "Print Queue & Slicers", slug: "docs/print-queue" },
             { label: "Hub Integrations & API", slug: "docs/integrations" },
+            { label: "Compare Revisions with an Assistant", slug: "docs/compare-revisions" },
           ],
         },
         {
