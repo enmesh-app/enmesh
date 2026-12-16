@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.9](https://github.com/enmesh-app/enmesh/compare/v0.1.8...v0.1.9) (2026-12-16)
+
+
+### Features
+
+* **guide:** compare and accept a slice review from Studio ([#195](https://github.com/enmesh-app/enmesh/issues/195)) ([85bf190](https://github.com/enmesh-app/enmesh/commit/85bf1904ecbf177a1a2e8bdf499e5ec0c974fbaa))
+* **guide:** copy a build plan without copying progress ([#193](https://github.com/enmesh-app/enmesh/issues/193)) ([32d01fb](https://github.com/enmesh-app/enmesh/commit/32d01fbb9a0cbb1091e0acf4d20dac4026db198e)), refs [#177](https://github.com/enmesh-app/enmesh/issues/177)
+
 ## [0.1.8](https://github.com/enmesh-app/enmesh/compare/v0.1.7...v0.1.8) (2026-12-16)
 
 
