@@ -197,6 +197,22 @@ Hub adds only the items you select. It leaves decisions open and adds nothing to
 After another capture, review Source changes before you draft again.
 Hub keeps the existing answers, progress, hardware reservations and print history.
 
+### Copy a build plan
+
+To make another version of the same project, open the original under Named build.
+Select Copy plan and enter a new name.
+
+1. Review the items, quantities and steps. Hub keeps the rules, dependencies and measurements.
+   It keeps the same sources and file revisions. If a file changed or went missing, read the warning before you print.
+2. Choose which answers to keep. Hub selects all answers at first.
+   Select any reasons or instructions you want to reuse. Hub leaves these boxes empty at first.
+3. Select Create copy. To leave without a copy, select Back.
+   If someone edits the original during your review, reopen the guide and review the plan again.
+
+The original keeps its place. The copy starts with every step open and no parts on hand.
+It has no reservations, print history, costs, approvals, workbench notes or queue entries.
+Hub does not use stock or contact a printer. You can copy a plan with AI off.
+
 ### Add an item by hand
 
 To start with an empty plan, enter a name under New build and select Create build.

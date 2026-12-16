@@ -51,8 +51,8 @@ In Hub, [review a draft build plan](/docs/capture/#plan-a-build) from local file
 The [plan review](https://github.com/enmesh-app/enmesh/issues/176) shows the source for each suggestion.
 Edit counts and choose which parts and steps to keep. The guide works without AI.
 
-A [copy of the plan](https://github.com/enmesh-app/enmesh/issues/177) will let you reuse your answers for another version.
-The new build will start without completed steps, reserved hardware or print history.
+[Copy a build plan](/docs/capture/#copy-a-build-plan) to make another version of the same project.
+Choose which answers and reasons to keep. The [new build](https://github.com/enmesh-app/enmesh/issues/177) starts without completed steps, reserved hardware or print history.
 
 ### Keep design work with the build
 
