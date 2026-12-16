@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
-import { DispatchPrintSchema, ResolveDispatchSchema, PrinterInputSchema, type PrinterDirectory, type PrinterStatus } from "@enmesh/shared";
+import { isInventoryKind, type InventoryKind, DispatchPrintSchema, ResolveDispatchSchema, PrinterInputSchema, type PrinterDirectory, type PrinterStatus } from "@enmesh/shared";
 import { hasRequiredScopes, requireAuth, type AppVariables, type AuthPrincipal } from "../auth/middleware.js";
 import { sealSecret, unsealSecret, workspaceEncryptionKey } from "../auth/workspace-secrets.js";
 import { config } from "../config.js";
@@ -18,7 +18,7 @@ const summary = { id: printers.id, name: printers.name, kind: printers.kind };
 
 type Connection = typeof printers.$inferSelect;
 
-function scope({ orgId, id, kind, origin, username, serial }: Omit<Connection, "encryptedKey" | "syncRevision">) {
+function scope({ orgId, id, kind, origin, username, serial }: Pick<Connection, "orgId" | "id" | "kind" | "origin" | "username" | "serial">) {
   const base = [context, orgId, id, kind, origin];
   // Keep the original Moonraker credential scope.
   return JSON.stringify(kind === "moonraker" ? base : [...base, username, serial]);
@@ -31,7 +31,7 @@ function savedKey(row: Connection) {
 }
 
 function approved(orgId: string, kind: Connection["kind"]) {
-  return kind === "bambu" ? [...approvedBambu(orgId).keys()] : allowedPrinterOrigins(orgId, kind === "spoolman");
+  return kind === "bambu" ? [...approvedBambu(orgId).keys()] : allowedPrinterOrigins(orgId, isInventoryKind(kind));
 }
 
 async function canManage(principal: AuthPrincipal) {
@@ -62,15 +62,18 @@ printerRoutes.use("*", requireAuth, async (c, next) => {
 printerRoutes.get("/", async c => {
   const principal = c.get("principal");
   const { orgId } = principal;
-  const rows = await withOrgTx(orgId, tx => tx.select({ ...summary, origin: printers.origin }).from(printers)
+  const rows = await withOrgTx(orgId, tx => tx.select({ ...summary, origin: printers.origin, lastSyncedAt: printers.lastSyncedAt }).from(printers)
     .where(eq(printers.orgId, orgId)).orderBy(asc(printers.name)));
   const manage = await canManage(principal);
   const interactive = manage && principal.authMethod !== "api_key";
-  const items = rows.map(({ id, name, kind, origin }) => ({
-    id, name, kind,
-    dispatchOrigin: interactive && kind !== "spoolman" && printerAdapters[kind].dispatch && dispatchAllowed(orgId, origin)
-      ? origin : undefined,
-  }));
+  const items = rows.map(({ id, name, kind, origin, lastSyncedAt }) => {
+    if (isInventoryKind(kind)) return { id, name, kind, lastSyncedAt: lastSyncedAt?.toISOString() ?? null };
+    return {
+      id, name, kind,
+      dispatchOrigin: interactive && printerAdapters[kind].dispatch && dispatchAllowed(orgId, origin)
+        ? origin : undefined,
+    };
+  });
   const unused = (kind: Connection["kind"]) => approved(orgId, kind).filter(origin => !rows.some(row => row.origin === origin));
   const setup = manage ? {
     canResolveDispatch: interactive,
@@ -88,7 +91,7 @@ printerRoutes.post("/", async c => {
   if (!input.success) return c.json({ error: "Invalid printer details." }, 400);
   const { name, origin, kind, apiKey } = input.data;
   if (!approved(orgId, kind).includes(origin)) {
-    return c.json({ error: "Choose an approved printer address." }, 400);
+    return c.json({ error: isInventoryKind(kind) ? "Choose an approved inventory address." : "Choose an approved printer address." }, 400);
   }
   const row = { id: randomUUID(), orgId, name, kind, origin, username: input.data.username ?? null, serial: input.data.serial ?? null };
   const key = workspaceEncryptionKey(config.betterAuthSecret, context);
@@ -96,7 +99,7 @@ printerRoutes.post("/", async c => {
   const encryptedKey = apiKey && key ? sealSecret(key, scope(row), apiKey) : null;
   const [created] = await withOrgTx(orgId, tx => tx.insert(printers).values({ ...row, encryptedKey })
     .onConflictDoNothing().returning(summary));
-  if (!created) return c.json({ error: "This printer is already connected." }, 409);
+  if (!created) return c.json({ error: "This address is already connected." }, 409);
   return c.json(created, 201);
 });
 
@@ -127,7 +130,7 @@ printerRoutes.get("/:id/status", async c => {
   const [row] = await withOrgTx(orgId, tx => tx.select().from(printers)
     .where(and(eq(printers.orgId, orgId), eq(printers.id, id.data))));
   if (!row) return c.json({ error: "Printer not found." }, 404);
-  if (row.kind === "spoolman") return c.json({ error: "This connection supplies inventory." }, 400);
+  if (isInventoryKind(row.kind)) return c.json({ error: "This connection supplies inventory." }, 400);
   const apiKey = savedKey(row);
   if (row.encryptedKey !== null && !apiKey) return c.json<PrinterStatus>({ state: "key_unreadable" });
   const status = await printerAdapters[row.kind].status({
@@ -136,20 +139,43 @@ printerRoutes.get("/:id/status", async c => {
   return c.json(status);
 });
 
+function inventoryError(kind: InventoryKind, error: string) {
+  const provider = kind === "filaman" ? "FilaMan" : "Spoolman";
+  if (error === "blocked") return `The server blocked the ${provider} address.`;
+  if (error === "unauthorized") return kind === "filaman"
+    ? "FilaMan denied access. Allow the Hub server in the Spoolman API plugin’s IP filter."
+    : "Spoolman rejected the key.";
+  if (kind === "filaman" && error === "unavailable") {
+    return "FilaMan did not return inventory. Check the address and enable the Spoolman API plugin.";
+  }
+  return `Cannot read the complete ${provider} inventory.`;
+}
+
+// A connection test uses the same read-only endpoint as sync and never saves a snapshot.
+printerRoutes.post("/test-filaman", async c => {
+  const { orgId } = c.get("principal");
+  const input = z.strictObject({ origin: z.string().max(300) }).safeParse(await c.req.json().catch(() => null));
+  if (!input.success || !approved(orgId, "filaman").includes(input.data.origin)) {
+    return c.json({ error: "Choose an approved FilaMan address." }, 400);
+  }
+  const result = await readSpools({ orgId, origin: input.data.origin }, "filaman");
+  if (result.error) return c.json({ error: inventoryError("filaman", result.error) }, 502);
+  return c.json({ active: result.spools.length });
+});
+
 printerRoutes.post("/:id/sync", async c => {
   const { orgId } = c.get("principal");
   const id = printerId.safeParse(c.req.param("id"));
   if (!id.success) return c.json({ error: "Invalid connection ID." }, 400);
   const [row] = await withOrgTx(orgId, tx => tx.select().from(printers).where(and(
-    eq(printers.orgId, orgId), eq(printers.id, id.data), eq(printers.kind, "spoolman"),
+    eq(printers.orgId, orgId), eq(printers.id, id.data),
   )));
-  if (!row) return c.json({ error: "Spoolman connection not found." }, 404);
+  if (!row || !isInventoryKind(row.kind)) return c.json({ error: "Inventory connection not found." }, 404);
   const apiKey = savedKey(row);
   if (row.encryptedKey !== null && !apiKey) return c.json({ error: "Cannot read the saved key." }, 409);
-  const result = await readSpools({ orgId, origin: row.origin, apiKey });
+  const result = await readSpools({ orgId, origin: row.origin, apiKey }, row.kind);
   if (result.error) {
-    const message = result.error === "unauthorized" ? "Spoolman rejected the key." :
-      result.error === "blocked" ? "The server blocked the Spoolman address." : "Cannot read the complete Spoolman inventory.";
+    const message = inventoryError(row.kind, result.error);
     return c.json({ error: message + " The library is unchanged." }, 502);
   }
   const applied = await applySpools(row, result.spools);

@@ -1512,6 +1512,92 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     }
   });
 
+  it("tests FilaMan before import and preserves independent spool identities, assignments and sync time", async () => {
+    const original = config.spoolmanOrigins;
+    const origin = "http://192.168.7.9:8000";
+    const input = { name: "Shelf", kind: "filaman", origin };
+    const spool = { id: 12, filament: { material: "PLA", name: "Sky" }, remaining_weight: 0 };
+    const read = vi.spyOn(inventory, "readSpools").mockResolvedValue({ spools: [spool] });
+    const call = (path: string, method = "GET", body?: object, key = orgAFullKey) =>
+      app.request("/api/v1" + path, {
+        method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: body && JSON.stringify(body),
+      });
+    const add = async (path: string, body: object) => {
+      const res = await call(path, "POST", body);
+      expect(res.status).toBe(201);
+      return (await res.json() as { id: string }).id;
+    };
+    const items = async (path: string, key = orgAFullKey) =>
+      (await (await call(path, "GET", undefined, key)).json() as {
+        items: { id: string; lastSyncedAt?: string | null; inventoryProvider?: string }[];
+      }).items;
+    try {
+      config.spoolmanOrigins = orgAId + "=" + origin;
+      const test = "/printers/test-filaman";
+      expect((await call(test, "POST", { origin }, orgAReadKey)).status).toBe(403);
+      expect((await call(test, "POST", { origin }, orgBFullKey)).status).toBe(400);
+      expect((await call("/printers", "POST", { ...input, apiKey: "unused" })).status).toBe(400);
+      expect(read).not.toHaveBeenCalled();
+      read.mockResolvedValueOnce({ error: "unauthorized" });
+      expect(await (await call(test, "POST", { origin })).text()).toContain("IP filter");
+      expect(await (await call(test, "POST", { origin })).json()).toEqual({ active: 1 });
+      expect(read).toHaveBeenCalledWith({ orgId: orgAId, origin }, "filaman");
+      expect(await items("/printers")).toEqual([]);
+      expect(await items("/filaments")).toEqual([]);
+
+      // The same host used to run Spoolman with the same spool number.
+      const previous = "/printers/" + await add("/printers", { ...input, kind: "spoolman" });
+      expect((await call(previous + "/sync", "POST")).status).toBe(200);
+      await call(previous, "DELETE");
+      const path = "/printers/" + await add("/printers", input);
+      expect((await items("/printers"))[0]?.lastSyncedAt).toBeNull();
+      expect((await call(path + "/status")).status).toBe(400);
+      expect((await call(path + "/sync", "POST", {}, orgBFullKey)).status).toBe(404);
+      expect((await call(path + "/sync", "POST")).status).toBe(200);
+      const first = await items("/filaments");
+      expect(first).toHaveLength(2);
+      const local = first.find(row => row.inventoryProvider === "filaman")!;
+      expect(local).toMatchObject({ spoolmanId: 12, remainingGrams: 0, spoolmanMissing: false });
+      expect(await items("/filaments", orgBFullKey)).toEqual([]);
+      const synced = await items("/printers");
+      expect(synced[0]?.lastSyncedAt).toEqual(expect.any(String));
+      read.mockResolvedValueOnce({ error: "incomplete" });
+      expect((await call(path + "/sync", "POST")).status).toBe(502);
+      expect(await items("/printers")).toEqual(synced);
+      expect(await items("/filaments")).toEqual(first);
+
+      const [file] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values({
+        orgId: orgAId, storageSourceId: orgARoSourceId, filename: "shelf.stl",
+        relativePath: "shelf.stl", format: "stl", category: "model",
+      }).returning({ id: fileEntries.id }));
+      const item = await add("/print-queue", { fileEntryId: file!.id, filamentId: local.id, quantity: 1 });
+      await call(path, "DELETE");
+      expect(await items("/filaments")).toEqual(first);
+      const reconnect = "/printers/" + await add("/printers", input);
+      read.mockResolvedValueOnce({ spools: [] });
+      expect((await call(reconnect + "/sync", "POST")).status).toBe(200);
+      expect(await items("/filaments")).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: local.id, remainingGrams: null, spoolmanMissing: true }),
+        first.find(row => row.inventoryProvider === "spoolman")!,
+      ]));
+      read.mockResolvedValueOnce({ spools: [{ ...spool, remaining_weight: 45.5 }] });
+      expect((await call(reconnect + "/sync", "POST")).status).toBe(200);
+      expect(await items("/filaments")).toHaveLength(2);
+      expect(await items("/filaments")).toContainEqual(expect.objectContaining({
+        id: local.id, remainingGrams: 45.5, spoolmanMissing: false,
+      }));
+      expect(await items("/print-queue")).toMatchObject([{ id: item, filamentId: local.id }]);
+      await call(reconnect, "DELETE");
+      await call("/print-queue/" + item, "DELETE");
+      for (const row of first) await call("/filaments/" + row.id, "DELETE");
+      await withOrgTx(orgAId, tx => tx.delete(fileEntries).where(eq(fileEntries.id, file!.id)));
+    } finally {
+      config.spoolmanOrigins = original;
+      read.mockRestore();
+    }
+  });
+
   it("imports complete Spoolman snapshots by workspace and keeps local spool references", async () => {
     const original = { spoolmanOrigins: config.spoolmanOrigins, betterAuthSecret: config.betterAuthSecret };
     const origin = "http://192.168.7.9:7912";
@@ -1542,7 +1628,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect((await app.request("/api/v1" + path + "/sync", { method: "POST", headers: { "X-API-Key": orgAFullKey } })).status).toBe(415);
       expect(read).not.toHaveBeenCalled();
       expect(await (await call(path + "/sync", "POST")).json()).toEqual({ synced: 2 });
-      expect(read).toHaveBeenCalledWith({ orgId: orgAId, origin, apiKey: input.apiKey });
+      expect(read).toHaveBeenCalledWith({ orgId: orgAId, origin, apiKey: input.apiKey }, "spoolman");
       const first = await list();
       expect(first).toHaveLength(3);
       expect(first[0]).not.toHaveProperty("spoolmanSource");

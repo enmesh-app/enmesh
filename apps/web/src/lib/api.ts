@@ -1,5 +1,5 @@
 import type {
-  HardwareChange, HardwareDirectory,
+  HardwareChange, HardwareDirectory, InventoryKind,
   RelinkChoice, RelinkHistory, RelinkMapping, RelinkPage,
   WorkshopDirectory, WorkshopSelection,
   ProjectData, ImportBatch, ImportPreview, ImportApply, ImportMatch, PrintventoryRecord,
@@ -269,6 +269,7 @@ export type PrintTarget = { fileEntryId: string; modelSetId?: never } |
   { modelSetId: string; fileEntryId?: never };
 export interface PrintBatchDto { id: string; name: string }
 export interface FilamentDto extends Omit<FilamentInput, "remainingGrams"> {
+  inventoryProvider?: InventoryKind | null;
   spoolmanId?: number | null;
   spoolmanMissing?: boolean;
   id: string;
@@ -522,7 +523,10 @@ export const api = {
   addPrinter: (input: PrinterInput) => apiFetch<PrinterSummary>("/api/v1/printers", {
     method: "POST", body: JSON.stringify(input),
   }),
-  syncSpoolman: (id: string) => apiFetch<{ synced: number }>(`/api/v1/printers/${id}/sync`, {
+  testFilaMan: (origin: string) => apiFetch<{ active: number }>("/api/v1/printers/test-filaman", {
+    method: "POST", body: JSON.stringify({ origin }),
+  }),
+  syncInventory: (id: string) => apiFetch<{ synced: number }>(`/api/v1/printers/${id}/sync`, {
     method: "POST", body: "{}",
   }),
   removePrinter: (id: string) => apiFetch<{ id: string }>(`/api/v1/printers/${id}`, { method: "DELETE" }),
