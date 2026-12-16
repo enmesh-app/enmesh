@@ -165,7 +165,7 @@ jobs:
         run: sh workers/geometry-rs/test-nas-service.sh
 
       - name: Run Rust unit tests
-        run: cargo test --manifest-path workers/geometry-rs/Cargo.toml
+        run: cargo test --locked --manifest-path workers/geometry-rs/Cargo.toml
 
   docs-lint:
     name: Docs Lint

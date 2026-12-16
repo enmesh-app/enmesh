@@ -32,7 +32,8 @@
         { "type": "json", "path": "apps/extension/manifest.json", "jsonpath": "$.version" },
         { "type": "json", "path": "packages/shared/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "packages/ui/package.json", "jsonpath": "$.version" },
-        { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.workspace.package.version" }
+        { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.workspace.package.version" },
+        { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?((@.name.value || @.name) == 'enmesh-geometry-worker')].version" }
       ]
     }
   }
