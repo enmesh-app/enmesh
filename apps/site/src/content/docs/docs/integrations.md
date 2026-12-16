@@ -250,7 +250,9 @@ Disconnect removes the saved credentials and leaves the imported spools in Hub.
 
 Use the Filament Library to check how much filament you have before you plan a print.
 Hub reads FilaMan through its [Spoolman API plugin](https://docu.filaman.app/Docs/En/16-Plugin-Spoolmanapi).
-You do not need a separate Spoolman server, an API key, AI, a printer or a scale.
+
+You do not need a separate Spoolman server or an API key.
+The import works without AI, a printer or a scale.
 We tested FilaMan 3.12.2 with plugin 1.2.12 and sample spools.
 
 ### Allow the Hub server
