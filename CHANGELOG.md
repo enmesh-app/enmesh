@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.1.8](https://github.com/enmesh-app/enmesh/compare/v0.1.7...v0.1.8) (2026-12-16)
+
+
+### Features
+
+* **ai:** caption thumbnails with OpenAI and clarify workspace key support ([#189](https://github.com/enmesh-app/enmesh/issues/189)) ([5cbe466](https://github.com/enmesh-app/enmesh/commit/5cbe4660ba4eb55cbe480b58b5b8269e8bd3201d)), refs [#187](https://github.com/enmesh-app/enmesh/issues/187)
+* **capture:** save selected files to one Model Set and retry failures ([#186](https://github.com/enmesh-app/enmesh/issues/186)) ([bcdb8cc](https://github.com/enmesh-app/enmesh/commit/bcdb8cc6e71140d9bb1215151eff0024808e294a)), refs [#175](https://github.com/enmesh-app/enmesh/issues/175)
+* **guide:** review build plans from files and saved instructions ([#191](https://github.com/enmesh-app/enmesh/issues/191)) ([903ba47](https://github.com/enmesh-app/enmesh/commit/903ba47f54923b0d67e0bbaf37949031004f6444)), refs [#176](https://github.com/enmesh-app/enmesh/issues/176)
+
+
+### Documentation
+
+* **hub:** compare Model Set revisions with a subscription client ([#190](https://github.com/enmesh-app/enmesh/issues/190)) ([3150e84](https://github.com/enmesh-app/enmesh/commit/3150e84ee130a9a24db00bf0d549b4e26f2733f7)), refs [#188](https://github.com/enmesh-app/enmesh/issues/188)
+* use infrastructure as code for shared settings ([#182](https://github.com/enmesh-app/enmesh/issues/182)) ([20176bb](https://github.com/enmesh-app/enmesh/commit/20176bb6930f03808967c21c5b20d3f759c01503))
+
 ## [0.1.7](https://github.com/enmesh-app/enmesh/compare/v0.1.6...v0.1.7) (2026-12-15)
 
 
