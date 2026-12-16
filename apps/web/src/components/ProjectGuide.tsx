@@ -14,6 +14,7 @@ import { HardwarePanel, useHardware } from "./guide/Hardware.js";
 import { Workbench } from "./guide/Workbench.js";
 import { FeatureComparison } from "./guide/FeatureComparison.js";
 import { Choice, field } from "./guide/fields.js";
+import { PlanReview, type DraftTarget } from "./guide/PlanReview.js";
 
 function SourceRow({ entry }: { entry: Evidence }) {
   const { item } = entry;
@@ -67,6 +68,7 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite, buildId }: {
   const query = useQuery({ queryKey: key, queryFn: () => api.guide(id), refetchOnMount: "always", refetchOnWindowFocus: false });
   const [selected, setSelected] = useState(buildId ?? "");
   const [nameInput, setNameInput] = useState("");
+  const [draft, setDraft] = useState<DraftTarget>();
   const data = query.data;
   const active = data?.builds.find(b => b.id === selected) ?? data?.builds[0];
   const write = useMutation({
@@ -76,6 +78,7 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite, buildId }: {
       void client.invalidateQueries({ queryKey: ["recent-builds", orgId] });
       setSelected(saved.id);
       setNameInput("");
+      setDraft(undefined);
     },
   });
   const review = data && active ? reviewSources(data, active.plan) : undefined;
@@ -94,7 +97,9 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite, buildId }: {
           {hardware.error && <p role="alert" className="text-sm text-destructive">{hardware.error.message}</p>}
           {write.error && <p role="alert" className="text-sm text-destructive">{write.error.message}</p>}
         </div>
-        <div className="grid min-h-0 min-w-0 gap-5 overflow-y-auto px-1 pb-1 [overflow-wrap:anywhere]">
+        {draft && canWrite && <PlanReview target={draft} busy={write.isPending}
+          cancel={() => { write.reset(); setDraft(undefined); }} save={build => write.mutate(build)} />}
+        <div className={draft && canWrite ? "hidden" : "grid min-h-0 min-w-0 gap-5 overflow-y-auto px-1 pb-1 [overflow-wrap:anywhere]"}>
           {query.isLoading && <p role="status">Loading sources…</p>}
           {query.error && <p role="alert">{query.error.message}</p>}
           {current && <>
@@ -102,6 +107,10 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite, buildId }: {
               options={data!.builds.map(b => [b.id, b.plan.name])} onChange={setSelected} />}
             {active && data && editor && review && <>
               <ResumeCard key={active.id} editor={editor} build={active} attempts={attempts} changes={review.changes.length} />
+              {canWrite && <Button variant="outline" disabled={write.isPending} onClick={() =>
+                setDraft({ data: current, build: active, name: active.plan.name, pending: review.changes.length })}>
+                Review plan suggestions
+              </Button>}
               <StudioReviews key={"studio-" + active.id + active.revision} editor={editor} />
               <SourceReview key={"changes-" + active.id} editor={editor} all={data} builds={data.builds} review={review} />
             </>}
@@ -123,7 +132,8 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite, buildId }: {
               }}>
                 <input aria-label="Build name" placeholder="Build name" className={field + " flex-1 basis-44"}
                   required maxLength={250} value={nameInput} onChange={event => setNameInput(event.target.value)} />
-                <Button type="submit" disabled={write.isPending}>Create build</Button>
+                <Button disabled={write.isPending} onClick={() => setDraft({ data: data!, name: nameInput })}>Draft build plan</Button>
+                <Button variant="outline" type="submit" disabled={write.isPending}>Create build</Button>
               </form>
             </details>}
             <SourceLibrary data={current} />

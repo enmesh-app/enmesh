@@ -2527,6 +2527,21 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       { project: "Rack", requested: 6, reserved: 2, missing: 4 },
     ] }]);
     expect(await read(orgBFullKey)).toEqual({ items: [], history: [] });
+    // Appending reviewed items must leave both builds' hardware allocations untouched.
+    const { applySuggestions, draftPlan } = await import("@enmesh/shared");
+    const guide = "model-sets/" + first!.id + "/guide";
+    const readGuide = async () => (await call(guide)).json() as Promise<import("@enmesh/shared").ProjectData>;
+    const build = (await readGuide()).builds[0]!;
+    const { rows } = draftPlan({ records: [], files: [
+      { id: crypto.randomUUID(), filename: "Foot_v1.stl", path: null, format: "stl", sha256: null },
+      { id: crypto.randomUUID(), filename: "Foot_v2.stl", path: null, format: "stl", sha256: null },
+    ] }, build.plan);
+    const plan = applySuggestions(build.plan, rows.filter(r => r.kind === "choice"), () => crypto.randomUUID());
+    const append = () => call(guide + "/builds", { id: build.id, revision: build.revision, plan }, orgAFullKey, "PUT");
+    expect((await append()).status).toBe(200);
+    expect((await append()).status).toBe(409);
+    expect((await readGuide()).builds[0]?.plan.decisions).toMatchObject([{ answers: [], proposalKey: "choice:foot" }]);
+    expect(await read()).toEqual(inventory);
     const release = { action: "release", requestId: inventory.items[0]!.requests[0]!.id };
     expect((await call("hardware", release, orgBFullKey)).status).toBe(409);
     expect((await call("hardware", release)).status).toBe(200);
@@ -2536,7 +2551,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       requests: [{ project: "Rack", reserved: 6 }] }]);
     expect(after.history.map(h => h.event.action)).toEqual(["release", "reserve", "reserve", "create"]);
     expect(after.history[0]!.event).toMatchObject({ requestId: release.requestId, quantity: 8, project: "Bench" });
-    expect((await save(first!.id, 2, 1)).status).toBe(200);
+    expect((await save(first!.id, 2, 2)).status).toBe(200);
     const count = { action: "count", stockId, revision: 1, onHand: 3 };
     expect((await call("hardware", count)).status).toBe(200);
     expect((await call("hardware", count)).status).toBe(409);

@@ -100,7 +100,8 @@ export function Workbench({ editor, attempts, hardware, build, modelSetId }: {
         Use {quantity} when {plan.decisions.find(q => q.id === when.question)?.name ?? "Missing question"} {when.operator} {when.answer}
       </p>)}
       {source ? <div className="border-l-2 border-primary pl-2 text-xs">{source.item.text}<Citation entry={source} /></div> :
-        <p className="text-xs text-muted-foreground">{row.evidence ? "Source needs review" : "Personal addition"}</p>}
+        <p className="text-xs text-muted-foreground">{row.evidence ? "Source needs review" :
+          row.proposalKey ? "From the build plan · file names do not establish compatibility" : "Personal addition"}</p>}
       {links.map(m => <p className="text-xs" key={m.evidence}>Correction · {m.revision ?? "Unknown version"} · {
         entries.find(e => evidenceId(e) === m.evidence)?.item.text ?? "Review source"}</p>)}
       {result.applies !== "yes" && <p>{result.applies === "no" ? "Inactive · saved for later" : "Unresolved"}</p>}

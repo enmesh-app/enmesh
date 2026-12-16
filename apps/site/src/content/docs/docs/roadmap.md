@@ -43,20 +43,21 @@ You can keep workspace AI off.
 You left a 20-plate build halfway through plate 10.
 A month later, you want to finish it and start a second version.
 M5 focuses on reusing the plan without losing your decisions or counting the same parts twice.
-These features are on the roadmap for future releases.
+The guides below cover changes on the main branch. Look for the controls in your installed version.
 
 ### Turn a file list into a plan
 
-Hub will [draft a parts list and steps](https://github.com/enmesh-app/enmesh/issues/176) from selected files and instructions.
-You will see the source for each suggestion and choose what to keep.
-These steps will work without AI.
+In Hub, [review a draft build plan](/docs/capture/#plan-a-build) from local files or a project from Capture.
+The [plan review](https://github.com/enmesh-app/enmesh/issues/176) shows the source for each suggestion.
+Edit counts and choose which parts and steps to keep. The guide works without AI.
 
 A [copy of the plan](https://github.com/enmesh-app/enmesh/issues/177) will let you reuse your answers for another version.
 The new build will start without completed steps, reserved hardware or print history.
 
 ### Keep design work with the build
 
-Studio will offer [draft recovery](https://github.com/enmesh-app/enmesh-studio/issues/62) after a reload or a switch to another design.
+In Studio, [recover a sketch draft](/docs/studio/design-workspace/#recover-a-sketch-draft) after a reload or a switch to another design.
+[Draft recovery](https://github.com/enmesh-app/enmesh-studio/issues/62) keeps unsaved edits in the current browser.
 You will be able to [send a slice review](https://github.com/enmesh-app/enmesh-studio/issues/63) directly to a named Hub build.
 You will choose the part and review the change in Hub.
 Sending a review will never start a print.
