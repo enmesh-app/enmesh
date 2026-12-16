@@ -49,7 +49,11 @@ export const StudioReviewSchema = z.strictObject({
   decision: z.enum(["reviewed", "revise"]), findings: z.int().nonnegative(),
 });
 export type StudioReview = z.infer<typeof StudioReviewSchema>;
-const linkedReview = z.strictObject({ part: label, review: StudioReviewSchema });
+const linkedReview = z.strictObject({
+  part: label, review: StudioReviewSchema,
+  // Older file imports have only a maker-entered part name.
+  partId: z.uuid().optional(), manual: z.boolean().optional(),
+});
 export const BuildPlanSchema = z.strictObject({
   name: label,
   baseline: z.int().nonnegative(),

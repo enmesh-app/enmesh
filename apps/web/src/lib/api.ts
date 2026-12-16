@@ -4,7 +4,7 @@ import type {
   WorkshopDirectory, WorkshopSelection,
   ProjectData, ImportBatch, ImportPreview, ImportApply, ImportMatch, PrintventoryRecord,
   Outcome, QueueBuild, Attempt,
-  Build, CopyBuild,
+  AcceptStudioReview, Build, CopyBuild,
   GcodePreview,
   GcodeRevision,
   LinkGcode,
@@ -652,11 +652,12 @@ export const api = {
     apiFetch<GcodeRevision>(`/api/v1/model-sets/${id}/gcode-revisions`, {
       method: "POST", body: JSON.stringify(input),
     }),
-  listModelSets: (params: { q?: string; rights?: string; modelSetId?: string | null }) => {
+  listModelSets: (params: { q?: string; rights?: string; modelSetId?: string | null; offset?: number }) => {
     const sp = new URLSearchParams();
     if (params.q) sp.set("q", params.q);
     if (params.rights && params.rights !== "all") sp.set("rights", params.rights);
     if (params.modelSetId) sp.set("modelSetId", params.modelSetId);
+    if (params.offset) sp.set("offset", String(params.offset));
     return apiFetch<{ items: ModelSetDto[] }>(`/api/v1/model-sets?${sp.toString()}`);
   },
   createModelSet: (input: CreateModelSetInput) =>
@@ -664,6 +665,10 @@ export const api = {
   recentBuilds: () => apiFetch<{ items: { id: string; name: string; buildId: string; title: string; activity: string }[] }>(
     "/api/v1/model-sets/recent-builds"),
   guide: (id: string) => apiFetch<ProjectData>(`/api/v1/model-sets/${id}/guide`),
+  acceptStudioReview: (id: string, input: AcceptStudioReview) =>
+    apiFetch<Build>(`/api/v1/model-sets/${id}/guide/studio-review`, {
+      method: "POST", headers: { "X-Enmesh-Org-Id": input.orgId }, body: JSON.stringify(input),
+    }),
   copyBuild: (id: string, input: CopyBuild) =>
     apiFetch<Build>(`/api/v1/model-sets/${id}/guide/copy`, { method: "POST", body: JSON.stringify(input) }),
   queueBuild: (model: string, build: string, input: QueueBuild) =>

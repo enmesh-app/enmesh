@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { CopyBuildSchema, copyBuildPlan, hardwareNeeds, SaveBuildSchema } from "@enmesh/shared";
+import { AcceptStudioReviewSchema, compareStudioReview, CopyBuildSchema, copyBuildPlan, hardwareNeeds, SaveBuildSchema } from "@enmesh/shared";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -9,6 +9,36 @@ import { hardwareRequests, guideSources, modelSets, namedBuilds, withOrgTx } fro
 
 export const buildRoutes = new Hono<{ Variables: AppVariables }>();
 export const buildFields = { id: namedBuilds.id, revision: namedBuilds.revision, plan: namedBuilds.plan, updatedAt: namedBuilds.updatedAt };
+
+buildRoutes.post("/:id/guide/studio-review", bodyLimit({ maxSize: 16_384 }), async c => {
+  const principal = c.get("principal");
+  if (!hasRequiredScopes(principal, ["read", "catalog:read"], "any") ||
+      !hasRequiredScopes(principal, ["write", "catalog:write"], "any")) {
+    return c.json({ error: "Read and write access required." }, 403);
+  }
+  const model = z.uuid().safeParse(c.req.param("id"));
+  const input = AcceptStudioReviewSchema.safeParse(await c.req.json().catch(() => null));
+  if (!model.success || !input.success) return c.json({ error: "Check the destination and review details." }, 400);
+  const { orgId, buildId, revision, partId, offer } = input.data;
+  if (orgId !== principal.orgId) return c.json({ error: "Workspace unavailable." }, 404);
+  const result = await withOrgTx(orgId, async tx => {
+    const scope = and(eq(namedBuilds.orgId, orgId), eq(namedBuilds.modelSetId, model.data), eq(namedBuilds.id, buildId));
+    const [build] = await tx.select(buildFields).from(namedBuilds).where(scope).for("update");
+    if (!build) return;
+    const check = compareStudioReview(build.plan, partId, offer);
+    if (check.duplicate) return build;
+    if (build.revision !== revision) return "The build changed. Close this window and send the review again from Studio.";
+    if (!check.part) return check.error;
+    const entry = { part: check.part.name, partId, review: offer.review, manual: offer.manual };
+    const plan = { ...build.plan, studioReviews: [...(build.plan.studioReviews ?? []), entry] };
+    const [saved] = await tx.update(namedBuilds).set({ plan, revision: revision + 1, updatedAt: sql`clock_timestamp()` })
+      .where(scope).returning(buildFields);
+    return saved;
+  });
+  if (!result) return c.json({ error: "Build unavailable in this project." }, 404);
+  if (typeof result === "string") return c.json({ error: result }, 409);
+  return c.json(result);
+});
 
 buildRoutes.post("/:id/guide/copy", bodyLimit({ maxSize: 160_000 }), async c => {
   const principal = c.get("principal");

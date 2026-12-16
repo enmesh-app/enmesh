@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { withHardware, evidenceId, currentSources, resumeBuild, type Build, type Attempt } from "@enmesh/shared";
+import { activeStudioReviews, withHardware, evidenceId, currentSources, resumeBuild, type Build, type Attempt } from "@enmesh/shared";
 import { Citation } from "./Citation.js";
 import { Button } from "@enmesh/ui";
 import { field, type Editor } from "./fields.js";
@@ -18,7 +18,7 @@ export function ResumeCard({ editor, build, attempts, changes }: {
     const target = document.getElementById(state.next.target);
     if (target) { target.tabIndex = -1; target.focus(); target.scrollIntoView({ block: "start" }); }
   };
-  const currentReviews = new Map(plan.studioReviews?.map(row => [row.part, row.review]));
+  const currentReviews = new Map(activeStudioReviews(plan).map(row => [row.part, row.review]));
   const pending = state.unknown[0];
   const failed = state.failed.length;
   const sources = new Map(currentSources(editor.data.records).flatMap(s => s.entries).map(e => [evidenceId(e), e]));
