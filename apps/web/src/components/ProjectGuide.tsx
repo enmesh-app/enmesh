@@ -60,8 +60,9 @@ export function SourceLibrary({ data }: { data: GuideData }) {
   );
 }
 
-export function ProjectGuide({ orgId, id, name, onClose, canWrite, buildId }: {
+export function ProjectGuide({ orgId, id, name, onClose, canWrite, buildId, studio }: {
   buildId?: string;
+  studio?: string;
   orgId: string; id: string; name: string; onClose: () => void; canWrite: boolean;
 }) {
   const client = useQueryClient();
@@ -126,7 +127,7 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite, buildId }: {
                 setDraft({ data: current, build: active, name: active.plan.name, pending: review.changes.length })}>
                 Review plan suggestions
               </Button>}
-              <StudioReviews key={"studio-" + active.id + active.revision} editor={editor} />
+              <StudioReviews key={"studio-" + active.id + active.revision} editor={editor} studio={studio} />
               <SourceReview key={"changes-" + active.id} editor={editor} all={data} builds={data.builds} review={review} />
             </>}
             <Corrections key={active?.id} data={current} editor={editor} />

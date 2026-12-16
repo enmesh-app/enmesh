@@ -41,6 +41,21 @@ it("keeps the previous review and all progress until the user accepts a changed 
   expect(BuildPlanSchema.safeParse(save.mock.calls[0]![0]).success).toBe(true);
 });
 
+it("keeps a newer direct review when an old review file is imported again", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn<Editor["save"]>();
+  const updated = { ...plan, studioReviews: [
+    ...plan.studioReviews!,
+    { part: "Lower case", partId: plan.requirements[0]!.id, review: { ...review, job: "d".repeat(32), revision: "f".repeat(32) } },
+  ] };
+  render(<StudioReviews editor={{ plan: updated, save, data: { records: [], files: [] }, disabled: false }} />);
+  await user.click(screen.getByText("Studio reviews · 2"));
+  await user.upload(screen.getByLabelText("Import review for Bench"), upload(review));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Keep the newer review");
+  expect(screen.getByText("Accept changed review")).toBeDisabled();
+  expect(save).not.toHaveBeenCalled();
+});
+
 it("disables file selection for read-only builds", () => {
   render(<StudioReviews editor={{ plan, save: vi.fn(), data: { records: [], files: [] }, disabled: true }} />);
   expect(screen.getByLabelText("Import review for Bench")).toBeDisabled();

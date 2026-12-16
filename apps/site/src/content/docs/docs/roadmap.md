@@ -58,9 +58,9 @@ Choose which answers and reasons to keep. The [new build](https://github.com/enm
 
 In Studio, [recover a sketch draft](/docs/studio/design-workspace/#recover-a-sketch-draft) after a reload or a switch to another design.
 [Draft recovery](https://github.com/enmesh-app/enmesh-studio/issues/62) keeps unsaved edits in the current browser.
-You will be able to [send a slice review](https://github.com/enmesh-app/enmesh-studio/issues/63) directly to a named Hub build.
-You will choose the part and review the change in Hub.
-Sending a review will never start a print.
+[Send a slice review](/docs/integrations/#receive-a-slice-review) to a named Hub build.
+Choose the part and compare the change before you accept it.
+The [Studio review](https://github.com/enmesh-app/enmesh-studio/issues/63) never starts a print.
 
 ### Other integrations
 

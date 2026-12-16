@@ -230,6 +230,12 @@ Under Requires, select the parts and earlier steps that you need.
 Link to the source or enter a personal note.
 Use Reopen step to correct a mistake.
 
+### Link a slice to a part
+
+To keep a design review with a build, [send the slice review from Studio](/docs/integrations/#receive-a-slice-review).
+Choose the right version of the build and the part. Compare the reviews before you accept the change.
+Under Studio reviews, open Review history to return to the saved revision.
+
 ### Reserve shared hardware
 
 Use **Shared hardware** to track pieces that several builds need.

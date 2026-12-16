@@ -19,5 +19,6 @@ BETTER_AUTH_SECRET=$secret
 # APP_ORIGIN=https://hub.example.org
 # ENMESH_STUDIO_URL=https://studio.example.org
 # STUDIO_PUBLIC_ORIGIN=https://studio.example.org
+# STUDIO_ENMESH_HUB_PUBLIC_ORIGIN=https://hub.example.org
 # STUDIO_TRUSTED_PROXY=127.0.0.1
 VARS

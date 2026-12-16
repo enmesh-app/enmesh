@@ -1,13 +1,16 @@
 import { useRef, useState } from "react";
-import { StudioReviewSchema, type StudioReview } from "@enmesh/shared";
+import { sameReview, StudioReviewSchema, type StudioReview } from "@enmesh/shared";
 import { Button } from "@enmesh/ui";
 import { card, field, type Editor } from "./fields.js";
+import { studioOrigin } from "./studio-transfer.js";
 
-function Summary({ review }: { review: StudioReview }) {
+export function Summary({ review, origin }: { review: StudioReview; origin?: string }) {
   return <div className="grid gap-1 text-sm">
     <p>{review.name} · {review.variant ?? "Base part"} · {review.profile}</p>
     <p>{review.decision === "revise" ? "Needs changes" : "Slice reviewed"} · {review.findings} findings</p>
     <p className="font-mono text-xs">Revision {review.revision}</p>
+    {origin && <a className="text-primary underline" target="_blank" rel="noopener noreferrer"
+      href={origin + "/?design=" + review.project + "&rev=" + review.revision}>Open this revision in Studio</a>}
     <details>
       <summary className="cursor-pointer">Source and slice identifiers</summary>
       <p>Project {review.project}</p><p>Job {review.job}</p>
@@ -16,7 +19,7 @@ function Summary({ review }: { review: StudioReview }) {
   </div>;
 }
 
-export function StudioReviews({ editor }: { editor: Editor }) {
+export function StudioReviews({ editor, studio }: { editor: Editor; studio?: string }) {
   const { plan, disabled, save } = editor;
   const history = plan.studioReviews ?? [];
   const [draft, setDraft] = useState<StudioReview>();
@@ -25,8 +28,10 @@ export function StudioReviews({ editor }: { editor: Editor }) {
   const read = useRef(0);
   const current = new Map(history.map(row => [row.part, row.review]));
   const target = part.trim();
-  const previous = current.get(target);
-  const same = draft && previous && JSON.stringify(previous) === JSON.stringify(draft);
+  const matches = history.filter(row => row.part.trim().toLowerCase() === target.toLowerCase());
+  const previous = matches.at(-1)?.review;
+  const same = draft && previous && sameReview(previous, draft);
+  const superseded = draft && !same && matches.some(row => sameReview(row.review, draft));
   async function load(file?: File) {
     const epoch = ++read.current;
     setDraft(undefined);
@@ -58,15 +63,19 @@ export function StudioReviews({ editor }: { editor: Editor }) {
       <datalist id="studio-parts">{[...current.keys()].map(p => <option key={p} value={p} />)}</datalist>
       {previous && <><h4 className="font-semibold">Current review</h4><Summary review={previous} /></>}
       <h4 className="font-semibold">Incoming review</h4><Summary review={draft} />
-      {previous && !same && <p role="status">Review this change. Earlier prints still refer to the previous part.</p>}
-      <Button disabled={!target || disabled || !!same} onClick={() => save({
+      {superseded && <p role="alert">This review is in the history. Keep the newer review.</p>}
+      {previous && !same && !superseded && <p role="status">Review this change. Earlier prints still refer to the previous part.</p>}
+      <Button disabled={!target || disabled || !!same || !!superseded} onClick={() => save({
         ...plan, studioReviews: [...history, { part: target, review: draft }],
       })}>{same ? "Already linked" : previous ? "Accept changed review" : "Link review"}</Button>
     </div>}
     {history.length > 0 && <details>
       <summary className="cursor-pointer">Review history</summary>
-      {[...history].reverse().map(({ part: name, review }, index) =>
-        <div className={card} key={index}><h4>{name}</h4><Summary review={review} /></div>)}
+      {[...history].reverse().map(({ part: name, partId, review, manual }, index) =>
+        <div className={card} key={index}>
+          <h4>{name}{manual && " · Manual slice link"}</h4>
+          <Summary review={review} origin={partId ? studioOrigin(studio) : undefined} />
+        </div>)}
     </details>}
   </details>;
 }

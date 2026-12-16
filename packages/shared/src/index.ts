@@ -9,6 +9,7 @@ export * from "./license-review.js";
 export * from "./nas-sync.js";
 export * from "./guide-source.js";
 export * from "./build-guide.js";
+export * from "./studio-offer.js";
 export * from "./draft-plan.js";
 export * from "./build-rules.js";
 export * from "./attempts.js";

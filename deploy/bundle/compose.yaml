@@ -111,6 +111,7 @@ services:
     restart: unless-stopped
     environment:
       STUDIO_PUBLIC_ORIGIN: ${STUDIO_PUBLIC_ORIGIN:-}
+      STUDIO_ENMESH_HUB_PUBLIC_ORIGIN: ${STUDIO_ENMESH_HUB_PUBLIC_ORIGIN:-}
       STUDIO_TRUSTED_PROXY: ${STUDIO_TRUSTED_PROXY:-}
       STUDIO_SOLIDCRAFT_BIN: /opt/bin/solidcraft-cli
     volumes:

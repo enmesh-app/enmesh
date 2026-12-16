@@ -2641,6 +2641,74 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect((await call("copy", { ...third, id: crypto.randomUUID(), name: "Stale" })).status).toBe(409);
   });
 
+  it("accepts a Studio review once in the selected build and never rolls back newer work", async () => {
+    const [set, other] = await withOrgTx(orgAId, tx => tx.insert(modelSets).values([
+      { orgId: orgAId, name: "Test frame" }, { orgId: orgAId, name: "Other frame" },
+    ]).returning());
+    const guide = "/api/v1/model-sets/" + set!.id + "/guide";
+    const call = (path: string, body?: object, key = orgAFullKey) => app.request("/api/v1/" + path, {
+      method: body ? "POST" : "GET", headers: { "X-API-Key": key, "Content-Type": "application/json" },
+      body: body && JSON.stringify(body),
+    });
+    const id = crypto.randomUUID(), partId = crypto.randomUUID();
+    const plan = { name: "Workbench", baseline: 0, notes: "Bin 4", next: "Check the plate", requirements: [
+      { id: partId, kind: "part", name: "Foot", quantity: 4, have: 2 },
+      { id: crypto.randomUUID(), kind: "step", name: "Mount", status: "done" },
+    ] };
+    const submit = (revision: number, plan: object) => app.request(guide + "/builds", {
+      method: "PUT", headers: { "X-API-Key": orgAFullKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ id, revision, plan }),
+    });
+    const created = await submit(0, plan);
+    expect(created.status).toBe(201);
+    const initial = await created.json() as import("@enmesh/shared").Build;
+    const review = { format: "enmesh.studio.review.v1", project: "a".repeat(32), revision: "b".repeat(32),
+      job: "c".repeat(32), sha256: "1".repeat(64), gcode: "2".repeat(64), name: "Foot", variant: null,
+      profile: "External · Manual link", decision: "revise", findings: 2 };
+    const offer = { review, latest: review.revision, manual: true };
+    const input = { orgId: orgAId, buildId: id, revision: 1, partId, offer };
+    const send = (changes = {}, key = orgAFullKey, model = set!.id) =>
+      call("model-sets/" + model + "/guide/studio-review", { ...input, ...changes }, key);
+    const read = async (path: string) => (await call(path)).json();
+    const queue = await read("print-queue"), hardware = await read("hardware");
+    expect((await send({}, orgAReadKey)).status).toBe(403);
+    expect((await send({}, orgBFullKey)).status).toBe(404);
+    expect((await send({ orgId: orgBId }, orgBFullKey)).status).toBe(404);
+    expect((await send({}, orgAFullKey, other!.id)).status).toBe(404);
+    expect((await send({ buildId: crypto.randomUUID() })).status).toBe(404);
+    expect((await send({ partId: plan.requirements[1]!.id })).status).toBe(409);
+    expect((await send({ offer: { ...offer, latest: "e".repeat(32) } })).status).toBe(409);
+    expect((await send({ offer: { ...offer, model: "extra" } })).status).toBe(400);
+    expect((await send({ plan, approve: true })).status).toBe(400);
+    const external = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected external request"));
+    try {
+      const [first, retry] = await Promise.all([send(), send()]);
+      expect([first.status, retry.status]).toEqual([200, 200]);
+      const saved = await first.json() as import("@enmesh/shared").Build;
+      expect(await retry.json()).toEqual(saved);
+      const entry = { partId, part: "Foot", manual: true, review };
+      expect(saved.plan).toEqual({ ...initial.plan, studioReviews: [entry] });
+      expect(saved.revision).toBe(2);
+      const newer = { ...review, job: "d".repeat(32), revision: "e".repeat(32), decision: "reviewed" };
+      const changed = { ...offer, review: newer, latest: newer.revision };
+      expect((await submit(2, { ...saved.plan, notes: "Bin 5" })).status).toBe(200);
+      expect((await send({ revision: 2, offer: changed })).status).toBe(409);
+      const accepted = await send({ revision: 3, offer: changed });
+      expect(accepted.status).toBe(200);
+      expect((await send({ revision: 4 })).status).toBe(409);
+      const reopened = await read("model-sets/" + set!.id + "/guide") as import("@enmesh/shared").ProjectData;
+      expect(reopened.builds).toEqual([await accepted.json()]);
+      expect(reopened.builds[0]!.plan).toEqual({ ...initial.plan, notes: "Bin 5",
+        studioReviews: [entry, { ...entry, review: newer }] });
+      expect(reopened.attempts).toEqual([]);
+      expect(await read("print-queue")).toEqual(queue);
+      expect(await read("hardware")).toEqual(hardware);
+      expect(external).not.toHaveBeenCalled();
+    } finally {
+      external.mockRestore();
+    }
+  });
+
   it("keeps build guide attempts separate, counts partial plates once and never calls a printer", async () => {
     const call = async (path: string, body?: object, method = "POST", key = orgAFullKey) =>
       app.request("/api/v1" + path, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
