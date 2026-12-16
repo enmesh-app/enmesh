@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { requestStudioOffer, studioOrigin } from "./studio-transfer.js";
+import { requestStudioOffer, studioOrigin, studioRevisionUrl } from "./studio-transfer.js";
 
 const origin = "https://studio.example.org";
 const id = crypto.randomUUID();
@@ -24,10 +24,22 @@ afterEach(() => {
 
 it("only uses an exact configured Studio origin", () => {
   expect(studioOrigin(origin)).toBe(origin);
+  expect(studioOrigin("https://STUDIO.example.org:443")).toBe(origin);
   expect(studioOrigin("http://localhost:8765/")).toBe("http://localhost:8765");
-  for (const bad of ["*", "http://example.org", origin + "/part", "https://maker@studio.example.org", "javascript:alert(1)"]) {
+  for (const bad of ["*", "http://example.org", origin + "/part", origin + "/..", origin + "?", origin + "#rev",
+    "https://maker@studio.example.org", "javascript:alert(1)"]) {
     expect(studioOrigin(bad)).toBeUndefined();
   }
+});
+
+it("keeps the revision link on the configured site and treats both identifiers as query values", () => {
+  expect(studioRevisionUrl(undefined, review)).toBeUndefined();
+  expect(studioRevisionUrl(origin + "/other", review)).toBeUndefined();
+  const ids = { project: "A & B", revision: "case#2" };
+  const link = new URL(studioRevisionUrl(origin, ids)!);
+  expect(link.origin).toBe(origin);
+  expect(link.hash).toBe("");
+  expect([...link.searchParams]).toEqual([["design", ids.project], ["rev", ids.revision]]);
 });
 
 it("sends no destination information and only accepts one response from the matching Studio tab", () => {

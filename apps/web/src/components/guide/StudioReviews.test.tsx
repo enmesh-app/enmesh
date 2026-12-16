@@ -44,7 +44,7 @@ it("keeps the previous review and all progress until the user accepts a changed 
 it("keeps a newer direct review when an old review file is imported again", async () => {
   const user = userEvent.setup();
   const save = vi.fn<Editor["save"]>();
-  const updated = { ...plan, studioReviews: [
+  const updated = { ...plan, requirements: [{ ...plan.requirements[0]!, name: "Lower case" }], studioReviews: [
     ...plan.studioReviews!,
     { part: "Lower case", partId: plan.requirements[0]!.id, review: { ...review, job: "d".repeat(32), revision: "f".repeat(32) } },
   ] };

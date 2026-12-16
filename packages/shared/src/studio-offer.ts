@@ -17,6 +17,16 @@ export function sameReview(a: StudioReview, b: StudioReview) {
 
 const normalize = (name: string) => name.trim().toLowerCase();
 
+// Resolve current names without rewriting history. File imports have only a name.
+export function activeStudioReviews(plan: BuildPlan) {
+  const names = new Map(plan.requirements.filter(r => r.kind === "part").map(r => [r.id, r.name]));
+  return (plan.studioReviews ?? []).flatMap(entry => {
+    if (!entry.partId) return [entry];
+    const part = names.get(entry.partId);
+    return part ? [{ ...entry, part }] : [];
+  });
+}
+
 // Use the same comparison in the preview and again under the build lock.
 // Never infer a match between a CAD source hash and a mesh export.
 export function compareStudioReview(plan: BuildPlan, partId: string, offer: StudioOffer) {
@@ -27,8 +37,7 @@ export function compareStudioReview(plan: BuildPlan, partId: string, offer: Stud
   if (!part) return { error: "The selected part is no longer in this build." };
   const matches = history.filter(entry => entry.partId ? entry.partId === part.id : normalize(entry.part) === normalize(part.name));
   const previous = matches.at(-1)?.review;
-  if (parts.some(r => r.id !== part.id && normalize(r.name) === normalize(part.name)) ||
-      history.some(entry => entry.partId && entry.partId !== part.id && normalize(entry.part) === normalize(part.name))) {
+  if (parts.some(r => r.id !== part.id && normalize(r.name) === normalize(part.name))) {
     return { previous, error: "Several parts share this name. Give each part a unique name before linking." };
   }
   if (review.revision !== offer.latest) {

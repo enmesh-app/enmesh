@@ -1,16 +1,17 @@
 import { useRef, useState } from "react";
-import { sameReview, StudioReviewSchema, type StudioReview } from "@enmesh/shared";
+import { activeStudioReviews, sameReview, StudioReviewSchema, type StudioReview } from "@enmesh/shared";
 import { Button } from "@enmesh/ui";
 import { card, field, type Editor } from "./fields.js";
-import { studioOrigin } from "./studio-transfer.js";
+import { studioRevisionUrl } from "./studio-transfer.js";
 
 export function Summary({ review, origin }: { review: StudioReview; origin?: string }) {
+  const revisionUrl = studioRevisionUrl(origin, review);
   return <div className="grid gap-1 text-sm">
     <p>{review.name} · {review.variant ?? "Base part"} · {review.profile}</p>
     <p>{review.decision === "revise" ? "Needs changes" : "Slice reviewed"} · {review.findings} findings</p>
     <p className="font-mono text-xs">Revision {review.revision}</p>
-    {origin && <a className="text-primary underline" target="_blank" rel="noopener noreferrer"
-      href={origin + "/?design=" + review.project + "&rev=" + review.revision}>Open this revision in Studio</a>}
+    {revisionUrl && <a className="text-primary underline" target="_blank" rel="noopener noreferrer"
+      href={revisionUrl}>Open this revision in Studio</a>}
     <details>
       <summary className="cursor-pointer">Source and slice identifiers</summary>
       <p>Project {review.project}</p><p>Job {review.job}</p>
@@ -26,9 +27,10 @@ export function StudioReviews({ editor, studio }: { editor: Editor; studio?: str
   const [part, setPart] = useState("");
   const [error, setError] = useState("");
   const read = useRef(0);
-  const current = new Map(history.map(row => [row.part, row.review]));
+  const active = activeStudioReviews(plan);
+  const current = new Map(active.map(row => [row.part, row.review]));
   const target = part.trim();
-  const matches = history.filter(row => row.part.trim().toLowerCase() === target.toLowerCase());
+  const matches = active.filter(row => row.part.trim().toLowerCase() === target.toLowerCase());
   const previous = matches.at(-1)?.review;
   const same = draft && previous && sameReview(previous, draft);
   const superseded = draft && !same && matches.some(row => sameReview(row.review, draft));
@@ -74,7 +76,7 @@ export function StudioReviews({ editor, studio }: { editor: Editor; studio?: str
       {[...history].reverse().map(({ part: name, partId, review, manual }, index) =>
         <div className={card} key={index}>
           <h4>{name}{manual && " · Manual slice link"}</h4>
-          <Summary review={review} origin={partId ? studioOrigin(studio) : undefined} />
+          <Summary review={review} origin={partId ? studio : undefined} />
         </div>)}
     </details>}
   </details>;
