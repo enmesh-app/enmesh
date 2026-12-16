@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.11](https://github.com/enmesh-app/enmesh/compare/v0.1.10...v0.1.11) (2026-12-16)
+
+
+### Features
+
+* **hub:** sync FilaMan spools on demand ([#199](https://github.com/enmesh-app/enmesh/issues/199)) ([4562f85](https://github.com/enmesh-app/enmesh/commit/4562f85617366502bd6dba6e3b2c75b73df44931))
+
 ## [0.1.10](https://github.com/enmesh-app/enmesh/compare/v0.1.9...v0.1.10) (2026-12-16)
 
 
