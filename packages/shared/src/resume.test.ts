@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { BuildPlanSchema, type Build } from "./build-guide.js";
+import { BuildPlanSchema, copyBuildPlan, type Build } from "./build-guide.js";
 import { resumeBuild } from "./resume.js";
 import type { Attempt } from "./attempts.js";
 
@@ -16,7 +16,6 @@ it("resumes at plate ten after a month with all fifteen choices and no device co
       { id: crypto.randomUUID(), name: "Mount", kind: "step", prerequisites: [part] },
     ] });
   const build: Build = { id: crypto.randomUUID(), revision: 1, plan, updatedAt: date };
-  const other = { ...build, id: crypto.randomUUID(), plan: { ...plan, name: "Second" } };
   const data = { files: [{ id: fileId, filename: "Tile.stl", format: "stl", path: null, sha256: null }], records: [] };
   const attempts: Attempt[] = Array.from({ length: 20 }, (_, index) => ({
     buildId: build.id, id: crypto.randomUUID(), fileId, queueId: crypto.randomUUID(), number: 1,
@@ -34,6 +33,17 @@ it("resumes at plate ten after a month with all fifteen choices and no device co
     expect(result.confirmed).toBe(9);
     expect(result.plan.decisions).toHaveLength(15);
     expect(result.missing.map(m => [m.row.name, m.count])).toEqual([["Tile", 22], ["Glue", 1]]);
+    const copy = copyBuildPlan(plan, { name: "Second", keepAnswers: plan.decisions.map(d => d.id), keepReasons: [] });
+    copy.decisions[0]!.answers[0] = "B";
+    const other = structuredClone({ ...build, id: crypto.randomUUID(), plan: copy });
+    const fresh = resumeBuild(other, data, attempts, 0);
+    expect(fresh.confirmed).toBe(0);
+    expect(fresh.last).toBeFalsy();
+    expect(fresh.missing[0]?.count).toBe(40);
+    expect(fresh.plan.decisions[0]).toMatchObject({ answers: ["B"], reason: "" });
+    expect(fresh.plan.decisions.slice(1).every(d => d.answers[0] === "A")).toBe(true);
+    expect(resume()).toEqual(result);
+    expect(plan.decisions[0]).toMatchObject({ answers: ["A"], reason: "Existing stock" });
     const tenth = attempts[9]!;
     tenth.status = "partial";
     tenth.usable = [{ part, quantity: 1 }];
@@ -42,7 +52,6 @@ it("resumes at plate ten after a month with all fifteen choices and no device co
     tenth.status = "done";
     expect(resume().missing[0]?.count).toBe(20);
     expect(resume().next.label).toBe("Review queued Plate 11");
-    expect(resumeBuild(other, data, attempts, 0).confirmed).toBe(0);
     expect(build.plan.requirements[0]?.have).toBe(0);
   } finally { vi.useRealTimers(); }
 });

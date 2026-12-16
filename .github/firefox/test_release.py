@@ -29,6 +29,15 @@ APPROVED = {"version": "0.1.6", "channel": "unlisted", "file": {"status": "publi
 
 
 class Signing(unittest.TestCase):
+    @patch("sign.urlopen")
+    def test_missing_credentials_stop_before_contacting_mozilla(self, urlopen):
+        for name in ("WEB_EXT_API_KEY", "WEB_EXT_API_SECRET"):
+            with self.subTest(name=name), patch.dict(sign.os.environ, WEB_EXT_API_KEY="issuer", WEB_EXT_API_SECRET="test"):
+                sign.os.environ[name] = ""
+                with self.assertRaisesRegex(ValueError, "firefox-signing"):
+                    sign.request(sign.VERSIONS)
+        urlopen.assert_not_called()
+
     def test_authentication_uses_short_lived_unique_tokens(self):
         key = "test-only-" * 4
         with patch.dict(sign.os.environ, WEB_EXT_API_KEY="user:123:1", WEB_EXT_API_SECRET=key):

@@ -45,7 +45,7 @@ Each configuration file can contain up to 8 MiB of data.
 
 # Sync a read-only NAS library
 
-NAS sync is optional. The command runs once on a Linux or macOS computer that mounts the library.
+NAS sync is optional. The scanner runs in a container that mounts the library read-only.
 Hub needs no direct access to the share.
 The command sends relative paths, file sizes, modification times, SHA-256 hashes, and available mesh dimensions and thumbnails.
 It skips hidden entries, symbolic links, and files that the worker does not recognize.
@@ -53,13 +53,13 @@ The scanner opens the library for reading only. It keeps no local cache.
 
 ## Pair a library
 
-1. On the scanner host, mount the library read-only.
+1. On the container host, mount the library read-only.
 2. In Hub, open `Settings & Profile` and select API Keys as a workspace administrator.
 3. Enter a unique library name as the key label.
 4. Select NAS sync only.
 5. Select Create API Key.
 6. Save the key in a secret manager.
-7. On the scanner host, load the key into the `ENMESH_NAS_KEY` environment variable.
+7. Store the key in a file outside the source library. Mount that file read-only in the scanner container.
 
 Use one key per folder. Only the `nas:sync` scope permits requests to `POST /api/v1/nas-sync`.
 The key cannot browse the workspace or upload original files.
@@ -67,23 +67,30 @@ To replace a key, revoke it and issue a NAS key with the same label in that work
 
 ## Run the scan
 
-Install Rust and Cargo on the scanner host.
-From the repository root, build the worker outside the library.
+Use [the remote scanner guide](https://enmesh.app/docs/storage-and-archives/#sync-a-remote-nas-catalog) for the release bundle.
+Use the same version of the Enmesh geometry worker image as Hub.
+Mount the source as `/library:ro` and the key file as `/run/secrets/nas-key:ro`.
+Set `ENMESH_NAS_HUB_ORIGIN` to your Hub address.
+Set `ENMESH_NAS_INTERVAL` to `once`, `hourly`, or `daily`.
+The scanner needs no database connection or open port.
+It starts one scan at a time.
+
+The container runs this command:
 
 ```sh
-cargo build --locked -p enmesh-geometry-worker
+/usr/local/bin/enmesh-nas-service
 ```
 
-Replace the HTTPS origin and mount path in this example.
-Run the command on the scanner host.
+For a direct invocation on a host with the worker installed, set `ENMESH_NAS_KEY_FILE`.
+Use `ENMESH_NAS_KEY` only for an existing manual integration.
 
 ```sh
-target/debug/enmesh-geometry-worker sync-nas --hub https://hub.example.org /mnt/models
+enmesh-geometry-worker sync-nas --hub https://hub.example.org /mnt/models
 ```
 
 The client refuses redirects. It permits HTTP only for local tests on the same host.
-To repeat the scan, use the scheduler on the scanner host.
-Avoid overlapping runs. Each new run replaces the previous scan for that library.
+For recurring scans, the service waits for one scan to finish before the next interval.
+Each new run replaces the previous scan for that library.
 
 Hub stores the catalog under the key label.
 The worker generates 256-pixel previews for STL, OBJ, and 3MF meshes up to 16 MiB.

@@ -194,5 +194,17 @@ jobs:
       contents: write
       actions: write
     uses: ./.github/workflows/firefox.yml
+    secrets:
+      WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
+      WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+
+  compose:
+    needs: [release-please, merge-images]
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/compose.yml
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}

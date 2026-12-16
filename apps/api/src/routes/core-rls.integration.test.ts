@@ -568,6 +568,14 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       headers: { Authorization: `Bearer ${created.key}` },
     });
     expect(revokedUse.status).toBe(401);
+    const revokedLookup = await app.request("/api/v1/mcp", {
+      method: "POST",
+      headers: { Host: "localhost", Authorization: `Bearer ${created.key}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
+        name: "search_models", arguments: { kind: "model_set", query: "bracket" },
+      } }),
+    });
+    expect(revokedLookup.status).toBe(401);
   });
 
   it("uploads to Managed Inbox (local_rw), blocks writes to local_ro, and enforces workspace isolation", async () => {
@@ -1159,14 +1167,15 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     const suffix = crypto.randomUUID().slice(0, 8);
     const term = `mcpfixture${suffix}`;
     const file = { orgId: orgAId, storageSourceId: orgARoSourceId, format: "3mf", category: "mesh" };
-    const [first, second, hidden, hiddenParent, trashed] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values([
+    const [first, second, hidden, hiddenParent, trashed, replacement] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values([
       { ...file, filename: `${term}-a.3mf`, relativePath: `${term}-a.3mf`, licenseSpdx: "CC-BY-4.0", usageRights: "licensed",
         rightsHolder: "Fixture author", dimensionsMm: { x: 20, y: 15, z: 8 }, plateCount: 2,
         extractedMetaJson: { triangleCount: 48, plates: [{ index: 0, name: "Base", thumbnailKey: "fixture/internal.png" }, { index: 1, objectCount: 2 }] } },
-      { ...file, filename: `${term}-b.3mf`, relativePath: `${term}-b.3mf` },
+      { ...file, filename: `${term}-b.3mf`, relativePath: `${term}-b.3mf`, dimensionsMm: { x: 40, y: 20, z: 3 } },
       { ...file, filename: `${term}-hidden.3mf`, relativePath: `${term}-hidden.3mf`, isHidden: true },
       { ...file, filename: `${term}-hidden.zip`, relativePath: `${term}-hidden.zip`, format: "zip", category: "archive", isHidden: true },
       { ...file, filename: `${term}-trash.3mf`, relativePath: `${term}-trash.3mf`, trashState: "trashed" },
+      { ...file, filename: `${term}-v2.stl`, relativePath: `${term}-v2.stl`, format: "stl", dimensionsMm: { x: 45, y: 20, z: 3 } },
     ]).returning({ id: fileEntries.id }));
     const [hiddenChild] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values({
       ...file, filename: `${term}-member.3mf`, relativePath: `${term}-hidden.zip`, innerPath: `${term}-member.3mf`, parentArchiveId: hiddenParent!.id,
@@ -1176,14 +1185,15 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       return tx.insert(fileEntries).values({ ...file, orgId: orgBId, storageSourceId: source!.id,
         filename: `${term}-foreign.3mf`, relativePath: `${term}-foreign.3mf` }).returning({ id: fileEntries.id });
     });
-    const [modelSet] = await withOrgTx(orgAId, async tx => {
-      const [model] = await tx.insert(modelSets).values({
-        orgId: orgAId, name: `${term} fixture pack`, usageRights: "personal_only", rightsHolder: "Pack author", licenseSpdx: "CC-BY-NC-4.0",
-      }).returning({ id: modelSets.id });
-      await tx.insert(modelSetItems).values([first!, second!, hidden!, hiddenChild!, trashed!].map((row, sortOrder) => ({
-        modelSetId: model!.id, fileEntryId: row.id, sortOrder, role: "printable_primary",
-      })));
-      return [model];
+    const [modelSet, revision] = await withOrgTx(orgAId, async tx => {
+      const models = await tx.insert(modelSets).values(["v1", "v2"].map(version => ({
+        orgId: orgAId, name: `${term} bracket ${version}`, usageRights: "personal_only" as const, rightsHolder: "Pack author", licenseSpdx: "CC-BY-NC-4.0",
+      }))).returning({ id: modelSets.id });
+      const members = [[first!, second!, hidden!, hiddenChild!, trashed!], [first!, replacement!]];
+      await tx.insert(modelSetItems).values(members.flatMap((rows, index) => rows.map((row, sortOrder) => ({
+        modelSetId: models[index]!.id, fileEntryId: row.id, sortOrder, role: "printable_primary",
+      }))));
+      return models;
     });
     const workspaceA = await withOrgTx(orgAId, async tx => {
       const [creatorA, creatorB] = await tx.insert(creators).values([
@@ -1263,7 +1273,13 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         structuredContent: { items: [{ id: first!.id }], nextOffset: null },
       });
       expect(await search(legacy, { query: term })).toMatchObject({ structuredContent: { items: [{ id: foreign!.id }], nextOffset: null } });
-      expect(await search(modern, { query: term, kind: "model_set" })).toMatchObject({ structuredContent: { items: [{ id: modelSet!.id }] } });
+      const revisions = { query: `${term} bracket`, kind: "model_set" };
+      expect(await search(modern, revisions)).toMatchObject({
+        structuredContent: { items: [{ id: modelSet!.id }, { id: revision!.id }], nextOffset: null },
+      });
+      expect(await search(legacy, revisions)).toMatchObject({ structuredContent: { items: [] } });
+      expect(await legacy.callTool({ name: "get_model_details", arguments: { id: revision!.id, kind: "model_set" } }))
+        .toMatchObject({ isError: true, content: [{ type: "text", text: "Model not found." }] });
       expect(await details(first!.id)).toMatchObject({ structuredContent: {
         usageRights: "licensed", rightsHolder: "Fixture author", licenseSpdx: "CC-BY-4.0", dimensionsMm: { x: 20, y: 15, z: 8 },
         geometry: { triangleCount: 48 }, plateCount: 2, plates: [{ index: 0, name: "Base" }, { index: 1, objectCount: 2 }],
@@ -1274,7 +1290,12 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         members: { items: [{ id: first!.id, role: "printable_primary" }], nextOffset: 1 },
       } });
       expect(await details(modelSet!.id, "model_set", 2, 1)).toMatchObject({
-        structuredContent: { members: { items: [{ id: second!.id }], nextOffset: null } },
+        structuredContent: { members: { items: [{ id: second!.id, dimensionsMm: { x: 40, y: 20, z: 3 } }], nextOffset: null } },
+      });
+      expect(await details(revision!.id, "model_set")).toMatchObject({
+        structuredContent: { members: { items: [
+          { id: first!.id }, { id: replacement!.id, dimensionsMm: { x: 45, y: 20, z: 3 } },
+        ], nextOffset: null } },
       });
       expect(JSON.stringify(await details(first!.id))).not.toContain("fixture/internal.png");
       for (const id of [foreign!.id, hidden!.id, hiddenChild!.id, trashed!.id, crypto.randomUUID()]) {
@@ -2016,6 +2037,8 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         { provider: "anthropic", model: "claude-fixture", url: "https://api.anthropic.com/v1/messages", header: "x-api-key", value: "fixture-anthropic", response: { content: [{ type: "text", text: result }] } },
         { provider: "gemini", model: "gemini-fixture", url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-fixture:generateContent", header: "x-goog-api-key", value: "fixture-gemini", response: { candidates: [{ content: { parts: [{ thought: true, text: "fixture" }, { text: result }] } }] } },
         { provider: "openrouter", model: "vendor/vision-fixture", url: "https://openrouter.ai/api/v1/chat/completions", header: "authorization", value: "Bearer fixture-openrouter", response: { choices: [{ message: { content: `\`\`\`json\n${result}\n\`\`\`` } }] } },
+        { provider: "openai", model: "gpt-vision", url: "https://api.openai.com/v1/responses", header: "authorization", value: "Bearer fixture-openai",
+          response: { status: "completed", output: [{ type: "reasoning" }, { type: "message", content: [{ type: "output_text", text: result }] }] } },
       ];
       for (const fixture of cases) {
         mock.mockReset().mockResolvedValueOnce(Response.json(fixture.response));
@@ -2042,7 +2065,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       const gemini = cases[1]!;
       const savedCaptions = () => withOrgTx(orgAId, tx => tx.select({ model: aiEnrichments.model })
         .from(aiEnrichments).where(eq(aiEnrichments.fileEntryId, id)));
-      expect(await savedCaptions()).toHaveLength(3);
+      expect(await savedCaptions()).toHaveLength(cases.length);
       expect((await configure("gemini", "gemini-rotation")).status).toBe(200);
       expect(await (await queue()).json()).toEqual({ queued: 1 });
       mock.mockImplementationOnce(async () => {
@@ -2050,12 +2073,23 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         return Response.json(gemini.response);
       });
       expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
-      expect(await savedCaptions()).toHaveLength(3);
+      expect(await savedCaptions()).toHaveLength(cases.length);
       await retryNow();
       mock.mockResolvedValueOnce(Response.json(gemini.response));
       expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
       expect(new Headers(mock.mock.calls.at(-1)?.[1]?.headers).get("x-goog-api-key")).toBe("fixture-rotated-gemini");
-      expect(await savedCaptions()).toHaveLength(4);
+      expect(await savedCaptions()).toHaveLength(cases.length + 1);
+
+      expect((await configure("openai", "gpt-removed")).status).toBe(200);
+      expect(await (await queue()).json()).toEqual({ queued: 1 });
+      mock.mockImplementationOnce(async () => {
+        const removed = await app.request("/api/v1/settings/workspace/providers/openai", { method: "DELETE", headers });
+        expect(removed.status).toBe(200);
+        return Response.json(cases.find(item => item.provider === "openai")!.response);
+      });
+      expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
+      expect(await savedCaptions()).toHaveLength(cases.length + 1);
+      expect((await queue()).status).toBe(409);
 
       expect((await configure("gemini", "gemini-no-consent")).status).toBe(200);
       expect(await (await queue()).json()).toEqual({ queued: 1 });
@@ -2064,7 +2098,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         return Response.json(gemini.response);
       });
       expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
-      expect(await savedCaptions()).toHaveLength(4);
+      expect(await savedCaptions()).toHaveLength(cases.length + 1);
       expect(await find('"leveling screw"')).toMatchObject({ total: 0 });
 
       expect((await configure("gemini", "gemini-down")).status).toBe(200);
@@ -2076,7 +2110,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect(await runNextWorkspaceCaptionJob(orgAId)).toBe(true);
       expect(await withOrgTx(orgAId, tx => tx.select({ attempts: jobs.attempts }).from(jobs)
         .where(and(cloudJobs, eq(jobs.status, "failed"))))).toEqual([{ attempts: 2 }]);
-      expect(await savedCaptions()).toHaveLength(4);
+      expect(await savedCaptions()).toHaveLength(cases.length + 1);
       expect(await find("workspace-caption-fixture")).toMatchObject({ total: 1, items: [{ id }] });
     } finally {
       vi.unstubAllGlobals();
@@ -2493,6 +2527,26 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       { project: "Rack", requested: 6, reserved: 2, missing: 4 },
     ] }]);
     expect(await read(orgBFullKey)).toEqual({ items: [], history: [] });
+    // Appending reviewed items must leave both builds' hardware allocations untouched.
+    const { applySuggestions, draftPlan } = await import("@enmesh/shared");
+    const guide = "model-sets/" + first!.id + "/guide";
+    const readGuide = async () => (await call(guide)).json() as Promise<import("@enmesh/shared").ProjectData>;
+    const build = (await readGuide()).builds[0]!;
+    const { rows } = draftPlan({ records: [], files: [
+      { id: crypto.randomUUID(), filename: "Foot_v1.stl", path: null, format: "stl", sha256: null },
+      { id: crypto.randomUUID(), filename: "Foot_v2.stl", path: null, format: "stl", sha256: null },
+    ] }, build.plan);
+    const plan = applySuggestions(build.plan, rows.filter(r => r.kind === "choice"), () => crypto.randomUUID());
+    const append = () => call(guide + "/builds", { id: build.id, revision: build.revision, plan }, orgAFullKey, "PUT");
+    expect((await append()).status).toBe(200);
+    expect((await append()).status).toBe(409);
+    expect((await readGuide()).builds[0]?.plan.decisions).toMatchObject([{ answers: [], proposalKey: "choice:foot" }]);
+    const variant = { id: crypto.randomUUID(), name: "Green", sourceId: build.id, sourceRevision: 2,
+      keepAnswers: [], keepReasons: [] };
+    expect((await call(guide + "/copy", variant)).status).toBe(201);
+    expect((await readGuide()).builds.find(b => b.id === variant.id)?.plan.requirements)
+      .toMatchObject([{ id: requirementId, quantity: 9, have: 0 }]);
+    expect(await read()).toEqual(inventory);
     const release = { action: "release", requestId: inventory.items[0]!.requests[0]!.id };
     expect((await call("hardware", release, orgBFullKey)).status).toBe(409);
     expect((await call("hardware", release)).status).toBe(200);
@@ -2502,7 +2556,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       requests: [{ project: "Rack", reserved: 6 }] }]);
     expect(after.history.map(h => h.event.action)).toEqual(["release", "reserve", "reserve", "create"]);
     expect(after.history[0]!.event).toMatchObject({ requestId: release.requestId, quantity: 8, project: "Bench" });
-    expect((await save(first!.id, 2, 1)).status).toBe(200);
+    expect((await save(first!.id, 2, 2)).status).toBe(200);
     const count = { action: "count", stockId, revision: 1, onHand: 3 };
     expect((await call("hardware", count)).status).toBe(200);
     expect((await call("hardware", count)).status).toBe(409);
@@ -2616,6 +2670,114 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     }
   });
 
+  it("copies only a reviewed revision in the same workspace and project, even with racing writes", async () => {
+    const [set, other] = await withOrgTx(orgAId, tx => tx.insert(modelSets).values([
+      { orgId: orgAId, name: "Build variants" }, { orgId: orgAId, name: "Other project" },
+    ]).returning());
+    const call = (action: string, body: object, key = orgAFullKey, project = set!.id) =>
+      app.request("/api/v1/model-sets/" + project + "/guide/" + action, {
+        method: action === "builds" ? "PUT" : "POST", headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const choice = crypto.randomUUID(), sourceId = crypto.randomUUID();
+    const plan = { name: "First", baseline: 0, notes: "On my desk", decisions: [
+      { id: choice, name: "Size", kind: "one", options: ["S", "M"], answers: ["M"], reason: "Stock" },
+    ] };
+    expect((await call("builds", { id: sourceId, revision: 0, plan })).status).toBe(201);
+    const input = { id: crypto.randomUUID(), sourceId, sourceRevision: 1, name: "Second", keepAnswers: [choice], keepReasons: [] };
+    expect((await call("copy", input, orgAReadKey)).status).toBe(403);
+    expect((await call("copy", input, orgBFullKey)).status).toBe(404);
+    expect((await call("copy", input, orgAFullKey, other!.id)).status).toBe(404);
+    expect((await call("copy", { ...input, id: sourceId })).status).toBe(400);
+    expect((await call("copy", { ...input, plan })).status).toBe(400);
+    const pair = await Promise.all([call("copy", input), call("copy", input)]);
+    expect(pair.map(r => r.status).sort()).toEqual([200, 201]);
+    const saved = await pair[0]!.json() as import("@enmesh/shared").Build;
+    expect(await pair[1]!.json()).toEqual(saved);
+    expect(saved).toMatchObject({ id: input.id, revision: 1, plan: { name: "Second", notes: "",
+      decisions: [{ answers: ["M"], reason: "" }] } });
+    expect((await call("copy", { ...input, id: crypto.randomUUID(), name: "second" })).status).toBe(409);
+    expect((await call("copy", { ...input, keepAnswers: [] })).status).toBe(409);
+    expect((await call("builds", { id: saved.id, revision: 1, plan: { ...saved.plan, notes: "Edited" } })).status).toBe(200);
+    expect((await call("copy", input)).status).toBe(409);
+    const third = { ...input, id: crypto.randomUUID(), name: "Third" };
+    const [edit, copy] = await Promise.all([
+      call("builds", { id: sourceId, revision: 1, plan: { ...plan, decisions: [] } }), call("copy", third),
+    ]);
+    expect(edit.status).toBe(200);
+    expect([201, 409]).toContain(copy.status);
+    if (copy.status === 201) expect(await copy.json()).toMatchObject({ plan: { decisions: [{ answers: ["M"] }] } });
+    expect((await call("copy", { ...third, id: crypto.randomUUID(), name: "Stale" })).status).toBe(409);
+  });
+
+  it("accepts a Studio review once in the selected build and never rolls back newer work", async () => {
+    const [set, other] = await withOrgTx(orgAId, tx => tx.insert(modelSets).values([
+      { orgId: orgAId, name: "Test frame" }, { orgId: orgAId, name: "Other frame" },
+    ]).returning());
+    const guide = "/api/v1/model-sets/" + set!.id + "/guide";
+    const call = (path: string, body?: object, key = orgAFullKey) => app.request("/api/v1/" + path, {
+      method: body ? "POST" : "GET", headers: { "X-API-Key": key, "Content-Type": "application/json" },
+      body: body && JSON.stringify(body),
+    });
+    const id = crypto.randomUUID(), partId = crypto.randomUUID();
+    const plan = { name: "Workbench", baseline: 0, notes: "Bin 4", next: "Check the plate", requirements: [
+      { id: partId, kind: "part", name: "Foot", quantity: 4, have: 2 },
+      { id: crypto.randomUUID(), kind: "step", name: "Mount", status: "done" },
+    ] };
+    const submit = (revision: number, plan: object) => app.request(guide + "/builds", {
+      method: "PUT", headers: { "X-API-Key": orgAFullKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ id, revision, plan }),
+    });
+    const created = await submit(0, plan);
+    expect(created.status).toBe(201);
+    const initial = await created.json() as import("@enmesh/shared").Build;
+    const review = { format: "enmesh.studio.review.v1", project: "a".repeat(32), revision: "b".repeat(32),
+      job: "c".repeat(32), sha256: "1".repeat(64), gcode: "2".repeat(64), name: "Foot", variant: null,
+      profile: "External · Manual link", decision: "revise", findings: 2 };
+    const offer = { review, latest: review.revision, manual: true };
+    const input = { orgId: orgAId, buildId: id, revision: 1, partId, offer };
+    const send = (changes = {}, key = orgAFullKey, model = set!.id) =>
+      call("model-sets/" + model + "/guide/studio-review", { ...input, ...changes }, key);
+    const read = async (path: string) => (await call(path)).json();
+    const queue = await read("print-queue"), hardware = await read("hardware");
+    expect((await send({}, orgAReadKey)).status).toBe(403);
+    expect((await send({}, orgBFullKey)).status).toBe(404);
+    expect((await send({ orgId: orgBId }, orgBFullKey)).status).toBe(404);
+    expect((await send({}, orgAFullKey, other!.id)).status).toBe(404);
+    expect((await send({ buildId: crypto.randomUUID() })).status).toBe(404);
+    expect((await send({ partId: plan.requirements[1]!.id })).status).toBe(409);
+    expect((await send({ offer: { ...offer, latest: "e".repeat(32) } })).status).toBe(409);
+    expect((await send({ offer: { ...offer, model: "extra" } })).status).toBe(400);
+    expect((await send({ plan, approve: true })).status).toBe(400);
+    const external = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected external request"));
+    try {
+      const [first, retry] = await Promise.all([send(), send()]);
+      expect([first.status, retry.status]).toEqual([200, 200]);
+      const saved = await first.json() as import("@enmesh/shared").Build;
+      expect(await retry.json()).toEqual(saved);
+      const entry = { partId, part: "Foot", manual: true, review };
+      expect(saved.plan).toEqual({ ...initial.plan, studioReviews: [entry] });
+      expect(saved.revision).toBe(2);
+      const newer = { ...review, job: "d".repeat(32), revision: "e".repeat(32), decision: "reviewed" };
+      const changed = { ...offer, review: newer, latest: newer.revision };
+      expect((await submit(2, { ...saved.plan, notes: "Bin 5" })).status).toBe(200);
+      expect((await send({ revision: 2, offer: changed })).status).toBe(409);
+      const accepted = await send({ revision: 3, offer: changed });
+      expect(accepted.status).toBe(200);
+      expect((await send({ revision: 4 })).status).toBe(409);
+      const reopened = await read("model-sets/" + set!.id + "/guide") as import("@enmesh/shared").ProjectData;
+      expect(reopened.builds).toEqual([await accepted.json()]);
+      expect(reopened.builds[0]!.plan).toEqual({ ...initial.plan, notes: "Bin 5",
+        studioReviews: [entry, { ...entry, review: newer }] });
+      expect(reopened.attempts).toEqual([]);
+      expect(await read("print-queue")).toEqual(queue);
+      expect(await read("hardware")).toEqual(hardware);
+      expect(external).not.toHaveBeenCalled();
+    } finally {
+      external.mockRestore();
+    }
+  });
+
   it("keeps build guide attempts separate, counts partial plates once and never calls a printer", async () => {
     const call = async (path: string, body?: object, method = "POST", key = orgAFullKey) =>
       app.request("/api/v1" + path, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
@@ -2683,6 +2845,16 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       const lost = await (await call(guide, undefined, "GET")).json() as import("@enmesh/shared").ProjectData;
       expect(lost.attempts.at(-1)?.status).toBe("unknown");
       expect(lost.builds[0]!.plan.studioReviews).toEqual(studioReviews);
+      const copy = { id: crypto.randomUUID(), name: "Garage", sourceId: build, sourceRevision: 2, keepAnswers: [], keepReasons: [] };
+      const before = await (await call("/print-queue", undefined, "GET")).json();
+      expect((await call(guide + "/copy", copy)).status).toBe(201);
+      const reopened = await (await call(guide, undefined, "GET")).json() as import("@enmesh/shared").ProjectData;
+      expect(reopened.attempts).toEqual(lost.attempts);
+      expect(reopened.builds.find(b => b.id === build)).toEqual(lost.builds[0]);
+      const variant = reopened.builds.find(b => b.id === copy.id)!.plan;
+      expect(variant.studioReviews).toBeUndefined();
+      expect(variant.requirements.map(r => r.have)).toEqual([0, 0, 0, 0]);
+      expect(await (await call("/print-queue", undefined, "GET")).json()).toEqual(before);
       expect(countedPlan(lost.builds[0]!.plan, lost.attempts).requirements.map(r => r.have)).toEqual([4, 1, 0, 0]);
       expect((await call(root + "/outcome", { attemptId: another.id, status: "failed" })).status).toBe(200);
       expect(external).not.toHaveBeenCalled();
@@ -2717,6 +2889,72 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       Object.assign(config.typesafe, previous);
       await withOrgTx(orgAId, tx => tx.delete(workspaceSettings).where(eq(workspaceSettings.orgId, orgAId)));
     }
+  });
+
+  it("keeps concurrent Capture uploads together, deduplicates retries and isolates existing projects", async () => {
+    const request = await createCaptureClient();
+    const stage = async (filename: string, bytes = makeBinaryStl()) => {
+      const created = await request("/api/v1/storage/upload", { method: "POST", headers: {
+        "Tus-Resumable": "1.0.0", "Upload-Length": String(bytes.length),
+        "Upload-Metadata": `filename ${Buffer.from(filename).toString("base64")}`,
+      } });
+      expect(created.status).toBe(201);
+      const url = created.headers.get("Location")!;
+      const sent = await request(url, { method: "PATCH", headers: {
+        "Tus-Resumable": "1.0.0", "Upload-Offset": "0", "Content-Type": "application/offset+octet-stream",
+      }, body: new Uint8Array(bytes) });
+      expect(sent.status).toBe(204);
+      return url.split("/").pop()!;
+    };
+    const sourceUrl = "https://www.printables.com/model/175-mount/files";
+    const batchId = crypto.randomUUID();
+    const finish = (uploadId: string, options: object) => request("/api/v1/storage/captures", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ uploadId, name: "Project 175", sourceUrl, ...options }),
+    });
+    const a = await stage("mount.stl");
+    const b = await stage("arm.stl");
+    const [one, two] = await Promise.all([finish(a, { batchId }), finish(b, { batchId: batchId.toUpperCase() })]);
+    expect([one.status, two.status]).toEqual([201, 201]);
+    const { modelSetId } = await one.json() as { modelSetId: string };
+    expect(await two.json()).toEqual({ modelSetId });
+    expect(await (await finish(a, { batchId })).json()).toEqual({ modelSetId });
+    expect((await finish(a, { batchId: crypto.randomUUID() })).status).toBe(409);
+
+    const repeated = await stage("mount.stl");
+    const duplicate = await finish(repeated, { modelSetId, sourceUrl: "https://printables.com/en/model/175" });
+    expect(duplicate.status).toBe(200);
+    expect(await duplicate.json()).toEqual({ modelSetId, unchanged: true });
+    const changed = makeBinaryStl();
+    changed.writeFloatLE(14, 108);
+    const next = await stage("mount.stl", changed);
+    const [outside] = await withOrgTx(orgBId, tx => tx.insert(modelSets).values({
+      orgId: orgBId, name: "Other workspace", sourceUrl,
+    }).returning());
+    for (const options of [
+      { modelSetId: outside!.id }, { modelSetId, sourceUrl: undefined },
+      { modelSetId, sourceUrl: "https://makerworld.com/models/175" },
+      { modelSetId, sourceUrl: "https://printables.com/model/1750-remix" },
+      { batchId, sourceUrl: "https://printables.com/model/1750-remix" },
+    ]) expect((await finish(next, options)).status).toBe(404);
+    expect((await finish(next, { modelSetId, batchId })).status).toBe(400);
+    const twin = await stage("mount.stl", changed);
+    const simultaneous = await Promise.all([next, twin].map(id => finish(id, { modelSetId, name: "Keep original" })));
+    expect(simultaneous.map(r => r.status).sort()).toEqual([200, 201]);
+    const files = await withOrgTx(orgAId, tx => tx.select({
+      filename: fileEntries.filename, hash: fileEntries.sha256, title: modelSets.name,
+    }).from(modelSetItems).innerJoin(fileEntries, eq(fileEntries.id, modelSetItems.fileEntryId))
+      .innerJoin(modelSets, eq(modelSets.id, modelSetItems.modelSetId))
+      .where(eq(modelSetItems.modelSetId, modelSetId)));
+    expect(files.map(f => f.filename).sort()).toEqual(["arm.stl", "mount.stl", "mount.stl"]);
+    expect(new Set(files.map(f => f.hash)).size).toBe(2);
+    expect(files.every(f => f.title === "Project 175")).toBe(true);
+
+    const local = { batchId: crypto.randomUUID(), sourceUrl: undefined };
+    const first = await finish(await stage("left.stl"), local);
+    const second = await finish(await stage("right.stl"), local);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect(await first.json()).toEqual(await second.json());
   });
 
   it("limits Capture keys and commits a chunked model with source and rights once", async () => {

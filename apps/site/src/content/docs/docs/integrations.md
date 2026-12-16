@@ -15,6 +15,34 @@ After you connect a printer, compare its status in Hub with the display on the p
 
 ## 1. Enmesh Studio to Enmesh Hub
 
+### Receive a slice review
+
+To link a review, you need write access to a named build with a printed part.
+In Studio, open a slice of a saved revision. Read the findings and choose an outcome.
+Select **Send review to Hub** and keep Studio open.
+
+1. In the new Hub tab, sign in and choose the workspace, project, named build and part.
+2. Select **Compare review** within five minutes. Hub receives review details, including the source and slice hashes.
+   The model and G-code stay in Studio.
+3. Compare the current and incoming reviews. Use **Open this revision in Studio** to inspect the source.
+   For an external slice, a maker linked the file by hand. Check the part, material and printer.
+4. Select **Accept review** to open the build or **Decline** to leave it unchanged.
+   Under **Studio reviews**, open **Review history** to see earlier reviews.
+
+If the design or build changed, review the latest version and send it again.
+If two parts share a name, give them distinct names first.
+If the save result is unclear, select **Retry**. Hub keeps one copy of the review.
+Linking a review leaves stock and progress unchanged. It never approves, queues or starts a print.
+
+To connect the tabs, set `ENMESH_STUDIO_URL` in Hub and `STUDIO_ENMESH_HUB_PUBLIC_ORIGIN` in Studio.
+Use each site's browser address, such as `https://studio.example.org` and `https://hub.example.org`.
+If the address uses a custom port, include it. Omit paths and trailing slashes.
+On the same computer, you can use HTTP on localhost.
+Restart both services. The review uses your Hub sign-in and needs no API key or AI service.
+If the sites cannot connect, [export and import the review file](/docs/studio/design-workspace/#record-a-slice-review-in-hub).
+
+### Upload a design revision
+
 Hub accepts [revisions from Studio](/docs/studio/integrations/) at `POST /api/v1/ingest/revisions`.
 A revision can include `model.sc`, `model.step`, `model.stl`, `program.json`, measurements, inspection results, and G-code.
 Use `Idempotency-Key: enmesh-rev:{project_id}:{revision_id}` to prevent duplicate uploads.
@@ -88,6 +116,7 @@ In **Settings → API Keys**, select **Read Only** for the `read` scope. Send it
 Pass `nextOffset` as `offset` to read the next page. A `null` value marks the last page.
 
 The tools work while workspace AI is off.
+To check which files changed, [compare two revisions with Codex CLI or Antigravity CLI](/docs/compare-revisions/).
 
 ## 6. Read Moonraker status in Print Queue
 

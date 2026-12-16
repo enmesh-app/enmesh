@@ -44,6 +44,11 @@ enmesh/
 7. Optional AI:
    - Follow the [optional AI policy](docs/style-guide.md#6-optional-ai) for model providers, workspace consent, and fallback behavior.
 
+8. Browser delivery:
+   - Follow the [delivery policy](docs/style-guide.md#browser-delivery). Ship server images and a browser extension. Keep independent CAD and slicer workflows available.
+9. Infrastructure:
+   - Follow the [infrastructure as code policy](docs/style-guide.md#infrastructure-as-code) for shared services, repository controls and release permissions.
+
 ## 3. Code Style, Docs, and Brand Assets
 
 - Use `pnpm` (v12, pinned in GitHub Actions workflows) for Node dependencies. Never run `npm` or `yarn` to create lockfiles.

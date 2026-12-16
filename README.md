@@ -14,27 +14,25 @@ For CAD, open [Enmesh Studio](https://github.com/enmesh-app/enmesh-studio). Each
 
 ## Quick start
 
-Install Git and Docker with the Compose plugin.
-Clone the repository and create your local environment file.
+Run Hub on a Linux server and open it from a browser.
+Choose a [release](https://github.com/enmesh-app/enmesh/releases) that includes `Enmesh-Compose.zip`.
+Download the ZIP and `Enmesh-Compose.sha256` into a new folder.
+Use Docker Compose v2, OpenSSL and unzip.
 
 ```sh
-git clone https://github.com/enmesh-app/enmesh.git
-cd enmesh
-cp .env.example .env
+sha256sum -c Enmesh-Compose.sha256
+unzip Enmesh-Compose.zip
+sh setup.sh
+docker compose up -d --wait
 ```
 
-In `.env`, replace `BETTER_AUTH_SECRET` and `POSTGRES_PASSWORD` with separate random values.
-Run `openssl rand -hex 32` once for each value.
-To index an existing folder, set `ENMESH_HOST_LIBRARY_DIR` to its absolute path on the host.
+Open [Hub](http://localhost:3000/) on the server and create your workspace.
+For a remote server, use an SSH tunnel or HTTPS proxy.
+[Set up storage, upgrade an existing install or build from source](https://enmesh.app/docs/getting-started/).
+For older releases without a ZIP, follow the source instructions.
 
-From the repository root, start Hub.
-
-```sh
-docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
-```
-
-Open [Hub on this computer](http://localhost:3000/) and create your first workspace.
-If you mounted a library, attach `/library` in the setup wizard.
+For CAD, [set up Studio](https://enmesh.app/docs/studio/) and run `docker compose --profile studio up -d --wait`.
+You can also run Studio on its own.
 
 ## Try the gear
 
@@ -66,13 +64,13 @@ You can also import Spoolman inventory or send files to Printbuddy without start
 </details>
 
 <details>
-<summary>Desktop downloads and slicer compatibility</summary>
+<summary>Browser tools and slicer compatibility</summary>
 
-[Get desktop tools](https://github.com/enmesh-app/enmesh/releases) for Capture and NAS sync.
-[Studio downloads](https://github.com/enmesh-app/enmesh-studio/releases) support Apple silicon and Linux x86-64.
-Studio can run OrcaSlicer or PrusaSlicer locally, or export an STL for your desktop slicer.
+[Install Capture](https://enmesh.app/docs/capture/) in your browser.
+[Mount a library or run a remote scanner](https://enmesh.app/docs/storage-and-archives/#sync-a-remote-nas-catalog) on a server.
+Studio can use a server slicer or export an STL for your own slicer.
 
-You can [compare slicers](https://enmesh.app/docs/print-queue/#slicer-compatibility), [review desktop G-code](https://enmesh.app/docs/studio/design-workspace/#use-a-desktop-slicer), or [return a desktop edit](https://enmesh.app/docs/studio/desktop-companion/) as a revision.
+You can [compare slicers](https://enmesh.app/docs/print-queue/#slicer-compatibility), [review desktop G-code](https://enmesh.app/docs/studio/design-workspace/#use-a-desktop-slicer), or [return a CAD edit](https://enmesh.app/docs/studio/desktop-companion/) as a revision.
 
 </details>
 
@@ -81,6 +79,7 @@ You can [compare slicers](https://enmesh.app/docs/print-queue/#slicer-compatibil
 [Agent instructions](AGENTS.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Style guide](docs/style-guide.md) · [Markdown docs](https://enmesh.app/llms.txt)
 
 [Hub MCP tools](https://enmesh.app/docs/integrations/#5-enmesh-hub-mcp-tools) provide read-only access to a workspace.
+[Compare two Model Sets](https://enmesh.app/docs/compare-revisions/) with Codex CLI or Antigravity CLI.
 For code changes, start with the files for your task.
 
 | Task | Entry points |

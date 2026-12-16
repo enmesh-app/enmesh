@@ -1,0 +1,25 @@
+services:
+  nas:
+    image: ghcr.io/enmesh-app/enmesh-geometry-worker:@HUB@
+    entrypoint: /usr/local/bin/enmesh-nas-service
+    restart: unless-stopped
+    user: "${ENMESH_NAS_UID:?Set the scanner user ID}:${ENMESH_NAS_GID:?Set the scanner group ID}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      ENMESH_NAS_HUB_ORIGIN: ${ENMESH_NAS_HUB_ORIGIN:?Set the HTTPS address of Hub}
+      ENMESH_NAS_INTERVAL: ${ENMESH_NAS_INTERVAL:-daily}
+    volumes:
+      - type: bind
+        source: ${ENMESH_HOST_LIBRARY_DIR:?Set the path to the library}
+        target: /library
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./nas-key
+        target: /run/secrets/nas-key
+        read_only: true
+        bind:
+          create_host_path: false

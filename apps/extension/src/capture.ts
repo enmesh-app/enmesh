@@ -1,23 +1,16 @@
-import { projectKey, USAGE_RIGHTS_OPTIONS, CompleteCaptureSchema } from "@enmesh/shared";
+import { projectKey, USAGE_RIGHTS_OPTIONS, CaptureMetadataSchema } from "@enmesh/shared";
 import { browser, hostPermission, webUrl, type SourcePage } from "./browser.js";
 import {
   saveGuideSource,
   findProjects,
-  completeCapture,
-  createUpload,
-  downloadFile,
   hubOrigin,
-  MAX_COVER_BYTES,
-  MAX_MODEL_BYTES,
   pair,
   suggestCaptureMetadata,
-  uploadChunks,
-  uploadId,
   type Connection,
-  type Upload,
 } from "./client.js";
 import { inferCaptureLicense } from "./extractors/licensing.js";
-import { refreshReview, showFiles, startReview } from "./review.js";
+import { errorText, requiredOrigins, transferFiles, type Batch } from "./transfers.js";
+import { refreshReview, selectedFiles, showFiles, startReview } from "./review.js";
 import "./capture.css";
 
 const connectionsKey = "connections";
@@ -35,9 +28,12 @@ const addButton = byId<HTMLButtonElement>("add-workspace");
 let connections: Connection[] = [];
 let busy = false;
 let sourceCandidates: SourcePage["candidates"];
-let pending:
-  | { fingerprint: string; model?: Upload; cover?: Upload; modelSent?: boolean; coverSent?: boolean }
-  | undefined;
+let pending: Batch | undefined;
+const submit = byId<HTMLButtonElement>("capture-button");
+const edit = byId<HTMLButtonElement>("start-over");
+const fieldset = captureForm.querySelector("fieldset")!;
+const sourceField = input("source-url");
+const chooseProject = byId<HTMLDetailsElement>("choose-project");
 
 function setStatus(id: string, message: string, isError = false) {
   const element = byId(id);
@@ -63,8 +59,21 @@ function selectProject(id: string, name = "") {
   matches.replaceChildren();
   setStatus("search-status", "");
   setStatus("guide-status", "");
-  byId("selected-project").textContent = id ? "Save to " + (name || "the selected Model Set") : "Choose a project";
+  byId("selected-project").textContent = id ? "Save to " + (name || id) : "New Model Set";
+  byId("new-project").hidden = !id;
+  byId("cover-option").hidden = !!id || !input("cover").value;
+  if (name) chooseProject.open = false;
 }
+byId("new-project").addEventListener("click", () => {
+  query.value = "";
+  chooseProject.open = false;
+  selectProject("");
+});
+sourceField.addEventListener("input", () => { void showGuide(); });
+input("cover").addEventListener("input", () => {
+  byId("cover-option").hidden = !!target.value || !input("cover").value;
+  input("include-cover").checked = !!input("cover").value;
+});
 target.addEventListener("input", () => selectProject(target.value));
 function resetMatches() {
   generation++;
@@ -75,7 +84,7 @@ query.addEventListener("input", () => { if (!busy) selectProject(""); });
 search.addEventListener("submit", async event => {
   event.preventDefault();
   const connection = connections.find(candidate => connectionId(candidate) === workspace.value);
-  const project = projectKey(guide?.url);
+  const project = projectKey(sourceField.value);
   if (!connection?.canFindCaptureProjects || !project || busy) return;
   selectProject("");
   const request = generation;
@@ -95,7 +104,7 @@ search.addEventListener("submit", async event => {
         if (generation !== request || busy) return;
         query.value = "";
         selectProject(item.id, button.textContent!);
-        saveGuide.focus();
+        submit.focus();
       });
       matches.append(button);
     }
@@ -104,17 +113,20 @@ search.addEventListener("submit", async event => {
   }
 });
 async function showGuide() {
-  byId("guide-panel").hidden = !guide || !workspace.value;
+  const project = projectKey(sourceField.value);
+  byId("guide-panel").hidden = !guide || !workspace.value || projectKey(guide.url) !== project;
+  chooseProject.hidden = !project;
+  chooseProject.open = false;
   selectProject("");
   query.value = "";
   byId<HTMLDetailsElement>("manual-target").open = false;
-  if (!guide || !workspace.value) return;
+  if (!project || !workspace.value) return;
   const connection = connections.find(candidate => connectionId(candidate) === workspace.value);
-  search.hidden = !connection?.canFindCaptureProjects;
-  byId("project-help").textContent = search.hidden
+  byId("search-fields").hidden = !connection?.canFindCaptureProjects;
+  byId("project-help").textContent = !connection?.canFindCaptureProjects
     ? "Capture a model first. For search, pair a Capture key with project search."
     : "Hub only shows Model Sets from this source project.";
-  const key = targetKey(workspace.value, guide.url);
+  const key = targetKey(workspace.value, sourceField.value);
   const request = generation;
   const saved = (await browser.storage.local.get(key))[key];
   if (request !== generation) return;
@@ -170,6 +182,7 @@ function render(selection?: string) {
   const paired = connections.length > 0;
   showManagement(false);
   captureForm.hidden = !paired;
+  resetTransfer();
   void showGuide();
   pairForm.hidden = paired;
   byId("cancel-pair").hidden = !paired;
@@ -186,12 +199,6 @@ async function allowOrigins(urls: URL[]) {
   }
 }
 
-function errorText(error: unknown) {
-  return error instanceof Error && !(error instanceof TypeError)
-    ? error.message
-    : "The connection failed. Check the address and try again.";
-}
-
 const suggestButton = byId<HTMLButtonElement>("suggest-metadata");
 const nameField = input("model-name");
 const creatorField = input("creator");
@@ -206,7 +213,7 @@ suggestButton.addEventListener("click", async () => {
   setStatus("suggestion-status", "Checking page candidates…");
   try {
     const suggestion = await suggestCaptureMetadata(connection, sourceCandidates);
-    if (busy || workspace.value !== connectionId(connection)) {
+    if (busy || pending || workspace.value !== connectionId(connection)) {
       setStatus("suggestion-status", "");
       return;
     }
@@ -265,8 +272,7 @@ byId("cancel-pair").addEventListener("click", () => {
 });
 workspace.addEventListener("change", () => {
   showManagement(false);
-  setStatus("capture-status", "");
-  result.hidden = true;
+  resetTransfer();
   void showGuide();
   void browser.storage.local.set({ [selectionKey]: workspace.value });
 });
@@ -274,8 +280,6 @@ forgetButton.addEventListener("click", async () => {
   if (busy) return;
   connections = connections.filter((connection) => connectionId(connection) !== workspace.value);
   await browser.storage.local.set({ [connectionsKey]: connections, [selectionKey]: "" });
-  pending = undefined;
-  result.hidden = true;
   render();
 });
 
@@ -287,94 +291,97 @@ function safeSource(value: string) {
   return url.href;
 }
 
-captureForm.addEventListener("submit", async (event) => {
+function resetTransfer() {
+  pending = undefined;
+  result.hidden = edit.hidden = true;
+  fieldset.disabled = submit.disabled = false;
+  setStatus("capture-status", "");
+  refreshReview();
+}
+edit.addEventListener("click", () => {
+  resetTransfer();
+  showFiles(true);
+});
+
+function prepareBatch(): Batch {
+  const files = selectedFiles().map(choice => ({ ...choice }));
+  if (!files.length) {
+    showFiles(true);
+    throw new Error("Choose a page file, a local file or a download URL.");
+  }
+  const single = files.length === 1 ? files[0]!.source : undefined;
+  const sourceUrl = safeSource(sourceField.value) ??
+    (single instanceof URL ? safeSource(single.href) : undefined);
+  const modelSetId = target.value.trim() || undefined;
+  // Validate all metadata before requesting site access or starting a transfer.
+  const parsed = CaptureMetadataSchema.safeParse({
+    modelSetId, sourceUrl,
+    batchId: !modelSetId && files.length > 1 ? crypto.randomUUID() : undefined,
+    name: input("model-name").value,
+    creatorName: input("creator").value.trim() || undefined,
+    usageRights: rights.value,
+    rightsHolder: input("rights-holder").value.trim() || undefined,
+    licenseSpdx: input("license").value.trim() || "UNKNOWN",
+  });
+  if (!parsed.success || (modelSetId && !projectKey(sourceUrl))) {
+    throw new Error("Check the destination, model name, source and rights.");
+  }
+  const cover = !modelSetId && input("include-cover").checked && input("cover").value.trim()
+    ? webUrl(input("cover").value.trim()) : undefined;
+  return { files, metadata: parsed.data, cover, destination: modelSetId };
+}
+
+captureForm.addEventListener("submit", async event => {
   event.preventDefault();
-  if (busy) return;
-  const connection = connections.find((candidate) => connectionId(candidate) === workspace.value);
+  if (busy || submit.disabled) return;
+  const connection = connections.find(candidate => connectionId(candidate) === workspace.value);
   if (!connection) return;
   busy = true;
   resetMatches();
-  const fieldset = captureForm.querySelector("fieldset")!;
-  result.hidden = true;
-  fieldset.disabled = true;
-  workspace.disabled = forgetButton.disabled = addButton.disabled = true;
+  fieldset.disabled = submit.disabled = edit.disabled = pairButton.disabled = true;
+  workspace.disabled = forgetButton.disabled = addButton.disabled = manage.disabled = true;
   try {
-    const local = input("local-file").files?.item(0);
-    const url = !local && input("download").value.trim() ? webUrl(input("download").value.trim()) : null;
-    if (!local && !url) {
-      showFiles(true);
-      throw new Error("Enter a download URL or select a local model.");
+    const batch = pending ?? prepareBatch();
+    await allowOrigins(requiredOrigins(batch));
+    pending = batch;
+    showFiles(false);
+    const list = byId("transfer-list");
+    list.hidden = false;
+    for (const [index, file] of batch.files.entries()) {
+      if (!file.saved) list.children[index]!.querySelector("strong")!.textContent = "Waiting";
     }
-    const coverUrl = input("cover").value.trim() ? webUrl(input("cover").value.trim()) : null;
-    await allowOrigins([...(url ? [url] : []), ...(coverUrl ? [coverUrl] : [])]);
-    const filename = input("filename").value.trim() || undefined;
-    const fingerprint = JSON.stringify([
-      connectionId(connection),
-      url?.href,
-      filename,
-      local?.name,
-      local?.lastModified,
-      local?.size,
-      coverUrl?.href,
-    ]);
-    if (pending?.fingerprint !== fingerprint) pending = { fingerprint };
-    const session = pending;
-    if (!session.model) {
-      setStatus("capture-status", local ? "Preparing model…" : "Downloading model…");
-      const file = local
-        ? filename
-          ? new File([local], filename, { type: local.type })
-          : local
-        : await downloadFile(url!, MAX_MODEL_BYTES, filename);
-      session.model = await createUpload(connection, file);
-    }
-    if (!session.modelSent) {
-      await uploadChunks(connection, session.model, (sent) =>
-        setStatus(
-          "capture-status",
-          `Uploading model… ${Math.round((100 * sent) / session.model!.file.size)}%`,
-        ),
-      );
-      session.modelSent = true;
-    }
-    if (coverUrl && !session.coverSent) {
-      setStatus("capture-status", "Uploading cover image…");
-      session.cover ??= await createUpload(
-        connection,
-        await downloadFile(coverUrl, MAX_COVER_BYTES, "cover.png"),
-      );
-      await uploadChunks(connection, session.cover, () => {});
-      session.coverSent = true;
-    }
-    const parsed = CompleteCaptureSchema.safeParse({
-      uploadId: uploadId(session.model),
-      coverUploadId: session.cover ? uploadId(session.cover) : undefined,
-      name: input("model-name").value,
-      creatorName: input("creator").value.trim() || undefined,
-      sourceUrl: safeSource(input("source-url").value) ?? (url ? safeSource(url.href) : undefined),
-      usageRights: rights.value,
-      rightsHolder: input("rights-holder").value.trim() || undefined,
-      licenseSpdx: input("license").value.trim() || "UNKNOWN",
+    setStatus("capture-status", "Keep this tab open until the transfer finishes.");
+    await transferFiles(connection, batch, (file, message) => {
+      const status = list.children[batch.files.indexOf(file)]!.querySelector("strong")!;
+      status.textContent = message;
+      status.dataset.error = String(!!file.failed);
     });
-    if (!parsed.success) throw new Error("Check the source and rights fields.");
-    setStatus("capture-status", "Creating Model Set…");
-    const modelSetId = await completeCapture(connection, parsed.data);
-    const modelUrl = new URL(`/models/${modelSetId}`, connection.hub);
-    modelUrl.searchParams.set("org_id", connection.workspaceId);
-    result.href = modelUrl.href;
-    result.hidden = false;
-    pending = undefined;
-    setStatus("capture-status", "Model saved to Managed Inbox.");
-    if (projectKey(parsed.data.sourceUrl) && parsed.data.sourceUrl) {
-      if (projectKey(guide?.url) === projectKey(parsed.data.sourceUrl)) selectProject(modelSetId, parsed.data.name);
-      await browser.storage.local.set({ [targetKey(workspace.value, parsed.data.sourceUrl)]: { id: modelSetId, name: parsed.data.name } }).catch(() => {});
+    const failed = batch.files.filter(file => !file.saved).length;
+    const count = batch.files.length;
+    setStatus("capture-status", failed ? `${count - failed} of ${count} saved. Retry the failed files.`
+      : count === 1 ? "Model saved to Managed Inbox." : `${count} files in one Model Set.`, failed > 0);
+    if (batch.destination && failed < count) {
+      const modelUrl = new URL(`/models/${batch.destination}`, connection.hub);
+      modelUrl.searchParams.set("org_id", connection.workspaceId);
+      result.href = modelUrl.href;
+      result.hidden = false;
+      const { sourceUrl, name } = batch.metadata;
+      if (sourceUrl && projectKey(sourceUrl)) {
+        const saved = { id: batch.destination, name: projectName || name };
+        selectProject(saved.id, saved.name);
+        await browser.storage.local.set({ [targetKey(workspace.value, sourceUrl)]: saved }).catch(() => {});
+      }
     }
   } catch (error) {
     setStatus("capture-status", errorText(error), true);
   } finally {
     busy = false;
-    fieldset.disabled = false;
-    workspace.disabled = forgetButton.disabled = addButton.disabled = false;
+    fieldset.disabled = !!pending;
+    edit.hidden = !pending;
+    pairButton.disabled = edit.disabled = workspace.disabled = forgetButton.disabled = addButton.disabled = manage.disabled = false;
+    const remaining = pending?.files.filter(file => !file.saved).length;
+    submit.disabled = remaining === 0;
+    if (remaining !== undefined) submit.textContent = remaining ? `Retry failed (${remaining})` : "Saved";
   }
 });
 
@@ -413,18 +420,15 @@ async function initialize() {
     picker.replaceChildren(...pages.map(page => new Option(page.section, page.section)));
     picker.addEventListener("change", () => preview(picker.selectedIndex));
     preview(0);
-    void showGuide();
   }
   sourceCandidates = source.candidates;
   input("model-name").value = (source.title ?? "").slice(0, 200);
-  input("source-url").value = source.url ?? "";
+  sourceField.value = source.url ?? guide?.url ?? "";
   input("creator").value = (source.creator ?? "").slice(0, 160);
   input("cover").value = source.cover ?? "";
   input("download").value = source.download ?? "";
   byId("page-download-hint").hidden = !source.usesPageDownload || Boolean(source.download);
-  byId("download-options").replaceChildren(
-    ...(source.downloads ?? []).map((url) => new Option(url, url)),
-  );
+  void showGuide();
   const license = inferCaptureLicense(source.licenses ?? []);
   rights.value = license.usageRights;
   if (license.licenseSpdx !== "UNKNOWN") input("license").value = license.licenseSpdx;

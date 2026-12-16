@@ -69,6 +69,8 @@ import { PrintQueueView } from "./components/printing/PrintQueueView.js";
 import { QueueItemDialog, type QueueSource } from "./components/printing/QueueItemDialog.js";
 import { SliceHistory } from "./components/SliceRevisions.js";
 import { ProjectGuide } from "./components/ProjectGuide.js";
+import { ReviewHandoff } from "./components/guide/ReviewHandoff.js";
+import { reviewRequestId } from "./components/guide/studio-transfer.js";
 import { PackRolesDialog } from "./components/PackRolesDialog.js";
 import { WorkspaceHardware } from "./components/guide/Hardware.js";
 import { RelinkDialog } from "./components/RelinkDialog.js";
@@ -130,6 +132,7 @@ export function App() {
   const [queueSource, setQueueSource] = useState<QueueSource | null>(null);
   const [sliceTarget, setSliceTarget] = useState<{ id: string; name: string } | null>(null);
   const [guide, setGuide] = useState<{ id: string; name: string; orgId: string; buildId?: string }>();
+  const [reviewRequest, setReviewRequest] = useState(reviewRequestId);
   const [packTarget, setPackTarget] = useState<{ id: string; name: string } | null>(null);
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null);
@@ -1377,7 +1380,15 @@ export function App() {
         source={queueSource} onClose={() => setQueueSource(null)} />}
       {sliceTarget && <SliceHistory orgId={activeOrg?.id ?? me.activeOrgId} target={sliceTarget}
         onClose={() => setSliceTarget(null)} onOpen={(file) => { setSliceTarget(null); setSelectedFile(file); }} />}
-      {guide && guide.orgId === currentOrgId && <ProjectGuide canWrite={activeOrg?.role !== "viewer"} {...guide} onClose={() => setGuide(undefined)} />}
+      {reviewRequest && workspaceReady && activeOrg && <ReviewHandoff key={activeOrg.id} requestId={reviewRequest}
+        studio={me.companionUrls.studio} org={activeOrg} organizations={me.organizations} switchOrg={switchOrg}
+        close={destination => {
+          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          setReviewRequest(undefined);
+          if (destination) setGuide({ ...destination, orgId: activeOrg.id });
+        }} />}
+      {guide && guide.orgId === currentOrgId && <ProjectGuide canWrite={activeOrg?.role !== "viewer"}
+        studio={me.companionUrls.studio} {...guide} onClose={() => setGuide(undefined)} />}
       {packTarget && <PackRolesDialog orgId={activeOrg?.id ?? me.activeOrgId}
         id={packTarget.id} name={packTarget.name} onClose={() => setPackTarget(null)} />}
 

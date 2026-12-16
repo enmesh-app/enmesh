@@ -155,3 +155,18 @@ describe("Capture page extractors", () => {
     expect(labels("https://patreon.com.example.test/posts/mount-123")).toEqual([]);
   });
 });
+
+it("offers visible attachments with size hints and excludes hidden and related links", () => {
+  document.body.innerHTML = `<main>
+    <a href="/a.stl" download="leg.stl">Part, 2.5 MiB</a>
+    <a href="/b.3mf" data-size="4200">Plate</a>
+    <a hidden download href="/secret.zip">Hidden</a>
+    <div style="display:none"><a href="/miss.stl">Unused</a></div>
+    <div aria-hidden="true"><a href="/hidden.3mf">Hidden</a></div>
+    <aside><a href="/remix.stl">Remix</a></aside>
+    <button>Download all</button>
+  </main>`;
+  const source = extractPage({});
+  expect(source.downloads?.map(url => new URL(url).pathname)).toEqual(["/a.stl", "/b.3mf"]);
+  expect(source.fileHints).toEqual([{ name: "leg.stl", size: "2.5 MiB" }, { size: "4200 bytes" }]);
+});

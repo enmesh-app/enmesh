@@ -470,10 +470,15 @@ export const tusUploads = pgTable(
     completedAt: timestamp("completed_at", { withTimezone: true }),
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
     captureModelSetId: uuid("capture_model_set_id").references(() => modelSets.id, { onDelete: "set null" }),
+    captureBatchId: uuid("capture_batch_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
-  (t) => [index("tus_uploads_org_idx").on(t.orgId)],
+  (t) => [
+    index("tus_uploads_org_idx").on(t.orgId),
+    index("tus_uploads_capture_batch_idx").on(t.orgId, t.userId, t.captureBatchId)
+      .where(sql`${t.captureBatchId} IS NOT NULL`),
+  ],
 );
 
 export const gcodeRevisions = pgTable("gcode_revisions", {

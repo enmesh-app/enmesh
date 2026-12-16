@@ -43,6 +43,7 @@ export default defineConfig({
             { label: "Search Query Syntax", slug: "docs/search-syntax" },
             { label: "Print Queue & Slicers", slug: "docs/print-queue" },
             { label: "Hub Integrations & API", slug: "docs/integrations" },
+            { label: "Compare Revisions with an Assistant", slug: "docs/compare-revisions" },
           ],
         },
         {
@@ -50,12 +51,12 @@ export default defineConfig({
           items: [
             { label: "Overview & Quick Start", slug: "docs/studio" },
             { label: "Configuration & Deployment", slug: "docs/studio/configuration" },
-            { label: "Desktop Editing & Integrations", slug: "docs/studio/integrations" },
+            { label: "File Exchange & Integrations", slug: "docs/studio/integrations" },
             { label: "SolidCraft CAD Worker", slug: "docs/studio/cad-worker" },
             { label: "Conversational CAD", slug: "docs/studio/conversational-cad" },
             { label: "Design Workspace", slug: "docs/studio/design-workspace" },
             { label: "Studio Design & Slicing", slug: "docs/studio/design" },
-            { label: "Desktop Companion", slug: "docs/studio/desktop-companion" },
+            { label: "Return a CAD Edit", slug: "docs/studio/desktop-companion" },
           ],
         },
         {

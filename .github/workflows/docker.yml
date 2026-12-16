@@ -5,6 +5,9 @@ on:
     branches: ["main"]
     paths:
       - "deploy/**"
+      - ".dockerignore"
+      - "workers/geometry-rs/nas-service.sh"
+      - ".github/workflows/compose.yml"
       - "package.json"
       - "pnpm-workspace.yaml"
       - "pnpm-lock.yaml"
@@ -45,5 +48,13 @@ jobs:
           context: .
           file: ${{ matrix.dockerfile }}
           push: false
+          load: true
+          tags: ghcr.io/enmesh-app/${{ matrix.name }}:0.0.0
           cache-from: type=gha,scope=docker-${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=docker-${{ matrix.name }}
+
+      - name: Test the Compose archive with this image
+        run: |
+          python3 deploy/package-compose.py v0.0.0 v0.0.1
+          sha256sum -c Enmesh-Compose.sha256
+          bash deploy/test-compose.sh "${{ matrix.name }}"
