@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.10](https://github.com/enmesh-app/enmesh/compare/v0.1.9...v0.1.10) (2026-12-16)
+
+
+### Features
+
+* **hub:** track material cost per usable part across print attempts ([#172](https://github.com/enmesh-app/enmesh/issues/172)) ([6dde30c](https://github.com/enmesh-app/enmesh/commit/6dde30ce46bdf1aa5bdd66f6c28a37d12dbdface)), refs [#164](https://github.com/enmesh-app/enmesh/issues/164)
+
 ## [0.1.9](https://github.com/enmesh-app/enmesh/compare/v0.1.8...v0.1.9) (2026-12-16)
 
 
