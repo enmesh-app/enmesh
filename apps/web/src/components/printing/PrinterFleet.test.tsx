@@ -5,7 +5,7 @@ import { api } from "../../lib/api.js";
 import { PrinterFleet } from "./PrinterFleet.js";
 
 vi.mock("../../lib/api.js", () => ({
-  api: { listPrinters: vi.fn(), printerStatus: vi.fn(), removePrinter: vi.fn(), syncSpoolman: vi.fn() },
+  api: { listPrinters: vi.fn(), printerStatus: vi.fn(), removePrinter: vi.fn(), syncInventory: vi.fn(), testFilaMan: vi.fn(), addPrinter: vi.fn() },
 }));
 
 function renderFleet(inventory = false) {
@@ -28,16 +28,48 @@ describe("Print Queue printer status", () => {
       items: [{ id: "one", name: "Printer", kind: "bambu" }, { id: "two", name: "Warehouse", kind: "spoolman" }],
       setup: { storageReady: true, availableOrigins: [], bambuOrigins: [], spoolmanOrigins: [] },
     });
-    vi.mocked(api.syncSpoolman).mockResolvedValue({ synced: 2 });
+    vi.mocked(api.syncInventory).mockResolvedValue({ synced: 2 });
     const client = renderFleet(true);
     const sync = await screen.findByRole("button", { name: "Sync now" });
     expect(screen.queryByText("Printer")).toBeNull();
-    expect(api.syncSpoolman).not.toHaveBeenCalled();
+    expect(api.syncInventory).not.toHaveBeenCalled();
     const refresh = vi.spyOn(client, "invalidateQueries");
     fireEvent.click(sync);
     expect(await screen.findByText("Active spools synced · 2")).toBeInTheDocument();
-    expect(api.syncSpoolman).toHaveBeenCalledWith("two");
+    expect(api.syncInventory).toHaveBeenCalledWith("two");
     expect(refresh).toHaveBeenCalledWith({ queryKey: ["filaments", "workshop"] });
+    expect(api.printerStatus).not.toHaveBeenCalled();
+  });
+
+  it("tests the FilaMan plugin without asking for a key, saving or syncing", async () => {
+    const origin = "http://192.168.1.45:8000";
+    vi.mocked(api.listPrinters).mockResolvedValue({
+      items: [], setup: { storageReady: false, availableOrigins: [], bambuOrigins: [], spoolmanOrigins: [origin] },
+    });
+    vi.mocked(api.testFilaMan).mockRejectedValueOnce(new Error("Enable the plugin.")).mockResolvedValue({ active: 101 });
+    vi.mocked(api.syncInventory).mockClear();
+    renderFleet(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Connect FilaMan" }));
+    expect(screen.getByText(/Install and enable Spoolman API/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/key/i)).toBeNull();
+    const test = screen.getByRole("button", { name: "Test connection" });
+    fireEvent.click(test);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enable the plugin.");
+    fireEvent.click(test);
+    expect(await screen.findByText(/101 active spools/)).toBeInTheDocument();
+    expect(vi.mocked(api.testFilaMan).mock.calls[0]?.[0]).toBe(origin);
+    expect(api.addPrinter).not.toHaveBeenCalled();
+    expect(api.syncInventory).not.toHaveBeenCalled();
+  });
+
+  it("shows the last successful FilaMan sync to viewers without management or polling", async () => {
+    const lastSyncedAt = "2026-11-20T04:05:06.000Z";
+    vi.mocked(api.listPrinters).mockResolvedValue({ items: [
+      { id: "inventory", name: "Shelf", kind: "filaman", lastSyncedAt },
+    ] });
+    renderFleet(true);
+    expect((await screen.findByText(/Last sync/)).querySelector("time")).toHaveAttribute("datetime", lastSyncedAt);
+    expect(screen.queryByRole("button")).toBeNull();
     expect(api.printerStatus).not.toHaveBeenCalled();
   });
 

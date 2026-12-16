@@ -64,7 +64,8 @@ The [Studio review](https://github.com/enmesh-app/enmesh-studio/issues/63) never
 
 ### Other integrations
 
-The plans for [FilaMan](https://github.com/enmesh-app/enmesh/issues/158) cover read-only spool inventory.
+[Check FilaMan stock](/docs/integrations/#import-active-spools-from-filaman) in the Filament Library before you plan a print.
+[FilaMan support](https://github.com/enmesh-app/enmesh/issues/158) needs the Spoolman API plugin. Select **Sync now** to refresh the list.
 Work on [other library imports](https://github.com/enmesh-app/enmesh/issues/165) starts with real exports.
 
 ## Follow a project from download to print

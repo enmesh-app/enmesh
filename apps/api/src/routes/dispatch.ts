@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq, isNotNull, isNull, lt, or } from "drizzle-orm";
-import { DISPATCH_RECOVERY_MS, MAX_DISPATCH_BYTES, type DispatchPrint, type ResolveDispatch } from "@enmesh/shared";
+import { isInventoryKind, DISPATCH_RECOVERY_MS, MAX_DISPATCH_BYTES, type DispatchPrint, type ResolveDispatch } from "@enmesh/shared";
 import { fileEntries, printQueueItems as queue, storageSources, withOrgTx, workspacePrinters as printers } from "../db/index.js";
 import { dispatchAllowed } from "../integrations/lan.js";
 import type { StartResult } from "../integrations/dispatch.js";
@@ -84,7 +84,7 @@ async function readVerified(file: File, source: typeof storageSources.$inferSele
 
 export async function dispatchPrint(printer: Printer, apiKey: string | undefined, input: DispatchPrint) {
   const { orgId, origin, kind } = printer;
-  const adapter = kind !== "spoolman" ? printerAdapters[kind] : undefined;
+  const adapter = !isInventoryKind(kind) ? printerAdapters[kind] : undefined;
   if (!adapter?.dispatch || !dispatchAllowed(orgId, origin)) {
     return { error: "This printer does not allow direct printing.", code: 403 } as const;
   }

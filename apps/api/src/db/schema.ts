@@ -18,7 +18,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { DimensionsMm, ExtractedMeta, PrinterInput, WorkspaceKeyProvider } from "@enmesh/shared";
+import type { DimensionsMm, ExtractedMeta, InventoryKind, PrinterInput, WorkspaceKeyProvider } from "@enmesh/shared";
 
 const pgVector = customType<{ data: number[]; driverData: string; config: { dimensions: number } }>(
   {
@@ -90,11 +90,12 @@ export const workspacePrinters = pgTable("workspace_printers", {
   username: text("username"),
   serial: text("serial"),
   syncRevision: integer("sync_revision").notNull().default(0),
+  lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
   origin: text("origin").notNull(),
   encryptedKey: text("encrypted_key"),
 }, (t) => [
   uniqueIndex("workspace_printers_origin").on(t.orgId, t.origin),
-  check("workspace_printers_kind_check", sql`${t.kind} IN ('moonraker', 'prusalink', 'bambu', 'spoolman')`),
+  check("workspace_printers_kind_check", sql`${t.kind} IN ('moonraker', 'prusalink', 'bambu', 'spoolman', 'filaman')`),
 ]);
 
 export const workspaceProviderKeys = pgTable("workspace_provider_keys", {
@@ -610,12 +611,14 @@ export const filaments = pgTable(
     colorName: text("color_name").notNull(),
     colorHex: text("color_hex").notNull(),
     remainingGrams: doublePrecision("remaining_grams"),
+    inventoryProvider: text("inventory_provider").$type<InventoryKind>(),
     spoolmanSource: text("spoolman_source"),
     spoolmanId: integer("spoolman_id"),
     spoolmanMissing: boolean("spoolman_missing").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    check("filaments_inventory_provider_check", sql`${t.inventoryProvider} IN ('spoolman', 'filaman')`),
     index("filaments_org_idx").on(t.orgId),
     uniqueIndex("filaments_spoolman_key").on(t.orgId, t.spoolmanSource, t.spoolmanId),
   ],

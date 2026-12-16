@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
-import { parseSearchQuery, WorkshopImportSchema, type WorkshopRecord } from "@enmesh/shared";
+import { inventoryKinds, isInventoryKind, parseSearchQuery, WorkshopImportSchema, type WorkshopRecord } from "@enmesh/shared";
 import { hasRequiredScopes, type AppVariables } from "../auth/middleware.js";
 import { collections, filaments, printventoryWorkshop as records, withOrgTx, workspacePrinters } from "../db/index.js";
 import { spoolmanSourceId } from "../integrations/spoolman.js";
@@ -33,10 +33,10 @@ workshopImport.get("/", async c => {
     const connections = await tx.select({ id: workspacePrinters.id, name: workspacePrinters.name,
       kind: workspacePrinters.kind, origin: workspacePrinters.origin })
       .from(workspacePrinters).where(eq(workspacePrinters.orgId, orgId));
-    const printers = connections.filter(p => p.kind !== "spoolman");
+    const printers = connections.filter(p => !isInventoryKind(p.kind));
     // Only expose the workspace label. Different servers can assign the same spool number.
-    const inventory = new Map(connections.filter(p => p.kind === "spoolman")
-      .map(p => [spoolmanSourceId(orgId, p.origin), p.name]));
+    const inventory = new Map(connections.flatMap(p => isInventoryKind(p.kind)
+      ? [[spoolmanSourceId(orgId, p.origin, p.kind), p.name] as const] : []));
     const spools = await tx.select({
       id: filaments.id, brand: filaments.brand, material: filaments.material, color: filaments.colorName,
       number: filaments.spoolmanId, source: filaments.spoolmanSource, missing: filaments.spoolmanMissing,
@@ -66,7 +66,7 @@ workshopImport.post("/", async c => {
     const spools = await tx.select({ id: filaments.id }).from(filaments).where(and(eq(filaments.orgId, orgId),
       eq(filaments.spoolmanMissing, false), inArray(filaments.id, [...spoolIds]))).for("share");
     const printers = await tx.select({ id: workspacePrinters.id }).from(workspacePrinters).where(and(
-      eq(workspacePrinters.orgId, orgId), ne(workspacePrinters.kind, "spoolman"),
+      eq(workspacePrinters.orgId, orgId), notInArray(workspacePrinters.kind, [...inventoryKinds]),
       inArray(workspacePrinters.id, [...printerIds]))).for("share");
     if (spools.length !== spoolIds.size || printers.length !== printerIds.size) return null;
 

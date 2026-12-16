@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Attempt } from "./attempts.js";
+import type { InventoryKind } from "./printing.js";
 
 const reading = z.number().min(0).max(1_000_000).multipleOf(0.001).nullable();
 const spool = z.strictObject({
@@ -23,8 +24,12 @@ export type AttemptMaterials = {
   spools: (RecordMaterials["spools"][number] & { name: string })[];
 };
 
-export function spoolLabel(s: { id: string; material: string; brand: string; colorName: string; spoolmanId?: number | null }) {
-  const ref = s.spoolmanId == null ? s.id.slice(0, 8) : "Spoolman #" + s.spoolmanId + " · " + s.id.slice(0, 8);
+export function spoolLabel(s: {
+  id: string; material: string; brand: string; colorName: string; spoolmanId?: number | null;
+  inventoryProvider?: InventoryKind | null;
+}) {
+  const provider = s.inventoryProvider === "filaman" ? "FilaMan" : "Spoolman";
+  const ref = s.spoolmanId == null ? s.id.slice(0, 8) : provider + " #" + s.spoolmanId + " · " + s.id.slice(0, 8);
   return [s.brand, s.material, s.colorName, ref].join(" · ");
 }
 

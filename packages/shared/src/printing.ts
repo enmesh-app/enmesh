@@ -83,9 +83,15 @@ export type CreatePrintRun = z.infer<typeof CreatePrintRunSchema>;
 export type UpdatePrintRun = z.infer<typeof UpdatePrintRunSchema>;
 export type PrintStats = { succeeded: number; failed: number; cancelled: number };
 
+export const inventoryKinds = ["spoolman", "filaman"] as const;
+export type InventoryKind = (typeof inventoryKinds)[number];
+export function isInventoryKind(kind: string): kind is InventoryKind {
+  return inventoryKinds.some(value => value === kind);
+}
+
 export const PrinterInputSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  kind: z.enum(["moonraker", "prusalink", "bambu", "spoolman"]),
+  kind: z.enum(["moonraker", "prusalink", "bambu", ...inventoryKinds]),
   serial: z.string().regex(/^[a-zA-Z0-9]{6,32}$/).optional(),
   username: z.string().regex(/^[a-zA-Z0-9._@-]{1,80}$/).optional(),
   origin: z.string().max(300).url(),
@@ -93,10 +99,13 @@ export const PrinterInputSchema = z.object({
 }).strict().refine(input => {
   if (input.username && (input.kind !== "prusalink" || !input.apiKey)) return false;
   if (input.kind === "bambu") return !!input.serial && !!input.apiKey;
+  if (input.kind === "filaman" && input.apiKey) return false;
   return !input.serial;
 });
 export type PrinterInput = z.infer<typeof PrinterInputSchema>;
-export type PrinterSummary = Pick<PrinterInput, "name" | "kind"> & { id: string; dispatchOrigin?: string };
+export type PrinterSummary = Pick<PrinterInput, "name" | "kind"> & {
+  id: string; dispatchOrigin?: string; lastSyncedAt?: string | null;
+};
 
 export const DispatchPrintSchema = z.object({
   queueItemId: id,

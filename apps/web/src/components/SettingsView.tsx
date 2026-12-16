@@ -2003,7 +2003,7 @@ function IntegrationsSection({ onNotify }: { onNotify: (m: string) => void }) {
           Connected Integrations
         </h2>
         <p className="text-xs text-muted-foreground mt-1">
-          Connect Printbuddy and Enmesh Studio here. To import spools from Spoolman, open the Filament Library.
+          Connect Printbuddy and Enmesh Studio here. To import spools from FilaMan or Spoolman, open the Filament Library.
         </p>
       </div>
 

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { isInventoryKind, type InventoryKind } from "@enmesh/shared";
 import { filaments, withOrgTx, workspacePrinters } from "../db/index.js";
 import { readLan } from "./lan.js";
 import type { PrinterConnection } from "./printers.js";
@@ -19,16 +20,19 @@ const spoolSchema = z.object({
 });
 type Spool = z.infer<typeof spoolSchema>;
 
-export async function readSpools({ orgId, origin, apiKey }: PrinterConnection) {
+export async function readSpools({ orgId, origin, apiKey }: PrinterConnection, kind: InventoryKind = "spoolman") {
+  const prefix = kind === "filaman" ? "/spoolman" : "";
   const signal = AbortSignal.timeout(15000);
   const spools = new Map<number, Spool>();
   let total: number | undefined;
   while (spools.size <= maxSpools && !signal.aborted) {
-    const path = "/api/v1/spool?allow_archived=false&sort=id:asc&limit=" + pageSize + "&offset=" + spools.size;
-    const reply = await readLan(orgId, origin, path, apiKey ? { "X-Api-Key": apiKey } : {}, true, signal);
+    const path = prefix + "/api/v1/spool?allow_archived=false&sort=id:asc&limit=" + pageSize + "&offset=" + spools.size;
+    const reply = await readLan(orgId, origin, path, kind === "spoolman" && apiKey ? { "X-Api-Key": apiKey } : {}, true, signal);
     if (!reply.ok) return { error: reply.state } as const;
     const page = z.array(spoolSchema).max(pageSize).safeParse(reply.body);
     if (!page.success) break;
+    // The FilaMan plugin always returns a count. A truncated response must not clear stock.
+    if (kind === "filaman" && reply.total === undefined) break;
     if (reply.total !== undefined) {
       if (!/^\d+$/.test(reply.total)) break;
       const count = Number(reply.total);
@@ -63,21 +67,26 @@ function spoolFields({ id, filament, remaining_weight }: Spool) {
   };
 }
 
-export function spoolmanSourceId(orgId: string, origin: string) {
-  return createHash("sha256").update(JSON.stringify([orgId, origin])).digest("hex");
+export function spoolmanSourceId(orgId: string, origin: string, kind: InventoryKind = "spoolman") {
+  // Preserve existing Spoolman identities, including when a server changes providers.
+  const identity = kind === "spoolman" ? [orgId, origin] : [orgId, origin, kind];
+  return createHash("sha256").update(JSON.stringify(identity)).digest("hex");
 }
 
 // Only publish a complete snapshot. Preserve local IDs, history and assignments on every refresh.
 export async function applySpools(connection: typeof workspacePrinters.$inferSelect, spools: Spool[]) {
-  const { orgId, origin, id } = connection;
-  const source = spoolmanSourceId(orgId, origin);
+  const { orgId, origin, id, kind } = connection;
+  if (!isInventoryKind(kind)) return null;
+  const source = spoolmanSourceId(orgId, origin, kind);
   return withOrgTx(orgId, async tx => {
     // Do not hold a transaction across network calls. Reject an older response
     // if another sync committed or the connection changed while we read pages.
-    const [current] = await tx.update(workspacePrinters).set({ syncRevision: connection.syncRevision + 1 })
+    const [current] = await tx.update(workspacePrinters).set({
+      syncRevision: connection.syncRevision + 1, lastSyncedAt: sql`clock_timestamp()`,
+    })
       .where(and(
         eq(workspacePrinters.orgId, orgId), eq(workspacePrinters.id, id),
-        eq(workspacePrinters.kind, "spoolman"), eq(workspacePrinters.origin, origin),
+        eq(workspacePrinters.kind, kind), eq(workspacePrinters.origin, origin),
         eq(workspacePrinters.syncRevision, connection.syncRevision),
       )).returning({ id: workspacePrinters.id });
     if (!current) return null;
@@ -85,10 +94,10 @@ export async function applySpools(connection: typeof workspacePrinters.$inferSel
       .where(and(eq(filaments.orgId, orgId), eq(filaments.spoolmanSource, source)));
     for (let i = 0; i < spools.length; i += pageSize) {
       await tx.insert(filaments).values(spools.slice(i, i + pageSize).map(spool =>
-        ({ orgId, spoolmanSource: source, ...spoolFields(spool) }))).onConflictDoUpdate({
+        ({ orgId, inventoryProvider: kind, spoolmanSource: source, ...spoolFields(spool) }))).onConflictDoUpdate({
         target: [filaments.orgId, filaments.spoolmanSource, filaments.spoolmanId],
         set: {
-          brand: sql`excluded.brand`, material: sql`excluded.material`,
+          inventoryProvider: kind, brand: sql`excluded.brand`, material: sql`excluded.material`,
           colorName: sql`excluded.color_name`, colorHex: sql`excluded.color_hex`,
           remainingGrams: sql`excluded.remaining_grams`, spoolmanMissing: false,
         },

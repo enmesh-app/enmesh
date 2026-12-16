@@ -38,8 +38,8 @@ export function RemovePrintRecord({
 }) {
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !pending) onClose(); }}>
-      <DialogContent>
-        <DialogTitle>{title}</DialogTitle>
+      <DialogContent className="space-y-4 p-5">
+        <DialogTitle className="break-words pr-10">{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <div className="flex justify-end gap-2">
