@@ -404,6 +404,56 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     }
   });
 
+  it("reviews catalog hashes in one library and never applies reported rights to a Hub file", async () => {
+    const library = orgARoSourceId;
+    const sha256 = "c".repeat(64);
+    const [file, hidden] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values(
+      ["Drive/part.stl", "hidden.stl"].map((relativePath, i) => ({
+        orgId: orgAId, storageSourceId: library, filename: "part.stl", relativePath,
+        format: "stl", category: "mesh", sha256, sizeBytes: 42, isHidden: !!i,
+        usageRights: "personal_only", rightsHolder: "Local holder", licenseSpdx: "MIT",
+      }))).returning());
+    const call = (key: string, route: string, body?: unknown, method = body ? "POST" : "GET") =>
+      app.request("/api/v1/" + route, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined });
+    try {
+      const lookup = { library, hashes: [sha256] };
+      expect((await call(orgAReadKey, "printventory/preview", lookup)).status).toBe(403);
+      expect((await call(orgAFullKey, "printventory/preview", { library, hashes: ["short"] })).status).toBe(400);
+      expect(await (await call(orgBFullKey, "printventory/preview", lookup)).json()).toEqual([]);
+      const matches = await (await call(orgAFullKey, "printventory/preview", lookup)).json() as import("@enmesh/shared").ImportMatch[];
+      expect(matches).toMatchObject([{ id: file!.id, sha256, imported: false }]);
+      for (const format of ["printstash", "manyfold", "csv"]) {
+        const sourceFile = {
+          format, path: format === "printstash" ? "original.stl" : "part.stl",
+          sha256: format === "manyfold" ? undefined : sha256,
+          revision: "B", rightsHolder: "Reported holder", usageRights: "owned", licenseSpdx: "CC0-1.0",
+        };
+        const apply = (evidence: object, overrides = {}) => call(orgAFullKey, "printventory/apply", {
+          format, library, rows: [{ ...matches[0], ...overrides, record: { sourceFile: evidence } }],
+        });
+        expect((await apply({ ...sourceFile, sha256: "d".repeat(64) })).status).toBe(400);
+        if (format === "printstash") expect((await apply({ ...sourceFile, sha256: null })).status).toBe(400);
+        else expect((await apply({ ...sourceFile, path: "mismatch.stl" })).status).toBe(400);
+        expect((await apply(sourceFile, { size: 54 })).status).toBe(409);
+        expect(await (await apply(sourceFile)).json()).toEqual({ added: 1, skipped: 0 });
+        expect(await (await apply(sourceFile)).json()).toEqual({ added: 0, skipped: 1 });
+        const detail = await (await call(orgAReadKey, "files/" + file!.id)).json();
+        expect(detail).toMatchObject({
+          entry: { usageRights: "personal_only", rightsHolder: "Local holder", licenseSpdx: "MIT", sha256 },
+          printventory: { sourceFile: { format, revision: "B", rightsHolder: "Reported holder", licenseSpdx: "CC0-1.0" } },
+        });
+        const batches = await (await call(orgAFullKey, "printventory/batches")).json() as { id: string; format: string }[];
+        const batch = batches.find(b => b.format === format)!;
+        const undo = (key: string) => call(key, "printventory/batches/" + batch.id, undefined, "DELETE");
+        expect(await (await undo(orgBFullKey)).json()).toEqual({ removed: 0 });
+        expect(await (await undo(orgAFullKey)).json()).toEqual({ removed: 1 });
+      }
+    } finally {
+      await withOrgTx(orgAId, tx => tx.delete(fileEntries).where(inArray(fileEntries.id, [file!.id, hidden!.id])));
+    }
+  });
+
   it("imports reviewed Printventory records once and undoes only those records", async () => {
     const request = (key: string, route: string, body?: unknown, method = body ? "POST" : "GET") =>
       app.request("/api/v1/" + route, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },

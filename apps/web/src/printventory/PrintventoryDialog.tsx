@@ -8,8 +8,14 @@ import { mappedPaths, review, suggestRoot } from "./match.js";
 import { MAX_BYTES, type Catalog } from "./reader.js";
 import { WorkshopReview } from "./WorkshopReview.js";
 import { SourceRecord } from "./SourceRecord.js";
+import { CsvColumns } from "./CsvColumns.js";
+import type { Mapping, Sample } from "./csv.js";
 
 const PAGE = 50;
+const formats: Record<Catalog["format"], string> = {
+  backup: "Printventory backup", json: "Printventory JSON", printstash: "PrintStash v2",
+  manyfold: "Manyfold data package", csv: "CSV catalog",
+};
 type Props = { orgId: string; sources: StorageSourceDto[]; initial: string | null; close: () => void };
 export function PrintventoryDialog({ orgId, sources, initial, close }: Props) {
   const client = useQueryClient();
@@ -17,6 +23,10 @@ export function PrintventoryDialog({ orgId, sources, initial, close }: Props) {
   const [fileVersion, setFileVersion] = useState(0);
   const [workshop, setWorkshop] = useState(false);
   const [catalog, setCatalog] = useState<Catalog>();
+  const [csv, setCsv] = useState<{ sample: Sample; file: File; saved?: Mapping }>();
+  const byHash = catalog?.format === "printstash";
+  const relative = catalog?.format === "manyfold" || catalog?.format === "csv";
+  const printventory = !csv && (!catalog || catalog.format === "backup" || catalog.format === "json");
   const [root, setRoot] = useState("");
   const [rows, setRows] = useState<ReturnType<typeof review>>();
   const [selected, setSelected] = useState(new Set<string>());
@@ -37,31 +47,36 @@ export function PrintventoryDialog({ orgId, sources, initial, close }: Props) {
     setPage(0);
     setConfirm("");
   }
-  function read(file: File) {
+  function read(file: File, mapping?: Mapping) {
     reset();
     setCatalog(undefined);
+    setWorkshop(false);
+    if (!mapping) setCsv(undefined);
+    else setCsv(value => value && { ...value, saved: mapping });
     setFileVersion(v => v + 1);
     if (file.size > MAX_BYTES) return setError("Choose a file up to 128 MiB.");
     worker.current?.terminate();
     const reader = new Worker(new URL("./reader.worker.ts", import.meta.url), { type: "module" });
     worker.current = reader;
     setReading(true);
-    function finish(data?: Catalog) {
+    function finish(data?: Catalog | { sample: Sample }) {
       reader.terminate();
       clearTimeout(timer);
       if (worker.current !== reader) return;
       worker.current = null;
       setReading(false);
-      if (!data) return setError("Cannot read this file. Choose a Printventory 3.0.5 database backup or a 1.0 JSON export with up to 50,000 models.");
+      if (!data) return setError("Cannot read this catalog. Check the format and choose up to 50,000 files. CSV rows must have the same number of columns.");
+      if ("sample" in data) return setCsv({ file, sample: data.sample });
+      if (!data.models.length && data.skippedRows) return setError("No valid file records. Check relative paths, sizes and SHA-256 values.");
       if (!data.models.length && !data.workshop.items.length && !data.workshop.warnings.length) return setError("This file contains no records.");
       if (!data.models.length) setWorkshop(true);
       setCatalog(data);
-      setRoot(suggestRoot(data.models));
+      setRoot(data.format === "json" || data.format === "backup" ? suggestRoot(data.models) : "");
     }
     const timer = setTimeout(() => finish(), 30000);
     reader.onerror = () => finish();
     reader.onmessage = event => finish(event.data);
-    reader.postMessage(file);
+    reader.postMessage({ file, mapping });
   }
 
   const action = useMutation({
@@ -75,10 +90,17 @@ export function PrintventoryDialog({ orgId, sources, initial, close }: Props) {
       if (task === "preview") {
         reset();
         const paths = mappedPaths(catalog.models, root);
-        const valid = paths.filter(p => p !== undefined);
         const matches: ImportMatch[] = [];
-        for (let i = 0; i < valid.length; i += IMPORT_LIMIT) {
-          matches.push(...await api.previewPrintventory({ library, paths: valid.slice(i, i + IMPORT_LIMIT) }, orgId));
+        if (byHash) {
+          const hashes = [...new Set(catalog.models.map(m => m.record.sourceFile!.sha256!))];
+          for (let i = 0; i < hashes.length; i += IMPORT_LIMIT) {
+            matches.push(...await api.previewPrintventory({ library, hashes: hashes.slice(i, i + IMPORT_LIMIT) }, orgId));
+          }
+        } else {
+          const valid = paths.filter(p => p !== undefined);
+          for (let i = 0; i < valid.length; i += IMPORT_LIMIT) {
+            matches.push(...await api.previewPrintventory({ library, paths: valid.slice(i, i + IMPORT_LIMIT) }, orgId));
+          }
         }
         setRows(review(catalog.models, paths, matches));
         return;
@@ -87,7 +109,7 @@ export function PrintventoryDialog({ orgId, sources, initial, close }: Props) {
         match && selected.has(match.id) ? [{ ...match, record: model.record }] : []) };
       if (new Blob([JSON.stringify(input)]).size > IMPORT_BYTES) throw Error("Select fewer records. A batch can contain up to 4 MiB.");
       const result = await api.applyPrintventory(input, orgId);
-      return `Imported ${result.added} records. Skipped ${result.skipped}. Open a file to see its history.`;
+      return `Imported ${result.added} ${result.added === 1 ? "record" : "records"}. Skipped ${result.skipped}. Open a file to see its history.`;
     },
     onSuccess: result => {
       if (!result) return;
@@ -104,33 +126,44 @@ export function PrintventoryDialog({ orgId, sources, initial, close }: Props) {
     <Dialog open onOpenChange={open => { if (!open && !action.isPending && !savingWorkshop) close(); }}>
       <DialogContent className="flex max-h-[90dvh] max-w-3xl flex-col overflow-hidden p-0">
         <DialogHeader>
-          <DialogTitle>Import from Printventory</DialogTitle>
-          <DialogDescription>The backup stays in this browser. Choose what to share with your workspace.</DialogDescription>
+          <DialogTitle>Import catalog</DialogTitle>
+          <DialogDescription>Scan the files first. The catalog stays in this browser. Choose which records to share.</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 space-y-4 overflow-y-auto p-5 text-sm">
-          <p className="text-xs text-muted-foreground">Choose Create Backup in Printventory for the most complete records. Export Library JSON also works. Scan your model folders before you import file details.</p>
-          <Input aria-label="Printventory file" type="file" disabled={busy} onChange={e => {
+          <p className="text-xs text-muted-foreground">Use a Printventory backup or JSON export, PrintStash v2 metadata JSON, Manyfold datapackage.json or a CSV file.</p>
+          <Input aria-label="Catalog file" type="file" disabled={busy} onChange={e => {
             const file = e.target.files?.[0];
             if (file) read(file);
           }} />
           {reading && <p role="status">Reading catalog locally…</p>}
           {error && <p role="alert">{error}</p>}
-          <div className="flex flex-wrap gap-2">
+          {csv && !catalog && <CsvColumns key={csv.file.name} sample={csv.sample} saved={csv.saved} busy={busy} apply={mapping => read(csv.file, mapping)} />}
+          {printventory && <div className="flex flex-wrap gap-2">
             <Button size="sm" aria-pressed={!workshop} disabled={busy} variant={workshop ? "outline" : "secondary"}
               onClick={() => setWorkshop(false)}>Model files</Button>
             <Button size="sm" aria-pressed={workshop} disabled={busy} variant={workshop ? "secondary" : "outline"}
               onClick={() => setWorkshop(true)}>Workshop records</Button>
-          </div>
+          </div>}
           {workshop && !reading && <WorkshopReview key={fileVersion} orgId={orgId} preview={catalog?.workshop} format={catalog?.format} />}
           {!workshop && catalog && <>
-            <p>{catalog.models.length} models · {catalog.format === "json" ? "JSON export" : "Database backup"}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-medium">{formats[catalog.format]} · {catalog.models.length} {catalog.models.length === 1 ? "file" : "files"}</h3>
+              {csv && <Button variant="outline" size="sm" disabled={busy} onClick={() => { reset(); setCatalog(undefined); }}>Change columns</Button>}
+            </div>
+            {!!catalog.skippedRows && <p role="status">Skipped {catalog.skippedRows} invalid records. Check paths, sizes and metadata.</p>}
+            {!!catalog.skippedFields?.length && <details className="rounded-lg border border-border p-3 text-xs">
+              <summary className="cursor-pointer">Fields Hub skips · {catalog.skippedFields.length}</summary>
+              <p className="mt-2 text-muted-foreground [overflow-wrap:anywhere]">{catalog.skippedFields.join(" · ")}</p>
+            </details>}
             {catalog.format === "json" && <p className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
               JSON does not identify removed models. It omits collection membership, IDs and hashes. Review each path before you select it.
             </p>}
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Original folder in Printventory">
-                <Input aria-label="Original folder in Printventory" value={root} disabled={busy} onChange={e => { reset(); setRoot(e.target.value); }} />
-              </Field>
+              {!byHash && <Field label={relative ? "Folder inside the library (optional)" : "Original folder in Printventory"}>
+                <Input aria-label={relative ? "Folder inside the library" : "Original folder in Printventory"}
+                  placeholder={relative ? "Leave blank for the library root" : undefined}
+                  value={root} disabled={busy} onChange={e => { reset(); setRoot(e.target.value); }} />
+              </Field>}
               <Field label="Scanned Hub library">
                 <Select value={library} disabled={busy} onValueChange={v => { reset(); setLibrary(v); }}>
                   <SelectTrigger aria-label="Scanned Hub library"><SelectValue placeholder="Select a library" /></SelectTrigger>
@@ -138,8 +171,10 @@ export function PrintventoryDialog({ orgId, sources, initial, close }: Props) {
                 </Select>
               </Field>
             </div>
-            <p className="text-xs text-muted-foreground">Preview sends relative paths to Hub. It compares paths and available sizes. Matching paths do not prove identical contents.</p>
-            <Button size="sm" variant="outline" disabled={busy || !library || !root} onClick={() => action.mutate("preview")}>Preview matches</Button>
+            <p className="text-xs text-muted-foreground">{byHash
+              ? "Preview sends SHA-256 hashes to Hub. Only unique matches with the same size qualify."
+              : "Preview sends relative paths to Hub. Hub also checks sizes and hashes when available. Review path-only matches carefully."}</p>
+            <Button size="sm" variant="outline" disabled={busy || !library || (printventory && !root)} onClick={() => action.mutate("preview")}>Preview matches</Button>
           </>}
           {!workshop && rows && <>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -164,8 +199,14 @@ export function PrintventoryDialog({ orgId, sources, initial, close }: Props) {
                         if (e.target.checked) next.add(match.id); else next.delete(match.id);
                         setSelected(next);
                       }} />
-                    <span className="min-w-0 flex-1 font-mono">{model.filePath}</span>
-                    <span className={reason ? "text-muted-foreground" : "text-primary"}>{reason ?? (model.size == null ? "Path only" : "Path and size")}</span>
+                    <span className="min-w-0 flex-1 font-mono">{model.filePath}
+                      {match && (match.path !== model.filePath || match.member) && <span className="block text-muted-foreground">
+                        Hub · {match.path}{match.member && " :: " + match.member}
+                      </span>}
+                    </span>
+                    <span className={reason ? "text-muted-foreground" : "text-primary"}>
+                      {reason ?? (model.record.sourceFile?.sha256 ? "SHA-256" : model.size == null ? "Path only" : "Path and size")}
+                    </span>
                   </label>
                   {match && <details className="pl-5">
                     <summary className="cursor-pointer text-muted-foreground">View details · Tags {model.record.tags.length} · Attempts {model.record.printEvents.length}</summary>
@@ -187,7 +228,7 @@ export function PrintventoryDialog({ orgId, sources, initial, close }: Props) {
             <h3 className="font-semibold">Previous imports</h3>
             <p className="text-xs text-muted-foreground">Undo removes only the imported records in that batch.</p>
             {batches.data.map(b => <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span>{b.library} · {b.format} · {b.count} records · {new Date(b.date).toLocaleString()}</span>
+              <span>{b.library} · {formats[b.format as Catalog["format"]] ?? b.format} · {b.count} {b.count === 1 ? "record" : "records"} · {new Date(b.date).toLocaleString()}</span>
               {confirm === b.id && <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm("")}>Cancel</Button>}
               <Button size="sm" variant="outline" disabled={busy}
                 onClick={() => confirm === b.id ? action.mutate("undo") : setConfirm(b.id)}>

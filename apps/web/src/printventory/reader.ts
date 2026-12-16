@@ -1,9 +1,9 @@
 import { backupWorkshop, jsonWorkshop, type WorkshopPreview } from "./workshop-reader.js";
 import type { Database } from "sql.js";
-import { PrintventoryRecordSchema, type PrintventoryRecord } from "@enmesh/shared";
+import { PrintventoryRecordSchema, type ImportApply, type PrintventoryRecord } from "@enmesh/shared";
+import { cleanSource, MAX_MODELS, readMetadata } from "./metadata.js";
 
 export const MAX_BYTES = 128 * 1024 * 1024;
-const MAX_MODELS = 50_000;
 export interface Model {
   filePath: string;
   size?: number;
@@ -11,7 +11,9 @@ export interface Model {
   record: PrintventoryRecord;
 }
 export interface Catalog {
-  format: "backup" | "json";
+  format: ImportApply["format"];
+  skippedFields?: string[];
+  skippedRows?: number;
   models: Model[];
   workshop: WorkshopPreview;
 }
@@ -19,17 +21,8 @@ export interface Catalog {
 function model(raw: unknown, backup: boolean): Model {
   if (!raw || typeof raw !== "object" || !("filePath" in raw) || typeof raw.filePath !== "string"
       || !raw.filePath || raw.filePath.length > 8192) throw Error("Invalid model path");
-  const record = PrintventoryRecordSchema.parse(raw);
-  // Never import a local source path, a URL with credentials or an executable scheme.
-  if (record.source) {
-    try {
-      const url = new URL(record.source);
-      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) throw Error();
-      url.search = "";
-      url.hash = "";
-      record.source = url.href;
-    } catch { record.source = null; }
-  }
+  const record = PrintventoryRecordSchema.parse({ ...raw, sourceFile: undefined });
+  record.source = cleanSource(record.source);
   return {
     filePath: raw.filePath.replaceAll("\\", "/"),
     size: backup && "size" in raw && typeof raw.size === "number" ? raw.size : undefined,
@@ -40,11 +33,13 @@ function model(raw: unknown, backup: boolean): Model {
 
 export function readJson(text: string): Catalog {
   const data: unknown = JSON.parse(text);
-  if (!data || typeof data !== "object" || !("version" in data) || data.version !== "1.0"
-      || !("models" in data) || !Array.isArray(data.models) || data.models.length > MAX_MODELS) {
-    throw Error("Expected a Printventory 1.0 library export");
+  if (!data || typeof data !== "object") throw Error("Invalid catalog");
+  if ("version" in data && data.version === "1.0" && "models" in data &&
+    Array.isArray(data.models) && data.models.length <= MAX_MODELS) {
+    return { format: "json", workshop: jsonWorkshop(data), models: data.models.map(row => model(row, false)) };
   }
-  return { format: "json", workshop: jsonWorkshop(data), models: data.models.map(row => model(row, false)) };
+  if ("export_version" in data || "$schema" in data) return readMetadata(data);
+  throw Error("Unknown catalog");
 }
 
 export function readBackup(db: Database): Catalog {
