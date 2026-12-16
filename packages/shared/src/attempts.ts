@@ -16,6 +16,7 @@ export type Outcome = z.infer<typeof OutcomeSchema>;
 export type Output = z.infer<typeof amount> & { name: string; revision?: string; variant?: string; digest?: string };
 export type Attempt = {
   buildId: string; id: string; queueId: string; fileId: string; plate: string; copies: number;
+  materials?: import("./attempt-materials.js").AttemptMaterials | null;
   number: number; outputs: Output[]; usable: z.infer<typeof amount>[];
   status: "queued" | "printing" | "done" | "failed" | "partial" | "unknown" | "cancelled";
   updatedAt: string; createdAt: string;

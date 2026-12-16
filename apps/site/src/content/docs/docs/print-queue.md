@@ -173,3 +173,32 @@ If you remove a plate during a print, the guide keeps its outcome open.
 Record parts from other sources under On hand outside the queue.
 Hub adds the usable parts from each print you record.
 Print results do not complete assembly steps.
+
+## Track material costs
+
+In the build guide, open Print queue and plate history.
+Record the outcome before you add material.
+For a failed print, include the material that you lost.
+
+1. On the finished attempt, select Record material.
+2. Choose a spool from inventory or enter a name.
+3. Enter the actual grams for all copies, including waste and supports.
+4. If you know the price, enter the price per kilogram and the currency code.
+5. For each additional spool, select Add spool.
+6. Review the amounts before you select Save material.
+
+Leave an unknown amount blank.
+Enter zero only for a known zero.
+You cannot edit the record after you save it.
+If you remove the spool, Hub keeps its name and price.
+Hub does not deduct material from inventory or send changes to Spoolman or FilaMan.
+
+Hub divides the material cost of all finished attempts in the named build by the total number of usable parts.
+A failed print adds cost and yields no parts.
+A partial print adds only the parts that you mark as usable.
+For example, a failed print costs 1 USD and a retry costs 3 USD.
+If the retry yields two usable parts, each part costs 2 USD on average.
+
+If a weight or price is unknown, Hub leaves the total cost unknown.
+Use one currency across the build.
+Hub does not convert currencies.

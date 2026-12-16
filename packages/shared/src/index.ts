@@ -13,6 +13,7 @@ export * from "./studio-offer.js";
 export * from "./draft-plan.js";
 export * from "./build-rules.js";
 export * from "./attempts.js";
+export * from "./attempt-materials.js";
 export * from "./source-changes.js";
 export * from "./resume.js";
 export * from "./slicer-project.js";

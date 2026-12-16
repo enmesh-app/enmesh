@@ -3,9 +3,9 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { hardwareItems } from "./hardware.js";
-import { withHardware, countedPlan, OutcomeSchema, QueueBuildSchema, resolvePlan, type Output } from "@enmesh/shared";
+import { RecordMaterialsSchema, hasOutcome, spoolLabel, withHardware, countedPlan, OutcomeSchema, QueueBuildSchema, resolvePlan, type Output } from "@enmesh/shared";
 import { hasRequiredScopes, type AppVariables } from "../auth/middleware.js";
-import { buildAttempts as attempts, fileEntries, modelSetItems, namedBuilds, printBatches, printQueueItems as queue, withOrgTx } from "../db/index.js";
+import { buildAttempts as attempts, filaments, fileEntries, modelSetItems, namedBuilds, printBatches, printQueueItems as queue, withOrgTx } from "../db/index.js";
 import { availableBytes, visibleFile } from "./file-visibility.js";
 
 export const attemptRoutes = new Hono<{ Variables: AppVariables }>();
@@ -116,5 +116,45 @@ attemptRoutes.post("/:id/guide/:build/outcome", async c => {
   if (result === "missing") return c.json({ error: "Attempt unavailable." }, 404);
   if (result === "stale") return c.json({ error: "Review the latest queue status first." }, 409);
   if (result === "invalid") return c.json({ error: "Enter the usable quantity for each part." }, 400);
+  return c.json(result);
+});
+
+attemptRoutes.post("/:id/guide/:build/materials", async c => {
+  const params = ids.safeParse(c.req.param());
+  const body = RecordMaterialsSchema.safeParse(await c.req.json().catch(() => null));
+  if (!params.success || !body.success) return c.json({ error: "Review the spools, grams and prices." }, 400);
+  const { orgId } = c.get("principal");
+  const { id, build } = params.data;
+  const { attemptId, spools, currency } = body.data;
+  const where = and(group(orgId, id, build), eq(attempts.id, attemptId));
+  const result = await withOrgTx(orgId, async tx => {
+    const [row] = await tx.select().from(attempts).where(where).for("update");
+    if (!row) return "missing";
+    if (!hasOutcome(row)) return "pending";
+    // A retry of the same request must still work after a spool disappears.
+    if (row.materials) {
+      const saved = row.materials;
+      const same = saved.currency === currency && saved.spools.length === spools.length && spools.every((s, i) => {
+        const old = saved.spools[i]!;
+        return s.filamentId === old.filamentId && (s.filamentId !== null || s.name === old.name) &&
+          s.grams === old.grams && s.pricePerKg === old.pricePerKg;
+      });
+      return same ? row : "conflict";
+    }
+    const ids = spools.flatMap(s => s.filamentId ? [s.filamentId] : []);
+    const stock = ids.length ? await tx.select().from(filaments)
+      .where(and(eq(filaments.orgId, orgId), inArray(filaments.id, ids))) : [];
+    if (stock.length !== ids.length) return "missing";
+    const names = new Map(stock.map(s => [s.id, spoolLabel(s)]));
+    const materials = { currency, spools: spools.map(s => ({
+      ...s, name: s.filamentId ? names.get(s.filamentId)! : s.name!,
+    })) };
+    // Keep the print timestamp and inventory balances intact.
+    const [saved] = await tx.update(attempts).set({ materials }).where(where).returning();
+    return saved!;
+  });
+  if (result === "missing") return c.json({ error: "Attempt or spool unavailable." }, 404);
+  if (result === "pending") return c.json({ error: "Record the print outcome first." }, 409);
+  if (result === "conflict") return c.json({ error: "This attempt already has a material record. Refresh the guide." }, 409);
   return c.json(result);
 });

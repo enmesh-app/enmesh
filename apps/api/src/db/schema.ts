@@ -812,6 +812,7 @@ export const buildAttempts = pgTable("build_attempts", {
   plate: text("plate").notNull(),
   copies: integer("copies").notNull(),
   outputs: jsonb("outputs").$type<import("@enmesh/shared").Output[]>().notNull(),
+  materials: jsonb("materials").$type<import("@enmesh/shared").AttemptMaterials>(),
   usable: jsonb("usable").$type<import("@enmesh/shared").Attempt["usable"]>().notNull().default([]),
   status: text("status").$type<import("@enmesh/shared").Attempt["status"]>().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),

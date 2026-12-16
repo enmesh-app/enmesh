@@ -2601,6 +2601,75 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect((await read()).builds[0]?.plan.matches).toEqual([]);
   });
 
+  it("keeps spool snapshots across retries and never writes back to inventory", async () => {
+    const request = async (path: string, data?: object, method = "POST", key = orgAFullKey) =>
+      app.request("/api/v1" + path, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: data ? JSON.stringify(data) : undefined });
+    const stock = async (orgId: string, spoolmanId: number | null) => {
+      const [row] = await withOrgTx(orgId, tx => tx.insert(filaments).values({
+        orgId, brand: "Test", material: "PLA", colorName: "Lake", colorHex: "#123456", remainingGrams: 900,
+        spoolmanId, spoolmanSource: spoolmanId ? "https://inventory.example" : null,
+      }).returning());
+      return row!.id;
+    };
+    const first = await stock(orgAId, 421);
+    const second = await stock(orgAId, null);
+    const foreign = await stock(orgBId, null);
+    const [file] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values({
+      orgId: orgAId, storageSourceId: orgARoSourceId, filename: "cost.stl", relativePath: "cost.stl",
+      format: "stl", category: "model",
+    }).returning());
+    const fileId = file!.id;
+    const model = await (await request("/model-sets", { name: "Costs", fileEntryIds: [fileId] })).json() as { id: string };
+    const guide = "/model-sets/" + model.id + "/guide";
+    const build = crypto.randomUUID();
+    const part = crypto.randomUUID();
+    const plan = { name: "First", baseline: 0, requirements: [{ name: "Clip", id: part, kind: "part", quantity: 2, fileId }] };
+    expect((await request(guide + "/builds", { id: build, revision: 0, plan }, "PUT")).status).toBe(201);
+    const root = guide + "/" + build;
+    const attemptId = crypto.randomUUID();
+    const queued = await request(root + "/queue", { id: attemptId, revision: 1, fileId, copies: 2, plate: "Clips",
+      outputs: [{ part, quantity: 1 }] });
+    const { queueId } = await queued.json() as { queueId: string };
+    const move = async (status: string) =>
+      expect((await request("/print-queue/" + queueId, { status }, "PATCH")).status).toBe(200);
+    const history = async () => ((await (await request(guide, undefined, "GET")).json()) as import("@enmesh/shared").ProjectData).attempts;
+    const spools = [{ filamentId: first, grams: 25, pricePerKg: 20 }, { filamentId: second, grams: 10, pricePerKg: 50 }];
+    const save = (changes = {}, key = orgAFullKey) =>
+      request(root + "/materials", { attemptId, currency: "USD", spools, ...changes }, "POST", key);
+    expect((await save()).status).toBe(409);
+    await move("printing");
+    await move("failed");
+    expect((await save({}, orgAReadKey)).status).toBe(403);
+    expect((await save({}, orgBFullKey)).status).toBe(404);
+    expect((await save({ spools: [{ ...spools[0], filamentId: foreign }] })).status).toBe(404);
+    expect((await save({ spools: [spools[0], spools[0]] })).status).toBe(400);
+    const external = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected inventory request"));
+    try {
+      expect((await Promise.all([save(), save()])).map(r => r.status)).toEqual([200, 200]);
+      expect((await save({ currency: "EUR" })).status).toBe(409);
+      for (const status of ["queued", "printing", "done"]) await move(status);
+      const retry = (await history())[1]!;
+      expect(retry.materials).toBeNull();
+      expect((await save({ attemptId: retry.id, spools: [{ filamentId: first, grams: 100, pricePerKg: 30 }] })).status).toBe(200);
+      await withOrgTx(orgAId, async tx => {
+        const rows = await tx.select().from(filaments).where(inArray(filaments.id, [first, second]));
+        expect(rows.map(s => s.remainingGrams)).toEqual([900, 900]);
+        await tx.delete(filaments).where(inArray(filaments.id, [first, second]));
+      });
+      await request("/print-queue/" + queueId, undefined, "DELETE");
+      expect((await save()).status).toBe(200);
+      const rows = await history();
+      expect(rows[0]!.materials!.spools[0]).toMatchObject({ name: expect.stringContaining("Spoolman #421"), pricePerKg: 20 });
+      const { materialTotals } = await import("@enmesh/shared");
+      expect(materialTotals(rows)).toMatchObject({ grams: 135, cost: 4, usable: 2, perPart: 2 });
+      expect(external).not.toHaveBeenCalled();
+    } finally {
+      external.mockRestore();
+      await withOrgTx(orgBId, tx => tx.delete(filaments).where(eq(filaments.id, foreign)));
+    }
+  });
+
   it("copies only a reviewed revision in the same workspace and project, even with racing writes", async () => {
     const [set, other] = await withOrgTx(orgAId, tx => tx.insert(modelSets).values([
       { orgId: orgAId, name: "Build variants" }, { orgId: orgAId, name: "Other project" },
