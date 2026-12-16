@@ -30,11 +30,15 @@ Enmesh follows [Semantic Versioning 2.0.0](https://semver.org/) with pre-1.0 rul
 
 How `.github/workflows/release.yml` publishes a release:
 
-1. On pushes to `main`, Release Please (`release-please-config.json` and `.release-please-manifest.json`) opens or updates a Release PR (`chore(release): release X.Y.Z`). That PR updates `CHANGELOG.md` and bumps version fields across `package.json`, workspace manifests, `apps/extension/manifest.json`, and `Cargo.toml`.
+1. On each push to `main`, Release Please uses `release-please-config.json` and `.release-please-manifest.json` to open or update the release PR. It updates `CHANGELOG.md`, the package manifests and `apps/extension/manifest.json`. It sets the workspace version in `Cargo.toml` and the `enmesh-geometry-worker` version in `Cargo.lock`.
 2. When a maintainer merges the Release PR into `main`, Release Please creates Git tag `vX.Y.Z` and publishes the GitHub Release notes.
 3. The workflow then builds fresh `linux/amd64` (on `ubuntu-latest`) and `linux/arm64` (on `ubuntu-24.04-arm`) container images with no shared cache.
 4. `docker buildx imagetools create` merges both architectures into multi-arch manifests under `ghcr.io/enmesh-app/enmesh-app` and `ghcr.io/enmesh-app/enmesh-geometry-worker` tagged with `X.Y.Z`, `X.Y`, `X`, `latest`, and `sha-<commit>`.
 5. `actions/attest-build-provenance@v4` attaches SLSA build provenance attestations to every published manifest digest via GitHub OIDC.
+
+The worker tests and both image builds use `--locked` so a mismatch stops the release.
+The lockfile rule selects the worker by name because dependency updates can move it.
+Release Please v5 stores the TOML package name in `name.value`. The rule also accepts a plain `name` string.
 
 ## 4. Docs Site Publishing
 
