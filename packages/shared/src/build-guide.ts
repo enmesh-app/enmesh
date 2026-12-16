@@ -11,6 +11,8 @@ const condition = z.strictObject({
 });
 const base = {
   id: z.uuid(), name: label, evidence: key.optional(), reason: note.default(""),
+  // Preserve the suggestion identity when a maker edits the displayed name.
+  proposalKey: key.optional(),
   when: z.array(condition).max(30).default([]), any: z.boolean().default(false),
 };
 const decision = z.strictObject({

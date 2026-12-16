@@ -170,7 +170,36 @@ Capture does not post to either site.
 
 ## Plan a build
 
-You can also start with a Model Set of local files.
+Open Virtual Model Sets and select Build guide on a Model Set.
+You can use local files, a project from Capture, or both.
+Hub drafts the plan in your browser from the files and sources in the guide.
+It needs no AI service.
+
+1. Under New build, select Draft build plan and enter a name.
+   For an existing build, select Review plan suggestions.
+2. Open Choices to compare formats, sizes and revisions.
+   Similar names do not prove that parts fit together.
+3. Under Parts, open File evidence to see each path.
+   A file on the source site can be missing from Hub.
+4. Compare Hardware and Steps with the original instructions and designer replies.
+   A direct question gives context only.
+5. Select each suggestion that you want to keep.
+   Edit names and alternatives as needed. If a count is missing or sources disagree, enter the quantity yourself.
+6. Open Selected to review your choices. Select Apply selected.
+
+For example, `Print 2 Foot.stl` gives a count for one file.
+If several files share that name, Hub leaves the count open.
+Hub looks for short hardware lists such as `4 M3 screws` and numbered instructions.
+It can miss other wording, so read the sources before you print.
+
+Dismiss hides a suggestion for this review. Back leaves the draft without a save.
+Hub adds only the items you select. It leaves decisions open and adds nothing to the print queue.
+After another capture, review Source changes before you draft again.
+Hub keeps the existing answers, progress, hardware reservations and print history.
+
+### Add an item by hand
+
+To start with an empty plan, enter a name under New build and select Create build.
 Each named build keeps its own parts, choices, supplies, and assembly steps.
 
 1. Under Workbench, select Add item.
