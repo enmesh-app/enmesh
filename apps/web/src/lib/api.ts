@@ -4,7 +4,7 @@ import type {
   WorkshopDirectory, WorkshopSelection,
   ProjectData, ImportBatch, ImportPreview, ImportApply, ImportMatch, PrintventoryRecord,
   Outcome, QueueBuild, Attempt,
-  Build,
+  Build, CopyBuild,
   GcodePreview,
   GcodeRevision,
   LinkGcode,
@@ -664,6 +664,8 @@ export const api = {
   recentBuilds: () => apiFetch<{ items: { id: string; name: string; buildId: string; title: string; activity: string }[] }>(
     "/api/v1/model-sets/recent-builds"),
   guide: (id: string) => apiFetch<ProjectData>(`/api/v1/model-sets/${id}/guide`),
+  copyBuild: (id: string, input: CopyBuild) =>
+    apiFetch<Build>(`/api/v1/model-sets/${id}/guide/copy`, { method: "POST", body: JSON.stringify(input) }),
   queueBuild: (model: string, build: string, input: QueueBuild) =>
     apiFetch<Attempt>(`/api/v1/model-sets/${model}/guide/${build}/queue`, { method: "POST", body: JSON.stringify(input) }),
   buildOutcome: (model: string, build: string, input: Outcome) =>

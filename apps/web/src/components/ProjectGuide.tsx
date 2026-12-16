@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
-import { reviewSources, BuildPlanSchema, type Build, type BuildPlan, type ProjectData, currentSources, type Evidence, type GuideData } from "@enmesh/shared";
+import { reviewSources, BuildPlanSchema, type Build, type BuildPlan, type CopyBuild, type ProjectData, currentSources, type Evidence, type GuideData } from "@enmesh/shared";
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from "@enmesh/ui";
 import { api } from "../lib/api.js";
 
@@ -15,6 +15,7 @@ import { Workbench } from "./guide/Workbench.js";
 import { FeatureComparison } from "./guide/FeatureComparison.js";
 import { Choice, field } from "./guide/fields.js";
 import { PlanReview, type DraftTarget } from "./guide/PlanReview.js";
+import { CopyPlan } from "./guide/CopyPlan.js";
 
 function SourceRow({ entry }: { entry: Evidence }) {
   const { item } = entry;
@@ -69,16 +70,20 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite, buildId }: {
   const [selected, setSelected] = useState(buildId ?? "");
   const [nameInput, setNameInput] = useState("");
   const [draft, setDraft] = useState<DraftTarget>();
+  const [copy, setCopy] = useState<Build>();
   const data = query.data;
   const active = data?.builds.find(b => b.id === selected) ?? data?.builds[0];
   const write = useMutation({
-    mutationFn: (build: Omit<Build, "updatedAt">) => api.saveBuild(id, build),
-    onSuccess: saved => {
+    mutationFn: (build: Omit<Build, "updatedAt"> | CopyBuild) => "sourceId" in build ?
+      api.copyBuild(id, build) : api.saveBuild(id, build),
+    onSuccess: (saved, input) => {
       client.setQueryData<ProjectData>(key, old => old && ({ ...old, builds: [saved, ...old.builds.filter(b => b.id !== saved.id)] }));
       void client.invalidateQueries({ queryKey: ["recent-builds", orgId] });
       setSelected(saved.id);
       setNameInput("");
       setDraft(undefined);
+      setCopy(undefined);
+      if ("sourceId" in input) void client.invalidateQueries({ queryKey: key });
     },
   });
   const review = data && active ? reviewSources(data, active.plan) : undefined;
@@ -99,12 +104,22 @@ export function ProjectGuide({ orgId, id, name, onClose, canWrite, buildId }: {
         </div>
         {draft && canWrite && <PlanReview target={draft} busy={write.isPending}
           cancel={() => { write.reset(); setDraft(undefined); }} save={build => write.mutate(build)} />}
-        <div className={draft && canWrite ? "hidden" : "grid min-h-0 min-w-0 gap-5 overflow-y-auto px-1 pb-1 [overflow-wrap:anywhere]"}>
+        {copy && data && canWrite && <CopyPlan source={copy} files={data.files} busy={write.isPending}
+          cancel={() => { write.reset(); setCopy(undefined); }} save={input => write.mutate(input)} />}
+        <div className={(draft || copy) && canWrite ? "hidden" : "grid min-h-0 min-w-0 gap-5 overflow-y-auto px-1 pb-1 [overflow-wrap:anywhere]"}>
           {query.isLoading && <p role="status">Loading sources…</p>}
           {query.error && <p role="alert">{query.error.message}</p>}
           {current && <>
-            {active && <Choice label="Named build" value={active.id} disabled={write.isPending}
-              options={data!.builds.map(b => [b.id, b.plan.name])} onChange={setSelected} />}
+            {active && <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-0 flex-1 basis-48">
+                <Choice label="Named build" value={active.id} disabled={write.isPending}
+                  options={data!.builds.map(b => [b.id, b.plan.name])} onChange={setSelected} />
+              </div>
+              {canWrite && <Button variant="outline" disabled={write.isPending} onClick={() => {
+                write.reset();
+                setCopy(active);
+              }}>Copy plan</Button>}
+            </div>}
             {active && data && editor && review && <>
               <ResumeCard key={active.id} editor={editor} build={active} attempts={attempts} changes={review.changes.length} />
               {canWrite && <Button variant="outline" disabled={write.isPending} onClick={() =>

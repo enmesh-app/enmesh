@@ -1,4 +1,5 @@
-import { hardwareNeeds, SaveBuildSchema } from "@enmesh/shared";
+import { isDeepStrictEqual } from "node:util";
+import { CopyBuildSchema, copyBuildPlan, hardwareNeeds, SaveBuildSchema } from "@enmesh/shared";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -8,6 +9,46 @@ import { hardwareRequests, guideSources, modelSets, namedBuilds, withOrgTx } fro
 
 export const buildRoutes = new Hono<{ Variables: AppVariables }>();
 export const buildFields = { id: namedBuilds.id, revision: namedBuilds.revision, plan: namedBuilds.plan, updatedAt: namedBuilds.updatedAt };
+
+buildRoutes.post("/:id/guide/copy", bodyLimit({ maxSize: 160_000 }), async c => {
+  const principal = c.get("principal");
+  if (!hasRequiredScopes(principal, ["read", "catalog:read"], "any") ||
+      !hasRequiredScopes(principal, ["write", "catalog:write"], "any")) {
+    return c.json({ error: "Copying a plan requires catalog read and write access." }, 403);
+  }
+  const model = z.uuid().safeParse(c.req.param("id"));
+  const input = CopyBuildSchema.safeParse(await c.req.json().catch(() => null));
+  if (!model.success || !input.success) return c.json({ error: "Review the build name and selections." }, 400);
+  const { orgId } = principal;
+  const modelSetId = model.data;
+  const { id, sourceId, sourceRevision } = input.data;
+  const result = await withOrgTx(orgId, async tx => {
+    // Lock in the same order as a normal save. Never reconstruct the plan
+    // from the browser's preview or silently switch to a newer source.
+    const [set] = await tx.select({ id: modelSets.id }).from(modelSets)
+      .where(and(eq(modelSets.orgId, orgId), eq(modelSets.id, modelSetId))).for("update");
+    if (!set) return "missing";
+    const scope = and(eq(namedBuilds.orgId, orgId), eq(namedBuilds.modelSetId, modelSetId));
+    const [source] = await tx.select(buildFields).from(namedBuilds)
+      .where(and(scope, eq(namedBuilds.id, sourceId))).for("share");
+    if (!source) return "missing";
+    if (source.revision !== sourceRevision) return "stale";
+    const plan = copyBuildPlan(source.plan, input.data);
+    const [created] = await tx.insert(namedBuilds).values({ orgId, modelSetId, id, revision: 1, plan })
+      .onConflictDoNothing().returning(buildFields);
+    if (created) return { build: created, created: true };
+    // A lost response can be retried with the same destination ID. Do not
+    // overwrite a copy that another tab has already changed.
+    const [existing] = await tx.select(buildFields).from(namedBuilds).where(and(scope, eq(namedBuilds.id, id)));
+    if (!existing) return "duplicate";
+    if (existing.revision !== 1 || !isDeepStrictEqual(existing.plan, plan)) return "stale";
+    return { build: existing, created: false };
+  });
+  if (result === "missing") return c.json({ error: "This build is unavailable in this project." }, 404);
+  if (result === "duplicate") return c.json({ error: "Use a different build name." }, 409);
+  if (result === "stale") return c.json({ error: "The build changed. Reopen the guide and review the plan again." }, 409);
+  return c.json(result.build, result.created ? 201 : 200);
+});
 
 buildRoutes.put("/:id/guide/builds", bodyLimit({ maxSize: 1024 * 1024 }), async c => {
   const principal = c.get("principal");

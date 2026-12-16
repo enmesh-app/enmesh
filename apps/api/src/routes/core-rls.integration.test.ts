@@ -2541,6 +2541,11 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect((await append()).status).toBe(200);
     expect((await append()).status).toBe(409);
     expect((await readGuide()).builds[0]?.plan.decisions).toMatchObject([{ answers: [], proposalKey: "choice:foot" }]);
+    const variant = { id: crypto.randomUUID(), name: "Green", sourceId: build.id, sourceRevision: 2,
+      keepAnswers: [], keepReasons: [] };
+    expect((await call(guide + "/copy", variant)).status).toBe(201);
+    expect((await readGuide()).builds.find(b => b.id === variant.id)?.plan.requirements)
+      .toMatchObject([{ id: requirementId, quantity: 9, have: 0 }]);
     expect(await read()).toEqual(inventory);
     const release = { action: "release", requestId: inventory.items[0]!.requests[0]!.id };
     expect((await call("hardware", release, orgBFullKey)).status).toBe(409);
@@ -2594,6 +2599,46 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     ]);
     expect((await submit(first, "Kitchen", 2, { matches: [] })).status).toBe(200);
     expect((await read()).builds[0]?.plan.matches).toEqual([]);
+  });
+
+  it("copies only a reviewed revision in the same workspace and project, even with racing writes", async () => {
+    const [set, other] = await withOrgTx(orgAId, tx => tx.insert(modelSets).values([
+      { orgId: orgAId, name: "Build variants" }, { orgId: orgAId, name: "Other project" },
+    ]).returning());
+    const call = (action: string, body: object, key = orgAFullKey, project = set!.id) =>
+      app.request("/api/v1/model-sets/" + project + "/guide/" + action, {
+        method: action === "builds" ? "PUT" : "POST", headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const choice = crypto.randomUUID(), sourceId = crypto.randomUUID();
+    const plan = { name: "First", baseline: 0, notes: "On my desk", decisions: [
+      { id: choice, name: "Size", kind: "one", options: ["S", "M"], answers: ["M"], reason: "Stock" },
+    ] };
+    expect((await call("builds", { id: sourceId, revision: 0, plan })).status).toBe(201);
+    const input = { id: crypto.randomUUID(), sourceId, sourceRevision: 1, name: "Second", keepAnswers: [choice], keepReasons: [] };
+    expect((await call("copy", input, orgAReadKey)).status).toBe(403);
+    expect((await call("copy", input, orgBFullKey)).status).toBe(404);
+    expect((await call("copy", input, orgAFullKey, other!.id)).status).toBe(404);
+    expect((await call("copy", { ...input, id: sourceId })).status).toBe(400);
+    expect((await call("copy", { ...input, plan })).status).toBe(400);
+    const pair = await Promise.all([call("copy", input), call("copy", input)]);
+    expect(pair.map(r => r.status).sort()).toEqual([200, 201]);
+    const saved = await pair[0]!.json() as import("@enmesh/shared").Build;
+    expect(await pair[1]!.json()).toEqual(saved);
+    expect(saved).toMatchObject({ id: input.id, revision: 1, plan: { name: "Second", notes: "",
+      decisions: [{ answers: ["M"], reason: "" }] } });
+    expect((await call("copy", { ...input, id: crypto.randomUUID(), name: "second" })).status).toBe(409);
+    expect((await call("copy", { ...input, keepAnswers: [] })).status).toBe(409);
+    expect((await call("builds", { id: saved.id, revision: 1, plan: { ...saved.plan, notes: "Edited" } })).status).toBe(200);
+    expect((await call("copy", input)).status).toBe(409);
+    const third = { ...input, id: crypto.randomUUID(), name: "Third" };
+    const [edit, copy] = await Promise.all([
+      call("builds", { id: sourceId, revision: 1, plan: { ...plan, decisions: [] } }), call("copy", third),
+    ]);
+    expect(edit.status).toBe(200);
+    expect([201, 409]).toContain(copy.status);
+    if (copy.status === 201) expect(await copy.json()).toMatchObject({ plan: { decisions: [{ answers: ["M"] }] } });
+    expect((await call("copy", { ...third, id: crypto.randomUUID(), name: "Stale" })).status).toBe(409);
   });
 
   it("keeps build guide attempts separate, counts partial plates once and never calls a printer", async () => {
@@ -2663,6 +2708,16 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       const lost = await (await call(guide, undefined, "GET")).json() as import("@enmesh/shared").ProjectData;
       expect(lost.attempts.at(-1)?.status).toBe("unknown");
       expect(lost.builds[0]!.plan.studioReviews).toEqual(studioReviews);
+      const copy = { id: crypto.randomUUID(), name: "Garage", sourceId: build, sourceRevision: 2, keepAnswers: [], keepReasons: [] };
+      const before = await (await call("/print-queue", undefined, "GET")).json();
+      expect((await call(guide + "/copy", copy)).status).toBe(201);
+      const reopened = await (await call(guide, undefined, "GET")).json() as import("@enmesh/shared").ProjectData;
+      expect(reopened.attempts).toEqual(lost.attempts);
+      expect(reopened.builds.find(b => b.id === build)).toEqual(lost.builds[0]);
+      const variant = reopened.builds.find(b => b.id === copy.id)!.plan;
+      expect(variant.studioReviews).toBeUndefined();
+      expect(variant.requirements.map(r => r.have)).toEqual([0, 0, 0, 0]);
+      expect(await (await call("/print-queue", undefined, "GET")).json()).toEqual(before);
       expect(countedPlan(lost.builds[0]!.plan, lost.attempts).requirements.map(r => r.have)).toEqual([4, 1, 0, 0]);
       expect((await call(root + "/outcome", { attemptId: another.id, status: "failed" })).status).toBe(200);
       expect(external).not.toHaveBeenCalled();

@@ -184,6 +184,15 @@ try {
     await click("Review plan suggestions");
     assert.equal(await dialog.getByLabel("Include Fit the panel.").count(), 0);
     await click("Back");
+    const beforeCopy = requests.length;
+    await click("Copy plan");
+    await fill("New build name", "Plan preview");
+    await dialog.getByLabel("Keep answer for Location").uncheck();
+    await dialog.getByText("Review items and steps").click();
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await click("Back");
+    assert.equal(requests.length, beforeCopy);
+    assert.equal(builds.length, 1);
     await dialog.getByText("New build", { exact: true }).click();
     await fill("Build name", "Second build");
     await click("Create build");
