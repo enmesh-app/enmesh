@@ -20,7 +20,7 @@
     "@modelcontextprotocol/server": "^2.5.0",
     "better-auth": "^1.7.30",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.7.4",
+    "hono": "^5.0.3",
     "mqtt-packet": "^9.0.2",
     "pg": "^8.14.0",
     "sharp": "0.35.6",
