@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.12](https://github.com/enmesh-app/enmesh/compare/v0.1.11...v0.1.12) (2026-12-17)
+
+
+### Features
+
+* **hub:** review imports from PrintStash, Manyfold and CSV ([#201](https://github.com/enmesh-app/enmesh/issues/201)) ([6edada4](https://github.com/enmesh-app/enmesh/commit/6edada4a950b8abac8d7e7aec9a5c69ddc4a2553))
+
+
+### Bug Fixes
+
+* **import:** update the CSV parser and test duplicate columns ([#203](https://github.com/enmesh-app/enmesh/issues/203)) ([dbc15f2](https://github.com/enmesh-app/enmesh/commit/dbc15f238243cbdc1c09c5e290d7186ed8649ab7))
+
 ## [0.1.11](https://github.com/enmesh-app/enmesh/compare/v0.1.10...v0.1.11) (2026-12-16)
 
 
