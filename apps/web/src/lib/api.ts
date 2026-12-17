@@ -251,6 +251,10 @@ export interface ModelSetDto {
   creatorName: string | null;
   coverThumbnailKey: string | null;
   sourceUrl: string | null;
+  patreonPostDate?: string | null;
+  linkedModelSetId?: string | null;
+  linkedModelSet?: { id: string; name: string } | null;
+  linkedPatreonBonuses?: Array<{ id: string; name: string }>;
   licenseSpdx: string;
   usageRights: UsageRightsStatus;
   rightsHolder: string | null;

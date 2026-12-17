@@ -163,7 +163,9 @@ export async function requireAuth(c: Context<{ Variables: AppVariables }>, next:
       const path = c.req.path;
       const isCaptureRequest =
         (path === "/api/v1/auth/me" && c.req.method === "GET") ||
-        (path === "/api/v1/storage/captures/projects" && c.req.method === "POST" &&
+        ((path === "/api/v1/storage/captures/projects" ||
+          path === "/api/v1/storage/captures/patreon/status" ||
+          path === "/api/v1/storage/captures/patreon/link") && c.req.method === "POST" &&
           scopes.includes(CAPTURE_PROJECTS_SCOPE)) ||
         (path === "/api/v1/storage/upload" && c.req.method === "POST") ||
         (/^\/api\/v1\/storage\/upload\/[A-Za-z0-9_-]{24}$/.test(path) &&

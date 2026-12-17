@@ -146,8 +146,25 @@ modelSetRoutes.get("/", async (c) => {
 
     const stats = new Map((setIds.length ? await printStatsByModelSet(tx, orgId, setIds) : [])
       .map(({ id, ...counts }) => [id, counts]));
+    const linked = setIds.length ? await tx.select({
+      id: modelSets.id, name: modelSets.name, linkedModelSetId: modelSets.linkedModelSetId,
+    }).from(modelSets).where(and(eq(modelSets.orgId, orgId),
+      inArray(modelSets.linkedModelSetId, setIds))) : [];
+    const incoming = new Map<string, Array<{ id: string; name: string }>>();
+    for (const row of linked) {
+      if (!row.linkedModelSetId) continue;
+      incoming.set(row.linkedModelSetId, [...(incoming.get(row.linkedModelSetId) ?? []),
+        { id: row.id, name: row.name }]);
+    }
+    const outgoing = new Map((rows.some(row => row.modelSet.linkedModelSetId)
+      ? await tx.select({ id: modelSets.id, name: modelSets.name }).from(modelSets)
+        .where(and(eq(modelSets.orgId, orgId), inArray(modelSets.id,
+          rows.flatMap(row => row.modelSet.linkedModelSetId ? [row.modelSet.linkedModelSetId] : []))))
+      : []).map(row => [row.id, row]));
     const items = rows.map(({ modelSet, creatorName }) => ({
       ...modelSet,
+      linkedModelSet: modelSet.linkedModelSetId ? outgoing.get(modelSet.linkedModelSetId) ?? null : null,
+      linkedPatreonBonuses: incoming.get(modelSet.id) ?? [],
       creatorName: creatorName ?? null,
       itemCount: itemCounts.get(modelSet.id) ?? 0,
       printStats: stats.get(modelSet.id),

@@ -729,11 +729,28 @@ export const CaptureMetadataSchema = z.object({
   modelSetId: z.uuid().toLowerCase().optional(),
   name: z.string().trim().min(1).max(200),
   creatorName: z.string().trim().min(1).max(160).optional(),
+  patreonPostDate: z.iso.date().optional(),
+  linkedModelSetId: z.uuid().optional(),
   sourceUrl: z.string().url().max(2048).refine(value => /^https?:\/\//i.test(value)).optional(),
   usageRights: UsageRightsStatusSchema.default("unverified"),
   rightsHolder: z.string().trim().min(1).max(200).optional(),
   licenseSpdx: z.string().trim().min(1).max(64).default("UNKNOWN"),
 }).strict();
+export const PatreonLinkSchema = z.strictObject({
+  postId: z.string().regex(/^[1-9]\d{0,23}$/),
+  linkedModelSetId: z.uuid(),
+});
+export const PatreonCaptureStatusQuery = z.strictObject({
+  postIds: z.array(z.string().regex(/^[1-9]\d{0,23}$/)).max(100),
+});
+export const PatreonStatusResults = z.strictObject({
+  items: z.array(z.strictObject({
+    postId: z.string().regex(/^[1-9]\d{0,23}$/),
+    id: z.uuid(),
+    name: z.string(),
+    linkedModelSetId: z.uuid().optional(),
+  })).max(100),
+});
 export const CompleteCaptureSchema = CaptureMetadataSchema.extend({
   uploadId: CaptureUploadIdSchema,
   coverUploadId: CaptureUploadIdSchema.optional(),

@@ -404,6 +404,8 @@ export const modelSets = pgTable(
     creatorId: uuid("creator_id").references(() => creators.id, { onDelete: "set null" }),
     coverThumbnailKey: text("cover_thumbnail_key"),
     sourceUrl: text("source_url"),
+    patreonPostDate: text("patreon_post_date"),
+    linkedModelSetId: uuid("linked_model_set_id"),
     licenseSpdx: text("license_spdx").notNull().default("UNKNOWN"),
     usageRights: text("usage_rights").notNull().default("unverified"),
     rightsHolder: text("rights_holder"),

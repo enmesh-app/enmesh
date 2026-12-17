@@ -101,6 +101,23 @@ it("uses browser credentials for downloads without sending the Hub API key", asy
   );
 });
 
+it("rejects a split sign-in form and an expired attachment without revealing the link", async () => {
+  const url = new URL("https://www.patreon.com/file?h=private");
+  const stream = new ReadableStream({
+    start(controller) {
+      for (const chunk of ["\uFEFF <!-- Please log in --> <ht", "ml><form>Login</form></html>"]) {
+        controller.enqueue(new TextEncoder().encode(chunk));
+      }
+      controller.close();
+    },
+  });
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(new Response(stream, { headers: { "Content-Type": "application/octet-stream" } }))
+    .mockResolvedValueOnce(new Response("", { status: 410 })));
+  await expect(downloadFile(url, 1024, "post.zip")).rejects.toThrow("returned a web page");
+  await expect(downloadFile(url, 1024, "post.zip")).rejects.toThrow(/^The site denied access \(HTTP 410\)\. Sign in again or select a local file\. Earlier saves are safe\.$/);
+});
+
 it("stops an oversized download without creating an upload and rejects an expired login page", async () => {
   const url = new URL("https://files.example.test/model.stl");
   const fetcher = vi.fn<typeof fetch>()

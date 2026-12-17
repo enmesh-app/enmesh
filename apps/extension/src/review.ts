@@ -133,6 +133,9 @@ load.addEventListener("click", async () => {
 
 export function startReview(source: SourcePage) {
   const choices = document.getElementById("file-choices")!;
+  pageChoices.length = 0;
+  choices.replaceChildren();
+  field("page-files").hidden = true;
   const links = source.downloads ?? [];
   if (links.length) {
     download.value = "";

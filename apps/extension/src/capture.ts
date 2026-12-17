@@ -11,6 +11,8 @@ import {
 import { inferCaptureLicense } from "./extractors/licensing.js";
 import { errorText, requiredOrigins, transferFiles, type Batch } from "./transfers.js";
 import { refreshReview, selectedFiles, showFiles, startReview } from "./review.js";
+import { browsePatreon, linkedRelease } from "./patreon-review.js";
+import type { PatreonPost } from "./extractors/patreon.js";
 import "./capture.css";
 
 const connectionsKey = "connections";
@@ -29,6 +31,8 @@ let connections: Connection[] = [];
 let busy = false;
 let sourceCandidates: SourcePage["candidates"];
 let pending: Batch | undefined;
+let patreon: ReturnType<typeof browsePatreon> | undefined;
+let currentPost: PatreonPost | undefined;
 const submit = byId<HTMLButtonElement>("capture-button");
 const edit = byId<HTMLButtonElement>("start-over");
 const fieldset = captureForm.querySelector("fieldset")!;
@@ -113,6 +117,7 @@ search.addEventListener("submit", async event => {
   }
 });
 async function showGuide() {
+  if (patreon) return;
   const project = projectKey(sourceField.value);
   byId("guide-panel").hidden = !guide || !workspace.value || projectKey(guide.url) !== project;
   chooseProject.hidden = !project;
@@ -183,6 +188,7 @@ function render(selection?: string) {
   showManagement(false);
   captureForm.hidden = !paired;
   resetTransfer();
+  patreon?.workspace(connections.find(candidate => connectionId(candidate) === workspace.value));
   void showGuide();
   pairForm.hidden = paired;
   byId("cancel-pair").hidden = !paired;
@@ -273,6 +279,7 @@ byId("cancel-pair").addEventListener("click", () => {
 workspace.addEventListener("change", () => {
   showManagement(false);
   resetTransfer();
+  patreon?.workspace(connections.find(candidate => connectionId(candidate) === workspace.value));
   void showGuide();
   void browser.storage.local.set({ [selectionKey]: workspace.value });
 });
@@ -303,19 +310,23 @@ edit.addEventListener("click", () => {
   showFiles(true);
 });
 
-function prepareBatch(): Batch {
+function prepareBatch(connection: Connection): Batch {
+  if (patreon && (!currentPost || currentPost.locked)) throw new Error("Choose an accessible Patreon post.");
   const files = selectedFiles().map(choice => ({ ...choice }));
   if (!files.length) {
     showFiles(true);
-    throw new Error("Choose a page file, a local file or a download URL.");
+    throw new Error(patreon ? "Choose an attachment or a local file."
+      : "Choose a page file, a local file or a download URL.");
   }
   const single = files.length === 1 ? files[0]!.source : undefined;
-  const sourceUrl = safeSource(sourceField.value) ??
+  const sourceUrl = currentPost?.url ?? safeSource(sourceField.value) ??
     (single instanceof URL ? safeSource(single.href) : undefined);
   const modelSetId = target.value.trim() || undefined;
   // Validate all metadata before requesting site access or starting a transfer.
   const parsed = CaptureMetadataSchema.safeParse({
     modelSetId, sourceUrl,
+    patreonPostDate: currentPost ? input("patreon-date").value || undefined : undefined,
+    linkedModelSetId: currentPost ? linkedRelease(connection) : undefined,
     batchId: !modelSetId && files.length > 1 ? crypto.randomUUID() : undefined,
     name: input("model-name").value,
     creatorName: input("creator").value.trim() || undefined,
@@ -341,7 +352,8 @@ captureForm.addEventListener("submit", async event => {
   fieldset.disabled = submit.disabled = edit.disabled = pairButton.disabled = true;
   workspace.disabled = forgetButton.disabled = addButton.disabled = manage.disabled = true;
   try {
-    const batch = pending ?? prepareBatch();
+    const batch = pending ?? prepareBatch(connection);
+    patreon?.busy(true);
     await allowOrigins(requiredOrigins(batch));
     pending = batch;
     showFiles(false);
@@ -366,7 +378,9 @@ captureForm.addEventListener("submit", async event => {
       result.href = modelUrl.href;
       result.hidden = false;
       const { sourceUrl, name } = batch.metadata;
-      if (sourceUrl && projectKey(sourceUrl)) {
+      if (patreon) {
+        patreon.saved(batch.destination, name, batch.metadata.linkedModelSetId);
+      } else if (sourceUrl && projectKey(sourceUrl)) {
         const saved = { id: batch.destination, name: projectName || name };
         selectProject(saved.id, saved.name);
         await browser.storage.local.set({ [targetKey(workspace.value, sourceUrl)]: saved }).catch(() => {});
@@ -376,6 +390,7 @@ captureForm.addEventListener("submit", async event => {
     setStatus("capture-status", errorText(error), true);
   } finally {
     busy = false;
+    patreon?.busy(false);
     fieldset.disabled = !!pending;
     edit.hidden = !pending;
     pairButton.disabled = edit.disabled = workspace.disabled = forgetButton.disabled = addButton.disabled = manage.disabled = false;
@@ -400,6 +415,11 @@ async function initialize() {
   const source = (valid ? (await browser.storage.session.get(id))[id] : undefined) as SourcePage | undefined;
   if (valid) await browser.storage.session.remove(id);
   if (!source) return startReview({});
+  if (source.patreon) {
+    patreon = browsePatreon(source.patreon, reviewPost);
+    patreon.workspace(connections.find(candidate => connectionId(candidate) === workspace.value));
+    return;
+  }
   const pages = source.sections ?? (source.guide ? [source.guide] : []);
   function preview(index: number) {
     guide = pages[index];
@@ -421,6 +441,30 @@ async function initialize() {
     picker.addEventListener("change", () => preview(picker.selectedIndex));
     preview(0);
   }
+  showSource(source);
+}
+
+function reviewPost(post?: PatreonPost) {
+  currentPost = post;
+  resetMatches();
+  captureForm.hidden = !workspace.value || !post || post.locked;
+  captureForm.reset();
+  resetTransfer();
+  byId("destination").hidden = true;
+  byId("patreon-details").hidden = false;
+  byId("download-label").hidden = true;
+  sourceField.readOnly = true;
+  input("patreon-date").value = post?.date ?? "";
+  // Clear the prior post's choices, rights and staged transfer on every switch.
+  showSource(post && !post.locked ? {
+    title: post.title, creator: post.creator, url: post.url,
+    downloads: post.files.map(file => file.url),
+    fileHints: post.files.map(({ name, size }) => ({ name, size })),
+    licenses: post.licenses, merchantLabels: post.merchantLabels,
+  } : {});
+}
+
+function showSource(source: SourcePage) {
   sourceCandidates = source.candidates;
   input("model-name").value = (source.title ?? "").slice(0, 200);
   sourceField.value = source.url ?? guide?.url ?? "";

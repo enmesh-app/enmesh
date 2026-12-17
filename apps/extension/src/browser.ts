@@ -1,4 +1,5 @@
 import type { CaptureCandidates, GuideSource } from "@enmesh/shared";
+import type { PatreonPage } from "./extractors/patreon.js";
 
 interface ExtensionStorage {
   get(key: string): Promise<Record<string, unknown>>;
@@ -8,6 +9,7 @@ interface ExtensionStorage {
 }
 
 export interface SourcePage {
+  patreon?: PatreonPage;
   guide?: GuideSource;
   sections?: GuideSource[];
   title?: string;
