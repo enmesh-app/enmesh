@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.13](https://github.com/enmesh-app/enmesh/compare/v0.1.12...v0.1.13) (2026-12-17)
+
+### Library and file handling
+
+* When you relink a library, Hub indexes files once per batch. The same checks and undo steps still apply. [#179](https://github.com/enmesh-app/enmesh/pull/179)
+* The geometry worker preserves spaces and XML references in file names. It retries interrupted reads during file hashing. This release also updates Hub and worker dependencies. [#206](https://github.com/enmesh-app/enmesh/pull/206)
+
+### Maintenance
+
+* The Rust worker passes strict Clippy and formatting checks. New tests cover incomplete GLB triangles and files with several Rhino previews. [#207](https://github.com/enmesh-app/enmesh/pull/207)
+
 ## [0.1.12](https://github.com/enmesh-app/enmesh/compare/v0.1.11...v0.1.12) (2026-12-17)
 
 
