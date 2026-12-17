@@ -11,6 +11,89 @@ beforeEach(() => {
 });
 
 describe("Capture page extractors", () => {
+  const cc = "https://creativecommons.org/licenses/";
+  const personal = { usageRights: "personal_only", licenseSpdx: "CC-BY-NC-4.0" };
+  const unknown = { usageRights: "unverified", licenseSpdx: "UNKNOWN" };
+
+  it.each(["", "/files"])("reads the Printables model instead of its remix parent on /model/123%s", suffix => {
+    document.head.innerHTML = '<title>Adapter by Mira | Download free STL model | Printables.com</title>' +
+      '<meta property="og:title" content="Adapter by Mira | Printables.com">';
+    document.body.innerHTML = `
+      <div data-testid="model-detail-header"><h1>Adapter - Mk. 2</h1></div>
+      <div class="detail-content"><div class="user-info">
+        <a class="user-card" data-testid="user-card" href="/@mira">
+          <div>23</div><div class="name-and-handle"><div class="name"><span>Mira</span></div>
+            <div class="handle">@mira</div></div>
+        </a>
+      </div></div>
+      <div class="tab-content"><div class="match-editor-width" ${suffix ? 'data-testid="model-files"' : ""}>
+        <div class="parent-models"><a href="/@other" rel="author">Other</a>
+          <a rel="license" href="${cc}by/4.0/">CC-BY-4.0</a></div>
+        <h2>License</h2><p>
+          <a rel="license" href="http://creativecommons.org/licenses/by-nc/4.0/"><img alt="License"></a>
+          <a rel="license" href="http://creativecommons.org/licenses/by-nc/4.0/">Creative Commons</a>
+        </p>
+      </div></div>`;
+    const page = extractPage(selectorsForPage(new URL("https://www.printables.com/model/123" + suffix)));
+    expect(page).toMatchObject({ title: "Adapter - Mk. 2", creator: "Mira" });
+    expect(page.candidates?.creators).toEqual([{ value: "Mira", source: "site_creator" }]);
+    expect(inferCaptureLicense(page.licenses!)).toEqual(personal);
+  });
+
+  it("uses the MakerWorld header and license panel, ignoring profiles, comments and recommendations", () => {
+    document.head.innerHTML = '<title>Case (XL) - Free 3D Print Model - MakerWorld</title>';
+    document.body.innerHTML = `<main>
+      <div class="js-comment-and-rating"><a href="/en/@other" itemprop="author">Commenter</a>
+        <a rel="license" href="${cc}by/4.0/">CC-BY-4.0</a></div>
+      <div class="profile-module-box"><a href="/en/@profile">Profile author</a></div>
+      <div class="design-content-v2">
+        <div class="design-detail-header"><div class="title-for-share translated-text">Case (XL)</div>
+          <div class="person-wrap"><a class="user_link" href="/en/@maker">Maker</a></div></div>
+        <div class="module-box-group"><div class="MuiBox-root"><h3>License</h3>
+          <div><div><a href="${cc}by-nc/4.0/">Creative Commons Attribution-Noncommercial</a></div></div></div>
+          <div class="MuiBox-root"><h3>Ideas for you</h3><div><a href="${cc}by/4.0/">Other</a></div></div>
+        </div>
+      </div></main>`;
+    const page = extractPage(selectorsForPage(new URL("https://makerworld.com/en/models/123")));
+    expect(page).toMatchObject({ title: "Case (XL)", creator: "Maker" });
+    expect(page.candidates?.creators).toEqual([{ value: "Maker", source: "site_creator" }]);
+    expect(inferCaptureLicense(page.licenses!)).toEqual(personal);
+  });
+
+  it("only takes a MakerWorld license from the model that owns the heading", () => {
+    const panel = (code: string) => `<div class="module-box-group"><div class="MuiBox-root">
+      <h3>License</h3><div><a href="${cc}${code}/4.0/">Creative Commons</a></div>
+    </div></div>`;
+    const read = () => extractPage(selectorsForPage(new URL("https://makerworld.com/en/models/123")));
+    document.body.innerHTML = `<main>
+      <div class="design-content-v2">
+        <div class="design-detail-header"><div class="title-for-share">Case</div></div>
+        <div class="tab-anchor"><h3>Ideas for you</h3>${panel("by")}</div>
+      </div>
+      <div class="design-content-v2">${panel("by")}</div>
+    </main>`;
+    expect(inferCaptureLicense(read().licenses!)).toEqual(unknown);
+    document.querySelector(".design-content-v2")!.insertAdjacentHTML("beforeend", panel("by-nc"));
+    expect(inferCaptureLicense(read().licenses!)).toEqual(personal);
+  });
+
+  it.each(["https://www.printables.com/model/123", "https://makerworld.com/en/models/123"])(
+    "leaves missing or conflicting evidence open for review on %s", url => {
+      const read = () => extractPage(selectorsForPage(new URL(url)));
+      document.body.innerHTML = `<main><h1>Stand</h1>
+        <section><a href="/@other" rel="author">Another maker</a>
+          <a rel="license" href="${cc}by-nc/4.0/">Personal</a></section>
+        <aside><a href="/en/@other">Related maker</a></aside>
+      </main>`;
+      expect(read().creator).toBeUndefined();
+      expect(inferCaptureLicense(read().licenses!)).toEqual(unknown);
+      document.querySelector("main")!.insertAdjacentHTML("beforeend",
+        `<a rel="license" href="${cc}by-nc/4.0/"></a><a rel="license" href="${cc}by/4.0/"></a>`);
+      expect(read().licenses).toHaveLength(2);
+      expect(inferCaptureLicense(read().licenses!)).toEqual(unknown);
+    },
+  );
+
   it("reads MyMiniFactory model details and identifies its authenticated file picker", () => {
     document.head.innerHTML = '<meta property="og:image" content="https://example.test/beetle.png">';
     document.body.innerHTML = `

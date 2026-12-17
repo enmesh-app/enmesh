@@ -67,10 +67,14 @@ export function readMakerWorld(expected: string): GuideSource[] {
     const details = card.firstElementChild?.lastElementChild;
     const title = textOf(details?.firstElementChild);
     if (!title || title.length > 4000) continue;
-    const role = details?.lastElementChild?.lastElementChild;
-    const designer = textOf(role) === "Designer" && role?.previousElementSibling?.matches("span");
-    const authorRole = designer ? "designer" :
-      role?.matches("span") && role.previousElementSibling?.matches("img") ? "contributor" : "unknown";
+    // The author line follows the metrics; the final section lists materials.
+    // Do not mistake a material label for a role or infer a role without an author.
+    const byline = details?.children[2];
+    const parts = byline ? [...byline.children] : [];
+    const hasAuthor = parts[0]?.matches("img") && parts[1]?.matches("span") && !!textOf(parts[1]);
+    const badges = hasAuthor ? parts.slice(2).map(part => textOf(part)) : [];
+    const authorRole = badges.length === 1 && badges[0] === "Designer" ? "designer" :
+      badges.length === 0 && hasAuthor ? "contributor" : "unknown";
     const plates = [...card.querySelectorAll("span")].map(span => textOf(span).match(/^(\d{1,4}) plates?$/i)?.[1]).find(Boolean);
     const profileId = card.getAttribute("data-profile-id")?.match(/^\d{1,24}$/)?.[0];
     // A selection hash belongs only to the active card. Do not use it to identify other profiles.

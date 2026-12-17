@@ -1,8 +1,11 @@
 export interface PageSelectors {
+  // These sites also show other models, authors and licenses on the same page.
+  model?: { title: string; creator: string; licenses: string; licensePanel?: string };
   title?: string;
   creator?: string;
   attachmentLinks?: string;
   downloadControl?: string;
+  primaryAction?: string;
   licenses?: string;
   merchant?: { title: string; labels: string };
 }
@@ -11,17 +14,26 @@ const sites: Array<{ hosts: string[]; path?: RegExp; merchantPath?: RegExp; sele
   {
     hosts: ["printables.com"],
     selectors: {
-      title: '[data-testid="print-detail-title"], main h1',
-      creator: 'main [itemprop="author"], main a[href^="/@"]',
-      licenses: 'main [data-testid="license"], main a[href*="creativecommons.org/licenses/"]',
+      model: {
+        title: '[data-testid="model-detail-header"] h1, [data-testid="print-detail-title"]',
+        creator: '.detail-content .user-info a.user-card .name-and-handle .name, [data-testid="print-detail-title"] + a[href^="/@"]',
+        licenses: '.tab-content > .match-editor-width > h2 + p > a[rel~="license"], main > [data-testid="license"], main > [data-testid="license"] a[href]',
+      },
+      downloadControl: '.detail-content .checkout-buttons button[data-testid="show-download-files"], [data-testid="model-files"] .download-item button[data-testid="download-file"]',
     },
   },
   {
     hosts: ["makerworld.com"],
     selectors: {
-      title: '[data-testid="model-title"], main h1',
-      creator: 'main [itemprop="author"], main a[href*="/@"]',
-      licenses: 'main [data-testid="model-license"], main a[href*="/license/"]',
+      model: {
+        title: '.design-detail-header .title-for-share, [data-testid="model-title"]',
+        creator: '.design-detail-header .person-wrap a.user_link, [data-testid="model-title"] + a[href*="/@"]',
+        licenses: 'main > [data-testid="model-license"], main > [data-testid="model-license"] a[href]',
+        licensePanel: '.module-box-group > .MuiBox-root > h3:first-child',
+      },
+      // The menu stays available when the default action opens the slicer.
+      downloadControl: '.profile-module-box .primaryButton + .icon-box',
+      primaryAction: '.profile-module-box .primaryButton',
     },
   },
   {

@@ -6,8 +6,9 @@ import { readMakerWorld } from "./makerworld.js";
 
 const url = "https://makerworld.com/en/models/123-example";
 const person = (id: string) => '<div class="person-wrap"><a class="user_link" href="/en/@' + id + '">Same name</a></div>';
-const card = (title: string, role = "", count = 3) => '<div class="bordered"><div><div><div>' + title +
-  '</div><span>' + count + ' Plates</span><div><img><span>Designer</span>' + role + '</div></div></div></div>';
+const card = (title: string, role = "", count = 3) => '<div class="bordered"><div><div>preview</div><div><div>' + title +
+  '</div><div><span>' + count + ' Plates</span></div><div><img><span>Profile author</span>' + role +
+  '</div><div></div><div><div>PETG 1469 g</div></div></div></div></div>';
 const reply = (who: string, text: string, child = true) => '<div class="' + (child ? "reply_item" : "") + '">' +
   person(who) + '<div><div><div>' + text + '</div></div><div><div class="leftTime">2026-01-05 12:00</div></div></div></div>';
 function read(markup: string) {
@@ -46,6 +47,22 @@ it("separates profiles, parts and the designer without relying on display names 
   const updated = read('<div class="profile-module-box"><h4>Print Files (2)</h4>' + card("Fixed clearance v5", "", 4) + '</div>')[1]!;
   data.records.push({ version: 5, capturedAt: "2026-12-15", source: updated });
   expect(reviewSources(data, plan).changes).toMatchObject([{ after: { item: { kind: "profile", plateCount: 4 } } }]);
+});
+
+it("reads the profile author line rather than materials or other Designer labels", () => {
+  const designer = card("Designer profile", "<span>Designer</span>");
+  const ambiguous = card("Ambiguous profile", "<span>Designer</span><span>Other role</span>");
+  const materialLabel = card("Material label").replace("PETG 1469 g", "Designer");
+  const missingAuthor = card("Missing author", "<span>Designer</span>")
+    .replace("<img><span>Profile author</span>", "<span>Profile author</span>");
+  const pages = read('<div class="profile-module-box"><h4>Print Files (4)</h4>' +
+    designer + ambiguous + materialLabel + missingAuthor + '</div>');
+  expect(pages[1]).toMatchObject({ coverage: "complete", items: [
+    { text: "Designer profile", authorRole: "designer" },
+    { text: "Ambiguous profile", authorRole: "unknown" },
+    { text: "Material label", authorRole: "contributor" },
+    { text: "Missing author", authorRole: "unknown" },
+  ] });
 });
 
 it("does not guess the byline or remove unseen replies and hidden profiles", () => {
