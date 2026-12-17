@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.14](https://github.com/enmesh-app/enmesh/compare/v0.1.13...v0.1.14) (2026-12-17)
+
+
+### Features
+
+* **capture:** review and save Patreon models by post ([#213](https://github.com/enmesh-app/enmesh/issues/213)) ([23d3c93](https://github.com/enmesh-app/enmesh/commit/23d3c9391d08ee90ab4e90c15a821d9aaf92501a))
+
+
+### Bug Fixes
+
+* **capture:** read project details on Printables and MakerWorld ([#211](https://github.com/enmesh-app/enmesh/issues/211)) ([1ac5dfa](https://github.com/enmesh-app/enmesh/commit/1ac5dfa3a8009cb8917f7170e9cd7582ede00641)), refs [#210](https://github.com/enmesh-app/enmesh/issues/210)
+
 ## [0.1.13](https://github.com/enmesh-app/enmesh/compare/v0.1.12...v0.1.13) (2026-12-17)
 
 ### Library and file handling
