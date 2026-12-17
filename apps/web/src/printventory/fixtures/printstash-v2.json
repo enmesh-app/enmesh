@@ -1,0 +1,103 @@
+{
+  "export_version": 2,
+  "app": {
+    "name": "PrintStash",
+    "version": "0.17.1"
+  },
+  "contents": {
+    "kind": "metadata_only",
+    "includes": [
+      "models",
+      "collections",
+      "tags",
+      "stored file metadata",
+      "slicer/mesh metadata",
+      "G-code revision labels and outcomes",
+      "provenance/source summaries and API references"
+    ],
+    "excludes": [
+      "raw STL/3MF/G-code blobs",
+      "secrets",
+      "printer credentials"
+    ]
+  },
+  "counts": {
+    "models": 1,
+    "files": 2
+  },
+  "models": [
+    {
+      "id": 1,
+      "name": "Drive gear",
+      "slug": "drive-gear",
+      "hash": "0b35ba4a85796cd8a5ee20d6100a777236ca8e175e20b19b972b343155fae527",
+      "collection": "bench",
+      "collection_id": 1,
+      "description": null,
+      "source_url": null,
+      "tags": [
+        "drive",
+        "gear"
+      ],
+      "thumbnail_url": null,
+      "files": [
+        {
+          "id": 1,
+          "model_id": 1,
+          "original_filename": "gear.stl",
+          "file_type": "stl",
+          "version": 1,
+          "gcode_revision_number": null,
+          "size_bytes": 2589284,
+          "sha256": "0b35ba4a85796cd8a5ee20d6100a777236ca8e175e20b19b972b343155fae527",
+          "geometric_sha256": null,
+          "revision_label": null,
+          "revision_status": null,
+          "revision_notes": null,
+          "is_recommended": false,
+          "is_external": false,
+          "tags": [],
+          "metadata": {
+            "volume_measurement": {
+              "unit": "mm3",
+              "state": "not_calculated",
+              "method": null,
+              "value_mm3": null,
+              "cause": "enrichment_pending"
+            }
+          }
+        },
+        {
+          "id": 2,
+          "model_id": 1,
+          "original_filename": "slice.gcode",
+          "file_type": "gcode",
+          "version": 2,
+          "gcode_revision_number": 1,
+          "size_bytes": 132,
+          "sha256": "e0e85ac9414446e26c0456046a4f607ca969db60961cbd3a1a7a395098fc76c5",
+          "geometric_sha256": null,
+          "revision_label": "Rev B",
+          "revision_status": "needs_test",
+          "revision_notes": "Match the 0.2 mm plate",
+          "is_recommended": true,
+          "is_external": false,
+          "tags": [],
+          "metadata": {
+            "volume_measurement": {
+              "unit": "mm3",
+              "state": "not_calculated",
+              "method": null,
+              "value_mm3": null,
+              "cause": "not_applicable"
+            }
+          }
+        }
+      ],
+      "provenance": {
+        "schema_version": 2,
+        "sources": []
+      }
+    }
+  ]
+}

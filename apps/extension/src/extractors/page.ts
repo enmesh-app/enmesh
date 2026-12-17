@@ -68,23 +68,35 @@ export function extractPage(selectors: PageSelectors): SourcePage {
       .map((element) => element.textContent), 160)
       .filter((label) => /\b(?:merchant|commercial (?:tier|license|prints?)|sell\b.{0,60}\bprints?)\b/i.test(label))
     : [];
-  const explicitLinks = [...elements(selectors.attachmentLinks), ...elements("a[download]")];
-  const explicitUrls = explicitLinks.map((item) => {
-    const url = urlOf(item.getAttribute("href"));
-    return url && (filePattern.test(url.pathname) ||
-      filePattern.test(item.getAttribute("download") ?? "") ||
-      (selectors.attachmentLinks && item.matches(selectors.attachmentLinks))) ? url.href : undefined;
-  });
-  const otherUrls = Array.from(document.querySelectorAll("a[href]")).slice(0, 3000).flatMap((item) => {
-    const url = urlOf(item.getAttribute("href"));
-    return url && filePattern.test(url.pathname) ? [url.href] : [];
-  });
+  // Only list visible direct links. Never click site controls or probe URLs for sizes.
+  const files = new Map<string, { name?: string; size?: string }>();
   const direct = urlOf(location.href);
-  const downloads = [...new Set([
-    ...(direct && filePattern.test(direct.pathname) ? [direct.href] : []),
-    ...explicitUrls.filter((url): url is string => Boolean(url)),
-    ...otherUrls,
-  ])].filter((url) => url.length <= 4096).slice(0, 12);
+  if (direct && filePattern.test(direct.pathname) && direct.href.length <= 4096) files.set(direct.href, {});
+  const links = new Set([...elements(selectors.attachmentLinks), ...elements("a[download]"),
+    ...Array.from(document.querySelectorAll("a[href]")).slice(0, 3000)]);
+  for (const item of links) {
+    const url = urlOf(item.getAttribute("href"));
+    if (!url || url.href.length > 4096 || files.has(url.href)) continue;
+    const name = clean(item.getAttribute("download"), 255);
+    if (!filePattern.test(url.pathname) && !filePattern.test(name ?? "") &&
+        !(selectors.attachmentLinks && item.matches(selectors.attachmentLinks))) continue;
+    if (item.closest(surroundingContent + ', [hidden], [inert], [aria-hidden="true"]')) continue;
+    if (item.checkVisibility) {
+      if (!item.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    } else {
+      let hidden = false;
+      for (let el: Element | null = item; el; el = el.parentElement) {
+        const style = getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") hidden = true;
+      }
+      if (hidden) continue;
+    }
+    const size = item.textContent?.match(/\b[\d.,]+\s*(?:[KMGT]i?B|bytes?)\b/i)?.[0];
+    const bytes = item.getAttribute("data-size");
+    files.set(url.href, { name, size: size || (bytes && /^\d{1,12}$/.test(bytes) ? bytes + " bytes" : undefined) });
+    if (files.size >= 200) break;
+  }
+  const downloads = [...files.keys()];
 
   // Reuse pixels from the open page without making a new request to a page-supplied URL.
   const cover = urlOf(content('meta[property="og:image"]') ?? content('meta[name="twitter:image"]'))?.href;
@@ -112,6 +124,7 @@ export function extractPage(selectors: PageSelectors): SourcePage {
     cover, thumbnail,
     download: downloads[0],
     downloads,
+    fileHints: [...files.values()],
     usesPageDownload: Boolean(selectors.downloadControl &&
       document.querySelector(selectors.downloadControl)),
     licenses,

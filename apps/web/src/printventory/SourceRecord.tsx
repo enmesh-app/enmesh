@@ -10,6 +10,8 @@ function displayDate(value: string) {
 }
 
 export function SourceRecord({ record }: { record: PrintventoryRecord }) {
+  const file = record.sourceFile;
+  const label = file ? { printstash: "PrintStash", manyfold: "Manyfold", csv: "CSV" }[file.format] : "Printventory";
   const summary = [
     record.print_status === "printed" && record.print_count != null ? "" : record.print_status,
     record.print_count != null ? `${record.print_count} printed` : "",
@@ -17,7 +19,20 @@ export function SourceRecord({ record }: { record: PrintventoryRecord }) {
   ].filter(Boolean).join(" · ");
   return (
     <section className="space-y-2 rounded-xl border border-border bg-background/50 p-4 text-xs [overflow-wrap:anywhere]">
-      <h3 className="font-semibold text-primary">Printventory · Imported history</h3>
+      <h3 className="font-semibold text-primary">{label} · Imported history</h3>
+      {file && <>
+        <p className="font-mono">{file.path}</p>
+        <p>{[file.modelId && "Model " + file.modelId, file.fileId && "File " + file.fileId,
+          file.version && "Version " + file.version, file.revision, file.revisionStatus].filter(Boolean).join(" · ")}</p>
+        {file.revisionNotes && <p className="whitespace-pre-wrap">{file.revisionNotes}</p>}
+        {file.sha256 && <p className="font-mono text-muted-foreground">SHA-256 · {file.sha256}</p>}
+        {(file.rightsHolder || file.usageRights || file.licenseSpdx) && <div className="space-y-1">
+          <p className="font-medium">Reported rights (unverified)</p>
+          {file.rightsHolder && <p>Rights holder · {file.rightsHolder}</p>}
+          {file.usageRights && <p>Usage rights · {file.usageRights}</p>}
+          {file.licenseSpdx && <p>SPDX · {file.licenseSpdx}</p>}
+        </div>}
+      </>}
       <p>{[record.designer, record.parentModel, record.favorite ? "Favorite" : "",
         record.rating ? `Rating ${record.rating}` : ""].filter(Boolean).join(" · ")}</p>
       {record.source && <p className="text-muted-foreground">{record.source}</p>}

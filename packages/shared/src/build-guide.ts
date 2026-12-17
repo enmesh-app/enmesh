@@ -11,6 +11,8 @@ const condition = z.strictObject({
 });
 const base = {
   id: z.uuid(), name: label, evidence: key.optional(), reason: note.default(""),
+  // Preserve the suggestion identity when a maker edits the displayed name.
+  proposalKey: key.optional(),
   when: z.array(condition).max(30).default([]), any: z.boolean().default(false),
 };
 const decision = z.strictObject({
@@ -47,7 +49,11 @@ export const StudioReviewSchema = z.strictObject({
   decision: z.enum(["reviewed", "revise"]), findings: z.int().nonnegative(),
 });
 export type StudioReview = z.infer<typeof StudioReviewSchema>;
-const linkedReview = z.strictObject({ part: label, review: StudioReviewSchema });
+const linkedReview = z.strictObject({
+  part: label, review: StudioReviewSchema,
+  // Older file imports have only a maker-entered part name.
+  partId: z.uuid().optional(), manual: z.boolean().optional(),
+});
 export const BuildPlanSchema = z.strictObject({
   name: label,
   baseline: z.int().nonnegative(),
@@ -68,6 +74,30 @@ export type Requirement = BuildPlan["requirements"][number];
 export type Condition = z.infer<typeof condition>;
 export type Build = { id: string; revision: number; plan: BuildPlan; updatedAt: string };
 export const SaveBuildSchema = z.strictObject({ id: z.uuid(), revision: z.int().nonnegative(), plan: BuildPlanSchema });
+export const CopyBuildSchema = z.strictObject({
+  id: z.uuid(), sourceId: z.uuid(), sourceRevision: z.int().positive(), name: label,
+  keepAnswers: z.array(z.uuid()).max(500), keepReasons: z.array(z.uuid()).max(2500),
+}).refine(input => input.id.toLowerCase() !== input.sourceId.toLowerCase());
+export type CopyBuild = z.infer<typeof CopyBuildSchema>;
+
+// Row IDs are local to a named build. Retain them so every condition,
+// prerequisite and exclusion still points at the same row in the copy.
+export function copyBuildPlan(source: BuildPlan, input: Pick<CopyBuild, "name" | "keepAnswers" | "keepReasons">): BuildPlan {
+  const answers = new Set(input.keepAnswers);
+  const reasons = new Set(input.keepReasons);
+  // The source baseline and review decisions reconstruct the cited passages.
+  // Start with schema defaults for progress, personal notes and Studio approvals.
+  return BuildPlanSchema.parse({
+    name: input.name, baseline: source.baseline, reviews: source.reviews, matches: source.matches,
+    measurements: source.measurements,
+    decisions: source.decisions.map(row => ({
+      ...row, answers: answers.has(row.id) ? row.answers : [], reason: reasons.has(row.id) ? row.reason : "",
+    })),
+    requirements: source.requirements.map(({ completedAt, ...row }) => ({
+      ...row, status: "open", have: 0, location: "", reason: reasons.has(row.id) ? row.reason : "",
+    })),
+  });
+}
 export type ProjectData = GuideData & { builds: Build[]; attempts: import("./attempts.js").Attempt[] };
 export const evidenceId = (entry: Evidence) => [entry.version, entry.section, entry.item.id].join(":");
 

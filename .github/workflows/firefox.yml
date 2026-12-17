@@ -5,7 +5,13 @@ on:
     paths:
       - ".github/firefox/**"
       - ".github/workflows/firefox.yml"
+      - ".github/workflows/release.yml"
   workflow_call:
+    secrets:
+      WEB_EXT_API_KEY:
+        required: true
+      WEB_EXT_API_SECRET:
+        required: true
     inputs:
       tag:
         type: string
@@ -17,9 +23,13 @@ on:
         type: string
         required: true
       release_run:
-        description: Original Release & Publish Images run ID (collect an existing submission only)
+        description: Original Release & Publish Images run ID
         type: string
         required: true
+      submit_if_missing:
+        description: Submit the original build if Mozilla has no record of this version
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -83,10 +93,10 @@ jobs:
         env:
           WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
           WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
-          RECOVERY: ${{ inputs.release_run }}
+          ALLOW_SUBMIT: ${{ !inputs.release_run || inputs.submit_if_missing }}
         run: |
           args=()
-          if [[ -z "$RECOVERY" ]]; then args+=(--submit); fi
+          if [[ "$ALLOW_SUBMIT" == true ]]; then args+=(--submit); fi
           /usr/bin/python3 -I ../.github/firefox/sign.py "$TAG" "${args[@]}"
       - uses: actions/upload-artifact@v7
         with:

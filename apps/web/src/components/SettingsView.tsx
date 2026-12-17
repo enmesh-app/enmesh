@@ -1609,7 +1609,6 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
   const [aiVisionProvider, setAiVisionProvider] = useState<AiVisionProvider>("ollama");
   const [aiVisionModel, setAiVisionModel] = useState("llava:13b");
   const [aiEmbeddingModel, setAiEmbeddingModel] = useState<string>(SEARCH_EMBEDDING_DEFAULT_MODELS.ollama);
-  const [aiApiKey, setAiApiKey] = useState("");
   const indexController = useRef<AbortController | null>(null);
   const workspaceId = wsQuery.data?.workspace.id;
   useEffect(() => () => indexController.current?.abort(), [workspaceId]);
@@ -1618,7 +1617,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
     if (wsQuery.data?.settings) {
       const s = wsQuery.data.settings;
       setAiEnabled(s.aiEnabled);
-      setAiProvider(s.aiProvider === "none" ? "ollama" : s.aiProvider);
+      setAiProvider(s.aiProvider);
       setAiBaseUrl(s.aiBaseUrl);
       setAiVisionEnabled(s.aiVisionEnabled);
       setAiThumbnailMatchingEnabled(s.aiThumbnailMatchingEnabled);
@@ -1645,11 +1644,8 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
         aiVisionProvider,
         aiVisionModel,
         aiEmbeddingModel,
-        ...((aiProvider === "openai" || aiProvider === "openai_compatible") && aiApiKey.trim()
-          ? { aiApiKey: aiApiKey.trim() } : {}),
       }),
     onSuccess: () => {
-      setAiApiKey("");
       void queryClient.invalidateQueries({ queryKey: ["workspace-settings"] });
       void queryClient.invalidateQueries({ queryKey: ["duplicate-review"] });
       void queryClient.invalidateQueries({ queryKey: ["creators"] });
@@ -1662,7 +1658,6 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
   const clearLegacyKey = useMutation({
     mutationFn: () => api.updateWorkspaceSettings({ clearAiApiKey: true }),
     onSuccess: () => {
-      setAiApiKey("");
       void queryClient.invalidateQueries({ queryKey: ["workspace-settings"] });
       onNotify("Legacy key removed");
     },
@@ -1737,13 +1732,12 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
 
         <CardContent className="flex flex-col gap-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Provider">
+            <Field label="Search provider">
               <Select
                 value={aiProvider}
                 onValueChange={(v) => {
                   const next = v as AiProvider;
                   setAiProvider(next);
-                  setAiApiKey("");
                   if (next === "ollama") {
                     setAiBaseUrl("http://localhost:11434/v1");
                     setAiEmbeddingModel(SEARCH_EMBEDDING_DEFAULT_MODELS.ollama);
@@ -1751,9 +1745,6 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
                     setAiEmbeddingModel(SEARCH_EMBEDDING_DEFAULT_MODELS.openrouter);
                   } else if (next === "gemini") {
                     setAiEmbeddingModel(SEARCH_EMBEDDING_DEFAULT_MODELS.gemini);
-                  } else if (next === "openai") {
-                    setAiBaseUrl("https://api.openai.com/v1");
-                    setAiEmbeddingModel("text-embedding-3-small");
                   }
                 }}
               >
@@ -1762,18 +1753,19 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
+                    <SelectItem value="none">Full-text search only</SelectItem>
                     <SelectItem value="ollama">Ollama</SelectItem>
-                    <SelectItem value="openrouter">OpenRouter (BYOK)</SelectItem>
-                    <SelectItem value="openai">OpenAI (BYOK)</SelectItem>
-                    <SelectItem value="anthropic">Anthropic (BYOK)</SelectItem>
-                    <SelectItem value="gemini">Google Gemini (BYOK)</SelectItem>
-                    <SelectItem value="openai_compatible">OpenAI-Compatible Endpoint</SelectItem>
+                    <SelectItem value="gemini">Google Gemini</SelectItem>
+                    <SelectItem value="openrouter">OpenRouter</SelectItem>
+                    {["openai", "openai_compatible", "anthropic"].includes(aiProvider) && (
+                      <SelectItem value={aiProvider} disabled>Unavailable for search</SelectItem>
+                    )}
                   </SelectGroup>
                 </SelectContent>
               </Select>
             </Field>
 
-            {aiProvider !== "gemini" && aiProvider !== "openrouter" && <Field label="Base URL">
+            {aiProvider === "ollama" && <Field label="Base URL">
               <Input
                 spellCheck={false}
                 value={aiBaseUrl}
@@ -1782,7 +1774,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
               />
             </Field>}
 
-            <Field label="Text embedding model">
+            {(aiProvider === "ollama" || aiProvider === "gemini" || aiProvider === "openrouter") && <Field label="Text embedding model">
               <Input
                 aria-label="Text embedding model"
                 spellCheck={false}
@@ -1790,42 +1782,12 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
                 onChange={(e) => setAiEmbeddingModel(e.target.value)}
                 placeholder="nomic-embed-text…"
               />
-            </Field>
+            </Field>}
           </div>
 
-          {canManageAi && (aiProvider === "openai" || aiProvider === "openai_compatible") && (
-            <Field
-              label="Legacy API key"
-              description={
-                wsQuery.data?.aiApiKeyConfigured
-                  ? "An API key is stored server-side. Enter a new value to rotate it."
-                  : "Stored server-side and never returned to the browser."
-              }
-            >
-              <div className="flex items-center gap-2">
-                <Input
-                  type="password"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={aiApiKey}
-                  onChange={(e) => setAiApiKey(e.target.value)}
-                  placeholder={wsQuery.data?.aiApiKeyConfigured ? "••••••••••••••••" : "sk-…"}
-                />
-                {wsQuery.data?.aiApiKeyConfigured && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => clearLegacyKey.mutate()}
-                  >
-                    Clear Key
-                  </Button>
-                )}
-              </div>
-            </Field>
-          )}
-          {canManageAi && wsQuery.data?.aiApiKeyConfigured && aiProvider !== "openai" && aiProvider !== "openai_compatible" && (
+          {canManageAi && wsQuery.data?.aiApiKeyConfigured && (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">Earlier settings saved a single workspace key.</p>
+              <p className="text-xs text-muted-foreground">Hub no longer uses the legacy key. Save a separate key for each provider below.</p>
               <Button variant="outline" size="sm" disabled={clearLegacyKey.isPending} onClick={() => clearLegacyKey.mutate()}>
                 Remove legacy key
               </Button>
@@ -1838,7 +1800,7 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
             <div>
               <CardTitle>Thumbnail captions</CardTitle>
               <CardDescription>
-                Send rendered previews to the selected endpoint to add captions and suggested tags to search.
+                Send rendered previews to the selected provider for captions and suggested tags. API charges can apply.
               </CardDescription>
             </div>
             <Switch aria-label="Enable thumbnail captions" checked={aiVisionEnabled} onCheckedChange={setAiVisionEnabled} disabled={!aiEnabled} />
@@ -1872,8 +1834,8 @@ function AiSection({ onNotify }: { onNotify: (m: string) => void }) {
               </Field>
               <p className="text-xs text-muted-foreground sm:col-span-2">
                 {captionKeyProvider.success
-                  ? `Save a ${WORKSPACE_KEY_PROVIDER_NAMES[captionKeyProvider.data]} key below. Enter a model that accepts images.`
-                  : "The server operator sets the endpoint."} Save this configuration to caption newly rendered previews.
+                  ? `Use the ${WORKSPACE_KEY_PROVIDER_NAMES[captionKeyProvider.data]} key saved below. Enter a model that accepts images.`
+                  : "The server operator sets this endpoint and its credentials. Hub keeps workspace keys separate."} Save this configuration to caption newly rendered previews.
               </p>
             </div>
           )}
@@ -2041,7 +2003,7 @@ function IntegrationsSection({ onNotify }: { onNotify: (m: string) => void }) {
           Connected Integrations
         </h2>
         <p className="text-xs text-muted-foreground mt-1">
-          Connect Printbuddy and Enmesh Studio here. To import spools from Spoolman, open the Filament Library.
+          Connect Printbuddy and Enmesh Studio here. To import spools from FilaMan or Spoolman, open the Filament Library.
         </p>
       </div>
 

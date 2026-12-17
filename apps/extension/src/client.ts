@@ -177,10 +177,10 @@ export async function completeCapture(connection: Connection, metadata: Complete
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(metadata),
   });
-  const { modelSetId } = (await result.json()) as { modelSetId?: string };
+  const { modelSetId, unchanged } = (await result.json()) as { modelSetId?: string; unchanged?: boolean };
   if (!modelSetId || !/^[a-f0-9-]{36}$/i.test(modelSetId))
     throw new Error("Hub did not confirm the capture.");
-  return modelSetId;
+  return { modelSetId, unchanged: unchanged === true };
 }
 
 export async function suggestCaptureMetadata(connection: Connection, candidates: CaptureCandidates) {
@@ -207,6 +207,9 @@ export async function downloadFile(url: URL, maxBytes: number, filename?: string
     cache: "no-store",
     signal: AbortSignal.timeout(120000),
   });
+  if (response.status === 401 || response.status === 403) {
+    throw new Error(`The site denied access (HTTP ${response.status}). Sign in again or select a local file.`);
+  }
   if (!response.ok || !response.body) throw new Error(`The download failed (HTTP ${response.status}).`);
   const contentType = response.headers.get("Content-Type") ?? "";
   if (/^(text\/html|application\/xhtml\+xml)/i.test(contentType)) {

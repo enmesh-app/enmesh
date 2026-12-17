@@ -10,6 +10,8 @@ const records = [
     { id: "a", kind: "heading", text: "Changes" },
     { id: "b", kind: "paragraph", text: "Update 10/25/21 - More space for the latch." },
     { id: "c", kind: "paragraph", text: "Warning: use the short screws on the front panel." },
+    { id: "d", kind: "bullet", text: "4 M3 screws" },
+    { id: "e", kind: "number", text: "Fit the panel." },
   ] },
   { url: url.includes("makerworld.com") ? url : url + "/files", section: "files", coverage: "complete", items: files.map(text =>
     ({ kind: "file", text, id: text, format: text.split(".").pop() })) },
@@ -33,6 +35,9 @@ try {
     const builds = [];
     const attempts = [];
     const queue = [];
+    const requests = [];
+    page.on("request", r => { if (r.url().includes("/api/")) requests.push(r.url()); });
+    await page.route("**/api/v1/hardware", route => route.fulfill({ json: { items: [], history: [] } }));
     await page.route("**/api/v1/print-batches", route => route.fulfill({ json: { items: [] } }));
     await page.route("**/api/v1/print-queue", route => route.fulfill({ json: { items: queue } }));
     await page.route("**/api/v1/print-queue/*", route => {
@@ -75,6 +80,18 @@ try {
     await page.goto("http://127.0.0.1:15423/tests/guide.html");
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Build name").fill("First build");
+    const calls = requests.length;
+    await dialog.getByRole("button", { name: "Draft build plan" }).click();
+    await dialog.getByLabel("Include M3 screws").check();
+    assert.equal(await dialog.getByRole("article").filter({ hasText: "4 M3 screws" }).getByLabel("Quantity").inputValue(), "4");
+    await dialog.getByText("Replies for context only · 1").click();
+    await dialog.getByText("Direct question · Use the spare plate?").filter({ visible: true }).waitFor();
+    assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth &&
+      [...el.querySelectorAll("article")].every(e => e.scrollWidth <= e.clientWidth + 1)), true);
+    if (process.env.GUIDE_IMAGES) await page.screenshot({ path: process.env.GUIDE_IMAGES + "/plan-" + width + ".png" });
+    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    assert.equal(requests.length, calls);
+    assert.equal(builds.length, 0);
     await dialog.getByRole("button", { name: "Create build" }).click();
     await dialog.getByRole("button", { name: "Match to part" }).first().click();
     await dialog.getByLabel("Part", { exact: true }).fill("Chassis");
@@ -84,7 +101,7 @@ try {
     await page.reload();
     await dialog.getByText(/Your match · v13/).waitFor();
     await dialog.getByRole("button", { name: "Remove match" }).click();
-    await dialog.getByText("Unassigned", { exact: true }).waitFor();
+    await dialog.getByText(/^Unassigned/).first().waitFor();
     assert.deepEqual(builds[0].plan.matches, []);
     const click = name => dialog.getByRole("button", { name, exact: true }).click();
     const fill = (name, value) => dialog.getByLabel(name, { exact: true }).fill(value);
@@ -157,6 +174,25 @@ try {
     assert.equal(builds[0].plan.requirements[0].fileId.endsWith("151"), true);
     assert.equal(builds[0].plan.requirements[1].status, "done");
     assert.equal(builds[0].plan.decisions[0].reason, "Garden");
+    const before = structuredClone({ attempts, queue, plan: builds[0].plan });
+    await click("Review plan suggestions");
+    await dialog.getByLabel("Include Fit the panel.").check();
+    await click("Apply selected · 1");
+    await dialog.getByRole("heading", { name: "Fit the panel." }).waitFor();
+    const after = builds[0].plan;
+    assert.deepEqual({ attempts, queue, plan: { ...after, requirements: after.requirements.slice(0, -1) } }, before);
+    await click("Review plan suggestions");
+    assert.equal(await dialog.getByLabel("Include Fit the panel.").count(), 0);
+    await click("Back");
+    const beforeCopy = requests.length;
+    await click("Copy plan");
+    await fill("New build name", "Plan preview");
+    await dialog.getByLabel("Keep answer for Location").uncheck();
+    await dialog.getByText("Review items and steps").click();
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await click("Back");
+    assert.equal(requests.length, beforeCopy);
+    assert.equal(builds.length, 1);
     await dialog.getByText("New build", { exact: true }).click();
     await fill("Build name", "Second build");
     await click("Create build");

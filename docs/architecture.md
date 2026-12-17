@@ -9,7 +9,7 @@ See the [architecture overview](../apps/site/src/content/docs/docs/architecture.
 | :--- | :--- |
 | License | MIT across the Enmesh suite. |
 | Tenancy | Multi-tenant `org_id` isolation using PostgreSQL RLS paired with a single-user first-run wizard. |
-| Deployment | Three-container Docker Compose (`app`, `geometry-worker`, `postgres` with `pgvector`) and no Redis. |
+| Deployment | Docker Compose runs Hub, its worker and PostgreSQL. Studio and the remote scanner are optional services. Capture runs in the browser. |
 | Authentication | Better Auth for email, password, passkeys, OIDC, and trusted reverse-proxy headers (`X-Enmesh-Proxy-Secret`). |
 | Storage Write Policy | `local_ro` mounts stay read-only. Web uploads and derivatives write to `local_rw` or `s3` storage. |
 | Stack | pnpm + Cargo monorepo with React 19, Hono, Drizzle ORM, Rust (`sqlx` and `tokio`), and PostgreSQL 17. |

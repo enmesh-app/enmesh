@@ -18,7 +18,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { DimensionsMm, ExtractedMeta, PrinterInput, WorkspaceKeyProvider } from "@enmesh/shared";
+import type { DimensionsMm, ExtractedMeta, InventoryKind, PrinterInput, WorkspaceKeyProvider } from "@enmesh/shared";
 
 const pgVector = customType<{ data: number[]; driverData: string; config: { dimensions: number } }>(
   {
@@ -90,11 +90,12 @@ export const workspacePrinters = pgTable("workspace_printers", {
   username: text("username"),
   serial: text("serial"),
   syncRevision: integer("sync_revision").notNull().default(0),
+  lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
   origin: text("origin").notNull(),
   encryptedKey: text("encrypted_key"),
 }, (t) => [
   uniqueIndex("workspace_printers_origin").on(t.orgId, t.origin),
-  check("workspace_printers_kind_check", sql`${t.kind} IN ('moonraker', 'prusalink', 'bambu', 'spoolman')`),
+  check("workspace_printers_kind_check", sql`${t.kind} IN ('moonraker', 'prusalink', 'bambu', 'spoolman', 'filaman')`),
 ]);
 
 export const workspaceProviderKeys = pgTable("workspace_provider_keys", {
@@ -470,10 +471,15 @@ export const tusUploads = pgTable(
     completedAt: timestamp("completed_at", { withTimezone: true }),
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
     captureModelSetId: uuid("capture_model_set_id").references(() => modelSets.id, { onDelete: "set null" }),
+    captureBatchId: uuid("capture_batch_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
-  (t) => [index("tus_uploads_org_idx").on(t.orgId)],
+  (t) => [
+    index("tus_uploads_org_idx").on(t.orgId),
+    index("tus_uploads_capture_batch_idx").on(t.orgId, t.userId, t.captureBatchId)
+      .where(sql`${t.captureBatchId} IS NOT NULL`),
+  ],
 );
 
 export const gcodeRevisions = pgTable("gcode_revisions", {
@@ -605,12 +611,14 @@ export const filaments = pgTable(
     colorName: text("color_name").notNull(),
     colorHex: text("color_hex").notNull(),
     remainingGrams: doublePrecision("remaining_grams"),
+    inventoryProvider: text("inventory_provider").$type<InventoryKind>(),
     spoolmanSource: text("spoolman_source"),
     spoolmanId: integer("spoolman_id"),
     spoolmanMissing: boolean("spoolman_missing").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    check("filaments_inventory_provider_check", sql`${t.inventoryProvider} IN ('spoolman', 'filaman')`),
     index("filaments_org_idx").on(t.orgId),
     uniqueIndex("filaments_spoolman_key").on(t.orgId, t.spoolmanSource, t.spoolmanId),
   ],
@@ -807,6 +815,7 @@ export const buildAttempts = pgTable("build_attempts", {
   plate: text("plate").notNull(),
   copies: integer("copies").notNull(),
   outputs: jsonb("outputs").$type<import("@enmesh/shared").Output[]>().notNull(),
+  materials: jsonb("materials").$type<import("@enmesh/shared").AttemptMaterials>(),
   usable: jsonb("usable").$type<import("@enmesh/shared").Attempt["usable"]>().notNull().default([]),
   status: text("status").$type<import("@enmesh/shared").Attempt["status"]>().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
@@ -828,6 +837,7 @@ export const printventoryRecords = pgTable("printventory_records", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [
   primaryKey({ columns: [t.orgId, t.fileId] }),
+  check("printventory_records_format_check", sql`${t.format} IN ('backup', 'json', 'printstash', 'manyfold', 'csv')`),
   index("printventory_batch").on(t.orgId, t.batchId),
 ]);
 

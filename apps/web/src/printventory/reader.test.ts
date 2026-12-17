@@ -13,6 +13,14 @@ function json(paths: string[]) {
 }
 
 describe("Printventory local review", () => {
+  it("ignores foreign source fields in a Printventory export", () => {
+    const result = readJson(JSON.stringify({ version: "1.0", $schema: "extra", models: [
+      { filePath: "/models/a.stl", sourceFile: { path: "x.stl", format: "csv" } },
+    ] }));
+    expect(result.format).toBe("json");
+    expect(result.models[0]?.record.sourceFile).toBeUndefined();
+  });
+
   it("reads ordinary backup tables, preserves history and excludes removed records", async () => {
     const SQL = await initSqlJs();
     const db = new SQL.Database();

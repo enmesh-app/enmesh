@@ -1,0 +1,40 @@
+{
+  "$schema": "https://manyfold.app/profiles/0.0/datapackage.json",
+  "name": "drive-gear",
+  "title": "Drive Gear",
+  "description": "Keep flat",
+  "homepage": "https://example.org/models/drive-gear",
+  "keywords": [
+    "wheel",
+    "bench"
+  ],
+  "licenses": [
+    {
+      "name": "CC-BY-4.0",
+      "path": "https://spdx.org/licenses/CC-BY-4.0.html"
+    }
+  ],
+  "resources": [
+    {
+      "name": "gear",
+      "path": "Parts/gear.stl",
+      "mediatype": "model/stl",
+      "caption": "Drive side",
+      "up": "+z",
+      "presupported": false
+    }
+  ],
+  "sensitive": false,
+  "contributors": [
+    {
+      "title": "Sample Maker",
+      "path": "https://example.org/creators/sample-maker",
+      "roles": [
+        "creator"
+      ],
+      "links": []
+    }
+  ],
+  "collections": [],
+  "links": []
+}

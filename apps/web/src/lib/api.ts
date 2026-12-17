@@ -1,10 +1,10 @@
 import type {
-  HardwareChange, HardwareDirectory,
+  HardwareChange, HardwareDirectory, InventoryKind,
   RelinkChoice, RelinkHistory, RelinkMapping, RelinkPage,
   WorkshopDirectory, WorkshopSelection,
   ProjectData, ImportBatch, ImportPreview, ImportApply, ImportMatch, PrintventoryRecord,
-  Outcome, QueueBuild, Attempt,
-  Build,
+  Outcome, QueueBuild, Attempt, RecordMaterials,
+  AcceptStudioReview, Build, CopyBuild,
   GcodePreview,
   GcodeRevision,
   LinkGcode,
@@ -269,6 +269,7 @@ export type PrintTarget = { fileEntryId: string; modelSetId?: never } |
   { modelSetId: string; fileEntryId?: never };
 export interface PrintBatchDto { id: string; name: string }
 export interface FilamentDto extends Omit<FilamentInput, "remainingGrams"> {
+  inventoryProvider?: InventoryKind | null;
   spoolmanId?: number | null;
   spoolmanMissing?: boolean;
   id: string;
@@ -522,7 +523,10 @@ export const api = {
   addPrinter: (input: PrinterInput) => apiFetch<PrinterSummary>("/api/v1/printers", {
     method: "POST", body: JSON.stringify(input),
   }),
-  syncSpoolman: (id: string) => apiFetch<{ synced: number }>(`/api/v1/printers/${id}/sync`, {
+  testFilaMan: (origin: string) => apiFetch<{ active: number }>("/api/v1/printers/test-filaman", {
+    method: "POST", body: JSON.stringify({ origin }),
+  }),
+  syncInventory: (id: string) => apiFetch<{ synced: number }>(`/api/v1/printers/${id}/sync`, {
     method: "POST", body: "{}",
   }),
   removePrinter: (id: string) => apiFetch<{ id: string }>(`/api/v1/printers/${id}`, { method: "DELETE" }),
@@ -652,11 +656,12 @@ export const api = {
     apiFetch<GcodeRevision>(`/api/v1/model-sets/${id}/gcode-revisions`, {
       method: "POST", body: JSON.stringify(input),
     }),
-  listModelSets: (params: { q?: string; rights?: string; modelSetId?: string | null }) => {
+  listModelSets: (params: { q?: string; rights?: string; modelSetId?: string | null; offset?: number }) => {
     const sp = new URLSearchParams();
     if (params.q) sp.set("q", params.q);
     if (params.rights && params.rights !== "all") sp.set("rights", params.rights);
     if (params.modelSetId) sp.set("modelSetId", params.modelSetId);
+    if (params.offset) sp.set("offset", String(params.offset));
     return apiFetch<{ items: ModelSetDto[] }>(`/api/v1/model-sets?${sp.toString()}`);
   },
   createModelSet: (input: CreateModelSetInput) =>
@@ -664,8 +669,16 @@ export const api = {
   recentBuilds: () => apiFetch<{ items: { id: string; name: string; buildId: string; title: string; activity: string }[] }>(
     "/api/v1/model-sets/recent-builds"),
   guide: (id: string) => apiFetch<ProjectData>(`/api/v1/model-sets/${id}/guide`),
+  acceptStudioReview: (id: string, input: AcceptStudioReview) =>
+    apiFetch<Build>(`/api/v1/model-sets/${id}/guide/studio-review`, {
+      method: "POST", headers: { "X-Enmesh-Org-Id": input.orgId }, body: JSON.stringify(input),
+    }),
+  copyBuild: (id: string, input: CopyBuild) =>
+    apiFetch<Build>(`/api/v1/model-sets/${id}/guide/copy`, { method: "POST", body: JSON.stringify(input) }),
   queueBuild: (model: string, build: string, input: QueueBuild) =>
     apiFetch<Attempt>(`/api/v1/model-sets/${model}/guide/${build}/queue`, { method: "POST", body: JSON.stringify(input) }),
+  recordMaterials: (model: string, build: string, input: RecordMaterials) =>
+    apiFetch<Attempt>(`/api/v1/model-sets/${model}/guide/${build}/materials`, { method: "POST", body: JSON.stringify(input) }),
   buildOutcome: (model: string, build: string, input: Outcome) =>
     apiFetch<Attempt>(`/api/v1/model-sets/${model}/guide/${build}/outcome`, { method: "POST", body: JSON.stringify(input) }),
   saveBuild: (id: string, { id: buildId, revision, plan }: Omit<Build, "updatedAt">) =>

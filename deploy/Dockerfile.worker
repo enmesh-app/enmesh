@@ -6,7 +6,7 @@ WORKDIR /app
 
 COPY Cargo.toml Cargo.lock ./
 COPY workers/geometry-rs ./workers/geometry-rs
-RUN cargo build --release --manifest-path workers/geometry-rs/Cargo.toml
+RUN cargo build --locked --release --manifest-path workers/geometry-rs/Cargo.toml
 
 FROM debian:bookworm-slim AS runtime
 ARG TARGETARCH
@@ -36,6 +36,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY --from=builder /app/target/release/enmesh-geometry-worker /usr/local/bin/enmesh-geometry-worker
+COPY workers/geometry-rs/nas-service.sh /usr/local/bin/enmesh-nas-service
 
 RUN mkdir -p /data/inbox /data/derivatives /library
 

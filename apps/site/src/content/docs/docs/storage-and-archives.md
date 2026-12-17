@@ -54,6 +54,44 @@ It excludes remote NAS catalogs, uploads and object storage.
 When you upgrade Hub, upgrade the scanner worker at the same time.
 Older workers cannot scan with the new database index.
 
+## Import from PrintStash, Manyfold or CSV
+
+Connect the folder that holds your models and wait for Hub to scan it.
+You need permission to edit the catalog.
+Hub adds information to files in that library. It leaves the original files in place.
+
+1. Open Libraries > Import catalog.
+2. Choose a catalog file from the formats below.
+3. If the CSV has a header, select **First row contains column names**.
+4. For CSV, match **Relative path** to the file path column. Review the other columns and select **Use these columns**.
+5. Choose the scanned Hub library.
+6. If the Manyfold or CSV paths start in a subfolder, enter its name in **Folder inside the library**.
+7. If **Fields Hub skips** appears, open it to see what Hub leaves out.
+8. Select **Preview matches**. Open **View details** and compare each match with the file you expect.
+9. Select the records you want and choose **Import selected**.
+
+| Catalog | How Hub finds the file |
+| --- | --- |
+| PrintStash v2 metadata JSON | The SHA-256 hash must occur once in each catalog. The file sizes must match. Hub keeps file and model IDs, versions and revision labels. |
+| Manyfold `datapackage.json` | Hub uses the path of each resource in the Manyfold 0.0 profile. Compare the files because a path alone cannot prove a match. |
+| Folder catalog in CSV | Use a comma-separated UTF-8 file with a relative path for each file. If you map size in bytes or SHA-256, Hub compares those values too. |
+
+For example, a package lists `Parts/gear.stl` and Hub shows `Drive/Parts/gear.stl`.
+Enter `Drive` in **Folder inside the library**. If the paths already match, leave it blank.
+For CSV, expand **Details and rights** to map notes, tags, revisions or license information.
+Select **Change columns** to correct a mapping before you import.
+
+The browser reads the catalog. Preview sends only the library ID and paths or hashes to Hub.
+Hub saves the records you select. It keeps the reported license, rights holder and usage rights separate.
+These claims do not change your rights in Hub. The import needs no AI and never updates the other application.
+
+We tested exports from PrintStash 0.17.1, Manyfold 0.154.4 and a folder list from rclone 1.76.1.
+Use the metadata file alone. Hub skips embedded analysis, linked images and printer settings.
+Choose a file up to 128 MiB with up to 50,000 file records.
+CSV rows must have the same number of columns, up to 128.
+Each batch can contain up to 500 records and 4 MiB of data.
+[Undo a batch](#repeat-or-undo-an-import) before you replace its records.
+
 ## Import from Printventory
 
 To bring over stock or service records alone, [review workshop records](#review-workshop-records).
@@ -66,7 +104,7 @@ It leaves the model files in place.
 1. In Printventory, open Tools > Backup/Restore.
 2. Select Create Backup to keep collection names and identify removed models.
 3. If you cannot create a backup, select Export Library to get a JSON file.
-4. In Hub, open Libraries > Import from Printventory.
+4. In Hub, open Libraries > Import catalog.
 5. Choose the backup or JSON file.
 6. Enter the original folder from Printventory, such as `D:\Models`.
 7. Choose the Hub library that contains the same files.
@@ -92,7 +130,7 @@ It never starts a print or deducts material during import.
 
 ### Repeat or undo an import
 
-Hub skips files with existing Printventory records.
+Hub keeps one imported catalog record per file. It skips files that already have one.
 To replace a batch, select Undo under Previous imports and then select Confirm undo.
 This removes the imported records and preserves your Hub edits.
 Preview the new file before you import it.
@@ -102,7 +140,7 @@ Preview the new file before you import it.
 You can import workshop records without a model folder.
 You need permission to edit the catalog and workshop.
 
-1. Open Libraries > Import from Printventory.
+1. Open Libraries > Import catalog.
 2. Choose a database backup or JSON export.
 3. Select Workshop records.
 4. Review each search, quantity, price and service entry.
@@ -166,32 +204,48 @@ For local libraries, Hub also reads RAR, 7Z, TAR, and TGZ archives.
 
 ## Sync a remote NAS catalog
 
-Use Enmesh NAS on a computer that can read the share.
-Hub receives relative paths, sizes, dates, hashes and available dimensions and previews.
-The scanner never changes your files.
-Catalog entries support search and preview.
-To download, convert or slice a model, give Hub access to a local copy.
+If the Hub host can mount your share, use a direct read-only library mount.
+Set `ENMESH_HOST_LIBRARY_DIR` in the release bundle's `.env` file to the share's absolute host path.
+Start Hub, then attach `/library` as a read-only library in the setup wizard.
+Hub can index and open original files through that mount.
+Do not use the optional scanner for a share that Hub can mount directly.
 
-1. Download the `Enmesh-NAS` archive for Apple silicon or Linux x86-64 from [Enmesh releases](https://github.com/enmesh-app/enmesh/releases).
-2. Extract the archive and open `Enmesh-NAS`.
-3. In Hub, open API Keys and select NAS sync only.
-4. Name the key after your library.
-5. In the scanner, enter your HTTPS Hub address and the new key.
-6. Choose the mounted folder.
-7. Select Pair and scan.
+If Hub cannot mount the share, run the optional `nas` service on a host that can.
+The service uses the same geometry worker image as Hub.
+It sends file names, sizes, dates, hashes and available previews to Hub.
+It does not send original model files or write to the share.
+To download, convert or slice a file, give Hub access to a local copy.
 
-Use a separate key for each folder.
-Select Hourly or Daily for automatic scans while the window stays open.
-Select Refresh now for an immediate scan.
+1. Copy only `nas.compose.yaml` to a private folder on the scanner host. Create a separate `.env` there.
+2. Set `ENMESH_HOST_LIBRARY_DIR` in `.env` to the share's absolute host path.
+3. Set `ENMESH_NAS_HUB_ORIGIN` in `.env` to the HTTPS address of Hub.
+4. In Hub, open API Keys and choose NAS sync only.
+5. Create a key with a unique name for this library.
+6. Save the key in `./nas-key` beside `nas.compose.yaml` and set file permissions to `0600`.
+7. Set `ENMESH_NAS_UID` and `ENMESH_NAS_GID` in `.env` to the numeric user and group IDs of the key owner.
+   Run `id -u` and `id -g` as that user. This account needs read access to the share.
+8. Start the service with `docker compose --env-file .env -f nas.compose.yaml up -d nas`.
+
+The service mounts the share at `/library:ro` and the key at `/run/secrets/nas-key:ro`.
+Keep the key file outside the source library and out of Git.
+Use one key and one scanner service per library.
+The default schedule is daily. Set `ENMESH_NAS_INTERVAL=hourly` for hourly scans.
+For an immediate one-time scan, run this command beside `nas.compose.yaml`:
+
+```sh
+docker compose --env-file .env -f nas.compose.yaml run --rm -e ENMESH_NAS_INTERVAL=once nas
+```
+
 Hub shows the last successful scan under Libraries.
-The scanner shows the last result and the next scheduled scan.
+An incomplete scan keeps earlier catalog entries.
+If the share goes offline, reconnect it and start another scan.
+If Hub refuses a revoked key, create a new key with the same library name and replace `./nas-key`.
+After you replace the file, run `docker compose -f nas.compose.yaml up -d --force-recreate nas`.
 
-If the share goes offline, reconnect it and select Refresh now.
-If Hub refuses a revoked key, create a new key with the same library name.
-Pair the folder again.
-Closing the scanner stops the schedule and clears the key.
-
-For an unattended server, see the [operator guide](https://github.com/enmesh-app/enmesh/blob/main/workers/geometry-rs/README.md#sync-a-read-only-nas-library).
+For an existing desktop scanner, stop its schedule before you start the container service.
+Use the same library name so that Hub can reconcile the catalog.
+Store the key in `./nas-key` or create a new NAS sync key in Hub.
+The old desktop downloads remain available in earlier releases, but Enmesh does not publish new ones.
 
 ## Compare duplicate previews
 

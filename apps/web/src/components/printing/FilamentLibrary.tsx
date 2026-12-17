@@ -23,8 +23,8 @@ function FilamentEditor({
   const [weight, setWeight] = useState(spool?.remainingGrams?.toString() ?? "");
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !pending) onClose(); }}>
-      <DialogContent>
-        <DialogTitle>{spool ? "Edit filament" : "Add filament"}</DialogTitle>
+      <DialogContent className="max-h-[90vh] space-y-4 overflow-y-auto p-5">
+        <DialogTitle className="pr-10">{spool ? "Edit filament" : "Add filament"}</DialogTitle>
         <DialogDescription>Record the spool material, color, and remaining weight.</DialogDescription>
         <form className="space-y-3" onSubmit={(event) => {
           event.preventDefault();
@@ -108,7 +108,7 @@ export function FilamentLibrary({
               <h2 className="break-words text-sm font-medium">{spool.colorName}</h2>
               <p className="text-xs text-muted-foreground">{spool.brand} {spool.material}</p>
               {spool.spoolmanId != null && <p className="text-xs text-muted-foreground">
-                Spoolman #{spool.spoolmanId}{spool.spoolmanMissing && " · Missing from the latest sync"}
+                {spool.inventoryProvider === "filaman" ? "FilaMan" : "Spoolman"} #{spool.spoolmanId}{spool.spoolmanMissing && " · Missing from the latest sync"}
               </p>}
             </div>
             <span className="font-mono text-xs text-muted-foreground">

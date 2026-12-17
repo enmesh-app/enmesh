@@ -162,6 +162,53 @@ describe("PrusaLink status", () => {
   });
 });
 
+describe("FilaMan inventory", () => {
+  it("reads only approved plugin pages without credentials and distinguishes zero from unknown", async () => {
+    const calls: unknown[] = [];
+    await mockPrinter((req, res) => {
+      calls.push([req.method, req.url, req.headers["x-api-key"], req.headers.authorization]);
+      res.setHeader("X-Total-Count", "3");
+      res.end(JSON.stringify(req.url?.endsWith("offset=0") ? [
+        { id: 1, filament: { material: "PLA" }, remaining_weight: 0 },
+        { id: 2, filament: { material: "PETG" } },
+      ] : [{ id: 3, filament: {}, archived: true }]));
+    });
+    const readInventory = () => readSpools({ orgId, origin, apiKey }, "filaman");
+    expect(await readInventory()).toEqual({ error: "blocked" });
+    config.spoolmanOrigins = orgId + "=" + origin;
+    expect(await readInventory()).toEqual({ spools: [
+      { id: 1, filament: { material: "PLA" }, remaining_weight: 0 },
+      { id: 2, filament: { material: "PETG" } },
+    ] });
+    expect(calls).toEqual([0, 2].map(offset =>
+      ["GET", "/spoolman/api/v1/spool?allow_archived=false&sort=id:asc&limit=100&offset=" + offset, undefined, undefined]));
+  });
+
+  it("rejects partial results, repeated IDs and a missing or changing total", async () => {
+    let mode = "denied";
+    await mockPrinter((req, res) => {
+      if (mode === "denied") return res.writeHead(403).end();
+      if (mode === "disabled") return res.writeHead(404).end();
+      const second = req.url?.endsWith("offset=1");
+      if (second && mode === "interrupted") return res.destroy();
+      if (!second || mode !== "missing") res.setHeader("X-Total-Count", second && mode === "changed" ? "1" : "2");
+      res.end(JSON.stringify(second && mode === "empty" ? [] : [
+        { id: second && mode !== "duplicate" ? 2 : 1, filament: {} },
+      ]));
+    });
+    config.spoolmanOrigins = orgId + "=" + origin;
+    const readInventory = () => readSpools({ orgId, origin }, "filaman");
+    expect(await readInventory()).toEqual({ error: "unauthorized" });
+    mode = "disabled";
+    expect(await readInventory()).toEqual({ error: "unavailable" });
+    mode = "interrupted";
+    expect(await readInventory()).toHaveProperty("error");
+    for (mode of ["missing", "changed", "empty", "duplicate"]) {
+      expect(await readInventory()).toEqual({ error: "incomplete" });
+    }
+  });
+});
+
 describe("Spoolman inventory", () => {
   it("requires separate approval and reads all pages before returning active spools", async () => {
     const calls: unknown[] = [];

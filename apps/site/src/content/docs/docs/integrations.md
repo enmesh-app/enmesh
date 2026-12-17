@@ -1,6 +1,6 @@
 ---
 title: Connect printers, inventory, and applications
-description: Connect Hub to Studio and Printbuddy. Read printer status and import Spoolman inventory.
+description: Connect Hub to Studio and Printbuddy. Read printer status and import spools from FilaMan or Spoolman.
 ---
 
 In Settings, open Integrations to connect a service.
@@ -14,6 +14,34 @@ These tests do not establish compatibility with a specific printer or a live Spo
 After you connect a printer, compare its status in Hub with the display on the printer.
 
 ## 1. Enmesh Studio to Enmesh Hub
+
+### Receive a slice review
+
+To link a review, you need write access to a named build with a printed part.
+In Studio, open a slice of a saved revision. Read the findings and choose an outcome.
+Select **Send review to Hub** and keep Studio open.
+
+1. In the new Hub tab, sign in and choose the workspace, project, named build and part.
+2. Select **Compare review** within five minutes. Hub receives review details, including the source and slice hashes.
+   The model and G-code stay in Studio.
+3. Compare the current and incoming reviews. Use **Open this revision in Studio** to inspect the source.
+   For an external slice, a maker linked the file by hand. Check the part, material and printer.
+4. Select **Accept review** to open the build or **Decline** to leave it unchanged.
+   Under **Studio reviews**, open **Review history** to see earlier reviews.
+
+If the design or build changed, review the latest version and send it again.
+If two parts share a name, give them distinct names first.
+If the save result is unclear, select **Retry**. Hub keeps one copy of the review.
+Linking a review leaves stock and progress unchanged. It never approves, queues or starts a print.
+
+To connect the tabs, set `ENMESH_STUDIO_URL` in Hub and `STUDIO_ENMESH_HUB_PUBLIC_ORIGIN` in Studio.
+Use each site's browser address, such as `https://studio.example.org` and `https://hub.example.org`.
+If the address uses a custom port, include it. Omit paths and trailing slashes.
+On the same computer, you can use HTTP on localhost.
+Restart both services. The review uses your Hub sign-in and needs no API key or AI service.
+If the sites cannot connect, [export and import the review file](/docs/studio/design-workspace/#record-a-slice-review-in-hub).
+
+### Upload a design revision
 
 Hub accepts [revisions from Studio](/docs/studio/integrations/) at `POST /api/v1/ingest/revisions`.
 A revision can include `model.sc`, `model.step`, `model.stl`, `program.json`, measurements, inspection results, and G-code.
@@ -88,6 +116,7 @@ In **Settings → API Keys**, select **Read Only** for the `read` scope. Send it
 Pass `nextOffset` as `offset` to read the next page. A `null` value marks the last page.
 
 The tools work while workspace AI is off.
+To check which files changed, [compare two revisions with Codex CLI or Antigravity CLI](/docs/compare-revisions/).
 
 ## 6. Read Moonraker status in Print Queue
 
@@ -216,6 +245,48 @@ If a spool disappears, Hub marks it as missing and clears its last weight.
 If a page fails or the inventory exceeds 5,000 spools, Hub keeps the previous inventory.
 To change imported data, edit it in Spoolman and sync again.
 Disconnect removes the saved credentials and leaves the imported spools in Hub.
+
+## Import active spools from FilaMan
+
+Use the Filament Library to check how much filament you have before you plan a print.
+Hub reads FilaMan through its [Spoolman API plugin](https://docu.filaman.app/Docs/En/16-Plugin-Spoolmanapi).
+
+You do not need a separate Spoolman server or an API key.
+The import works without AI, a printer or a scale.
+We tested FilaMan 3.12.2 with plugin 1.2.12 and sample spools.
+
+### Allow the Hub server
+
+1. In FilaMan, open **Admin → Plugins → Browse Plugins**. Install and enable **Spoolman API**.
+2. If you use the plugin's IP filter, allow the address that FilaMan sees for the Hub server.
+3. In Hub, open **Filament Library → Connect FilaMan**. If the list has no addresses, copy the workspace ID.
+4. Add the workspace ID and the private FilaMan address to `ENMESH_SPOOLMAN_ORIGINS` on the Hub server.
+   Use the network rules in section 6. Omit the path and trailing slash.
+   If you already have an entry, append a comma and the new `workspace-id=address` pair.
+
+```dotenv
+ENMESH_SPOOLMAN_ORIGINS=ba759108-e102-4d17-9732-805ab765f9c0=http://192.168.1.45:8000
+```
+
+5. Restart the Hub API with the new setting. For Docker Compose, recreate the `app` service.
+
+### Test and sync
+
+1. As a workspace owner or administrator, reload the Filament Library and select **Connect FilaMan**.
+2. Enter a name and select the approved address.
+3. Select **Test connection**. Hub reads `/spoolman/api/v1/spool` and shows the active spool count without saving anything.
+4. Select **Connect FilaMan**, then **Sync now**. Check the last sync time and compare a spool number and weight with FilaMan.
+
+Hub never writes to FilaMan. Edit spools in FilaMan and select **Sync now** to refresh Hub.
+An unknown weight stays separate from zero grams.
+Hub keeps manual entries and assignments. FilaMan and Spoolman can use the same spool number.
+
+After a complete sync, Hub marks absent or archived spools as missing and clears their weight.
+If a page fails, the total changes or the count exceeds 5,000, Hub keeps the previous inventory and sync time.
+For access errors, check the plugin's IP filter. If Hub cannot read inventory, check the address and enable the plugin.
+
+Disconnect leaves the spools and print history in Hub. You can still add spools by hand.
+Reconnect to the same address to refresh the original records.
 
 ## 9. Start a print from Print Queue
 

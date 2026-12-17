@@ -156,10 +156,10 @@ export function StorageModal({ open, sources, jobs, onClose, onImport, onRelink,
           </div>}
 
           {onImport && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
-            <div className="text-xs"><h3 className="font-semibold">Already use Printventory?</h3>
-              <p className="mt-1 text-muted-foreground">Bring notes, tags and print history to a scanned library.</p>
+            <div className="text-xs"><h3 className="font-semibold">Bring your catalog into Hub</h3>
+              <p className="mt-1 text-muted-foreground">Match Printventory, PrintStash, Manyfold or CSV records to scanned files.</p>
             </div>
-            <Button size="sm" variant="outline" onClick={onImport}>Import from Printventory</Button>
+            <Button size="sm" variant="outline" onClick={onImport}>Import catalog</Button>
           </div>}
 
           <form

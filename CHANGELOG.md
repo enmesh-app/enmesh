@@ -1,5 +1,72 @@
 # Changelog
 
+## [0.1.12](https://github.com/enmesh-app/enmesh/compare/v0.1.11...v0.1.12) (2026-12-17)
+
+
+### Features
+
+* **hub:** review imports from PrintStash, Manyfold and CSV ([#201](https://github.com/enmesh-app/enmesh/issues/201)) ([6edada4](https://github.com/enmesh-app/enmesh/commit/6edada4a950b8abac8d7e7aec9a5c69ddc4a2553))
+
+
+### Bug Fixes
+
+* **import:** update the CSV parser and test duplicate columns ([#203](https://github.com/enmesh-app/enmesh/issues/203)) ([dbc15f2](https://github.com/enmesh-app/enmesh/commit/dbc15f238243cbdc1c09c5e290d7186ed8649ab7))
+
+## [0.1.11](https://github.com/enmesh-app/enmesh/compare/v0.1.10...v0.1.11) (2026-12-16)
+
+
+### Features
+
+* **hub:** sync FilaMan spools on demand ([#199](https://github.com/enmesh-app/enmesh/issues/199)) ([4562f85](https://github.com/enmesh-app/enmesh/commit/4562f85617366502bd6dba6e3b2c75b73df44931))
+
+## [0.1.10](https://github.com/enmesh-app/enmesh/compare/v0.1.9...v0.1.10) (2026-12-16)
+
+
+### Features
+
+* **hub:** track material cost per usable part across print attempts ([#172](https://github.com/enmesh-app/enmesh/issues/172)) ([6dde30c](https://github.com/enmesh-app/enmesh/commit/6dde30ce46bdf1aa5bdd66f6c28a37d12dbdface)), refs [#164](https://github.com/enmesh-app/enmesh/issues/164)
+
+## [0.1.9](https://github.com/enmesh-app/enmesh/compare/v0.1.8...v0.1.9) (2026-12-16)
+
+
+### Features
+
+* **guide:** compare and accept a slice review from Studio ([#195](https://github.com/enmesh-app/enmesh/issues/195)) ([85bf190](https://github.com/enmesh-app/enmesh/commit/85bf1904ecbf177a1a2e8bdf499e5ec0c974fbaa))
+* **guide:** copy a build plan without copying progress ([#193](https://github.com/enmesh-app/enmesh/issues/193)) ([32d01fb](https://github.com/enmesh-app/enmesh/commit/32d01fbb9a0cbb1091e0acf4d20dac4026db198e)), refs [#177](https://github.com/enmesh-app/enmesh/issues/177)
+
+## [0.1.8](https://github.com/enmesh-app/enmesh/compare/v0.1.7...v0.1.8) (2026-12-16)
+
+
+### Features
+
+* **ai:** caption thumbnails with OpenAI and clarify workspace key support ([#189](https://github.com/enmesh-app/enmesh/issues/189)) ([5cbe466](https://github.com/enmesh-app/enmesh/commit/5cbe4660ba4eb55cbe480b58b5b8269e8bd3201d)), refs [#187](https://github.com/enmesh-app/enmesh/issues/187)
+* **capture:** save selected files to one Model Set and retry failures ([#186](https://github.com/enmesh-app/enmesh/issues/186)) ([bcdb8cc](https://github.com/enmesh-app/enmesh/commit/bcdb8cc6e71140d9bb1215151eff0024808e294a)), refs [#175](https://github.com/enmesh-app/enmesh/issues/175)
+* **guide:** review build plans from files and saved instructions ([#191](https://github.com/enmesh-app/enmesh/issues/191)) ([903ba47](https://github.com/enmesh-app/enmesh/commit/903ba47f54923b0d67e0bbaf37949031004f6444)), refs [#176](https://github.com/enmesh-app/enmesh/issues/176)
+
+
+### Documentation
+
+* **hub:** compare Model Set revisions with a subscription client ([#190](https://github.com/enmesh-app/enmesh/issues/190)) ([3150e84](https://github.com/enmesh-app/enmesh/commit/3150e84ee130a9a24db00bf0d549b4e26f2733f7)), refs [#188](https://github.com/enmesh-app/enmesh/issues/188)
+* use infrastructure as code for shared settings ([#182](https://github.com/enmesh-app/enmesh/issues/182)) ([20176bb](https://github.com/enmesh-app/enmesh/commit/20176bb6930f03808967c21c5b20d3f759c01503))
+
+## [0.1.7](https://github.com/enmesh-app/enmesh/compare/v0.1.6...v0.1.7) (2026-12-15)
+
+
+### Features
+
+* **deploy:** ship a versioned Compose bundle and remote NAS service ([#181](https://github.com/enmesh-app/enmesh/issues/181)) ([82cf941](https://github.com/enmesh-app/enmesh/commit/82cf941a26f1acfea63e85cb9df9df821160387f))
+* **hub:** relink moved library files without losing build history ([#170](https://github.com/enmesh-app/enmesh/issues/170)) ([36f5042](https://github.com/enmesh-app/enmesh/commit/36f504261703465617b693a5d39ae710a69221de)), refs [#162](https://github.com/enmesh-app/enmesh/issues/162)
+* **hub:** reserve shared hardware across named builds ([#171](https://github.com/enmesh-app/enmesh/issues/171)) ([3ff2e6f](https://github.com/enmesh-app/enmesh/commit/3ff2e6fe235621088b7b4b77c101646ed09c1474)), refs [#163](https://github.com/enmesh-app/enmesh/issues/163)
+* **import:** review Printventory backups and JSON in Hub ([#166](https://github.com/enmesh-app/enmesh/issues/166)) ([dbd6bab](https://github.com/enmesh-app/enmesh/commit/dbd6baba166c6820e77929a3724be11a6ec02677)), refs [#159](https://github.com/enmesh-app/enmesh/issues/159) [#160](https://github.com/enmesh-app/enmesh/issues/160)
+* **import:** review Printventory workshop records and saved searches ([#169](https://github.com/enmesh-app/enmesh/issues/169)) ([66ce2ff](https://github.com/enmesh-app/enmesh/commit/66ce2ffc6f074730e10ca003db9904ac7e67f903)), refs [#161](https://github.com/enmesh-app/enmesh/issues/161)
+
+
+### Documentation
+
+* give Hub and Capture a visual quick start and source links ([#157](https://github.com/enmesh-app/enmesh/issues/157)) ([a57fdac](https://github.com/enmesh-app/enmesh/commit/a57fdacf840b70134d71a84a6781e8d5a6970271))
+* **site:** focus public guides on maker workflows and compatibility ([#155](https://github.com/enmesh-app/enmesh/issues/155)) ([64d05a9](https://github.com/enmesh-app/enmesh/commit/64d05a9aa00fc96345f921106aba0718f397b7c9))
+* **site:** outline M5 and restore readable light theme colors ([#180](https://github.com/enmesh-app/enmesh/issues/180)) ([6deb573](https://github.com/enmesh-app/enmesh/commit/6deb57364aea5426a7abbcf85a1e3fcf10c7b9d5))
+
 ## [0.1.6](https://github.com/enmesh-app/enmesh/compare/v0.1.5...v0.1.6) (2026-12-14)
 
 

@@ -1,4 +1,5 @@
-import { MAX_COVER_BYTES } from "./client.js";
+import type { Choice } from "./transfers.js";
+import { MAX_COVER_BYTES, MAX_MODEL_BYTES } from "./client.js";
 import { browser, hostPermission, webUrl, type SourcePage } from "./browser.js";
 
 const field = (id: string) => document.getElementById(id) as HTMLInputElement;
@@ -27,9 +28,35 @@ field("clear-file").addEventListener("click", () => {
   local.dispatchEvent(new Event("input", { bubbles: true }));
 });
 
+function filename(url: URL) {
+  const path = url.pathname.split("/").pop() || "Download";
+  try { return decodeURIComponent(path); } catch { return path; }
+}
+
+function localLabel(file: File) {
+  const size = file.size < 1024 ? file.size + " bytes" : file.size < 1024 * 1024
+    ? (file.size / 1024).toFixed(1) + " KiB" : (file.size / 1024 / 1024).toFixed(2) + " MiB";
+  return file.name + " · " + size + (file.size > MAX_MODEL_BYTES ? " · Over limit" : file.size ? "" : " · Empty");
+}
+
+const pageChoices: Array<{ check: HTMLInputElement; choice: Choice }> = [];
+export function selectedFiles(): Choice[] {
+  const manual = address(download.value);
+  const files: Choice[] = local.files?.length
+    ? Array.from(local.files, source => ({ source, label: localLabel(source) }))
+    : manual ? [{ source: manual, label: filename(manual) + " · " + manual.host }]
+    : pageChoices.filter(row => row.check.checked).map(row => row.choice);
+  const override = field("filename").value.trim();
+  if (files.length === 1 && override) {
+    return [{ ...files[0]!, filename: override, label: override + " · " + files[0]!.label }];
+  }
+  return files;
+}
+
 export function refreshReview() {
-  const file = local.files?.item(0);
+  const selected = selectedFiles();
   const url = address(download.value);
+  const file = local.files?.length;
   const host = address(field("source-url").value)?.hostname;
   const creator = field("creator").value.trim();
   const license = field("license").value.trim();
@@ -38,12 +65,23 @@ export function refreshReview() {
   text("model-title", field("model-name").value.trim() || "Name your model");
   text("model-creator", creator ? "By " + creator : "Unknown creator");
   text("model-license", [license || "License unknown", rights].filter(Boolean).join(" · "));
-  let path = url?.pathname.split("/").pop() || "";
-  try { path = decodeURIComponent(path); } catch { /* Keep the literal path. */ }
-  const filename = field("filename").value.trim() || file?.name || path;
-  text("file-label", file ? filename : url ? [filename, url.host].filter(Boolean).join(" · ") : "Choose a model file");
+  const count = selected.length;
+  text("file-label", count > 1 ? count + " files selected" : selected[0]?.label ?? "Choose model files");
   field("clear-file").hidden = !file;
+  field("filename").disabled = count > 1;
   download.disabled = !!file;
+  for (const row of pageChoices) row.check.disabled = !!file || !!download.value;
+  text("capture-button", count > 1 ? "Capture " + count + " files" : "Capture model");
+  const list = document.getElementById("transfer-list")!;
+  list.replaceChildren(...selected.map(item => {
+    const row = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = item.label;
+    const status = document.createElement("strong");
+    row.append(name, status);
+    return row;
+  }));
+  list.hidden = count < 2;
 }
 
 function displayImage(src?: string) {
@@ -94,28 +132,40 @@ load.addEventListener("click", async () => {
 });
 
 export function startReview(source: SourcePage) {
-  const choices = document.getElementById("file-choices") as HTMLSelectElement;
-  if ((source.downloads?.length ?? 0) > 1) {
+  const choices = document.getElementById("file-choices")!;
+  const links = source.downloads ?? [];
+  if (links.length) {
     download.value = "";
-    choices.parentElement!.hidden = false;
-    for (const value of source.downloads!) {
+    field("page-files").hidden = false;
+    links.forEach((value, index) => {
       const url = address(value);
-      if (url) choices.add(new Option(url.host + url.pathname, value));
-    }
-    choices.addEventListener("change", () => {
-      local.value = "";
-      download.value = choices.value;
-      refreshReview();
+      if (!url) return;
+      const hint = source.fileHints?.[index];
+      const title = [hint?.name || filename(url), hint?.size, url.host].filter(Boolean).join(" · ");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = links.length === 1;
+      const label = document.createElement("label");
+      const name = document.createElement("span");
+      name.textContent = title;
+      label.append(check, name);
+      choices.append(label);
+      pageChoices.push({ check, choice: { source: url, label: title, filename: hint?.name } });
     });
-    download.addEventListener("input", () => { choices.value = ""; });
   }
-  showFiles(!download.value);
+  showFiles(!selectedFiles().length);
   details.open = !field("model-name").value.trim();
   displayImage(source.thumbnail);
   refreshReview();
 }
 const form = document.getElementById("capture-form")!;
-form.addEventListener("input", refreshReview);
+form.addEventListener("input", event => {
+  if (event.target === local && local.files?.length) download.value = "";
+  if (local.files?.length || download.value) {
+    for (const row of pageChoices) row.check.checked = false;
+  }
+  refreshReview();
+});
 form.addEventListener("invalid", event => {
   if (details.contains(event.target as Node)) details.open = true;
   else showFiles(true);

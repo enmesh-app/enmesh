@@ -12,14 +12,70 @@ A change can reach the main branch before it appears in a release.
 Compare your installed version with the [Hub and Capture releases](https://github.com/enmesh-app/enmesh/releases) or [Studio releases](https://github.com/enmesh-app/enmesh-studio/releases).
 Hub and Studio have separate release schedules.
 
+### Set up the workshop
+
+Run [Hub](/docs/getting-started/) and [Studio](/docs/studio/) together or on separate servers.
+Open them in a browser on Windows, macOS or Linux. [Capture](/docs/capture/) stays in your browser.
+Look for `Enmesh-Compose.zip` in the Hub release assets.
+For releases without a bundle, follow the [source setup](/docs/getting-started/#build-hub-from-source).
+
+Mount a library directly on the Hub server where possible.
+For a share on another host, [sync the catalog](/docs/storage-and-archives/#sync-a-remote-nas-catalog) without copying the original files.
+[Return a CAD edit](/docs/studio/desktop-companion/) through the browser and keep the earlier revision.
+
+Track release checks for the [Compose bundle](https://github.com/enmesh-app/enmesh/issues/174), [scanner](https://github.com/enmesh-app/enmesh/issues/173) and [Studio image](https://github.com/enmesh-app/enmesh-studio/issues/64).
+
+### Capture project files
+
+[Select several files](/docs/capture/#save-several-files-together) for one Model Set.
+You can retry failed transfers without copying the other files again.
+Both Hub and Capture need [multi-file support](https://github.com/enmesh-app/enmesh/issues/175).
+Version 0.1.7 supports single-file capture.
+
+### Compare two revisions
+
+[Compare the members of two Model Sets](/docs/compare-revisions/) with an assistant you already use.
+The [Hub trial](https://github.com/enmesh-app/enmesh/issues/188) checked file IDs, dimensions and a question about fit.
+You can keep workspace AI off.
+
+## Next phase · From library to repeatable builds
+
+You left a 20-plate build halfway through plate 10.
+A month later, you want to finish it and start a second version.
+M5 focuses on reusing the plan without losing your decisions or counting the same parts twice.
+The guides below cover changes on the main branch. Look for the controls in your installed version.
+
+### Turn a file list into a plan
+
+In Hub, [review a draft build plan](/docs/capture/#plan-a-build) from local files or a project from Capture.
+The [plan review](https://github.com/enmesh-app/enmesh/issues/176) shows the source for each suggestion.
+Edit counts and choose which parts and steps to keep. The guide works without AI.
+
+[Copy a build plan](/docs/capture/#copy-a-build-plan) to make another version of the same project.
+Choose which answers and reasons to keep. The [new build](https://github.com/enmesh-app/enmesh/issues/177) starts without completed steps, reserved hardware or print history.
+
+### Keep design work with the build
+
+In Studio, [recover a sketch draft](/docs/studio/design-workspace/#recover-a-sketch-draft) after a reload or a switch to another design.
+[Draft recovery](https://github.com/enmesh-app/enmesh-studio/issues/62) keeps unsaved edits in the current browser.
+[Send a slice review](/docs/integrations/#receive-a-slice-review) to a named Hub build.
+Choose the part and compare the change before you accept it.
+The [Studio review](https://github.com/enmesh-app/enmesh-studio/issues/63) never starts a print.
+
+### Other integrations
+
+[Check FilaMan stock](/docs/integrations/#import-active-spools-from-filaman) in the Filament Library before you plan a print.
+[FilaMan support](https://github.com/enmesh-app/enmesh/issues/158) needs the Spoolman API plugin. Select **Sync now** to refresh the list.
+
 ## Follow a project from download to print
 
 ### Move an existing library
 
+[Preview a PrintStash, Manyfold or CSV catalog](/docs/storage-and-archives/#import-from-printstash-manyfold-or-csv) against the files in your library.
+Check [which fields Hub can import](https://github.com/enmesh-app/enmesh/issues/165) and select the records to keep.
 [Bring your Printventory catalog into Hub](/docs/storage-and-archives/#import-from-printventory) from a database backup or a JSON export.
 [Review saved searches and workshop records](/docs/storage-and-archives/#review-workshop-records) before you link printers or spools.
 [Relink moved files](/docs/storage-and-archives/#relink-a-moved-library) to keep build progress, notes and slice links.
-Track [other library formats](https://github.com/enmesh-app/enmesh/issues/165) on GitHub.
 
 ### Keep the instructions with the parts
 
@@ -46,4 +102,5 @@ Hub keeps the original file intact.
 
 [Review unfinished work](/docs/capture/#resume-a-build) before you [queue another plate](/docs/print-queue/#queue-a-plate-from-a-build).
 You can track progress without a printer connection.
+[Track material costs](/docs/print-queue/#track-material-costs) across failed prints and retries to see the cost per usable part.
 To start a print from Hub, [set up direct printing](/docs/integrations/#9-start-a-print-from-print-queue) separately.

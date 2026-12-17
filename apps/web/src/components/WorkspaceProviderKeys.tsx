@@ -5,7 +5,7 @@ import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Inpu
 import { api } from "../lib/api.js";
 
 const testMessages = {
-  valid: "The provider accepted the saved key.",
+  valid: "The provider accepted the key. Model access and quota can vary.",
   rejected: "The provider rejected the request. Review the key and its permissions.",
   unavailable: "The provider is unavailable. Try again later.",
   missing: "Save a key before testing.",
@@ -46,6 +46,9 @@ function ProviderKeyForm({ orgId, provider, configured, storageReady }: {
   return (
     <section aria-label={name} className="min-w-0 space-y-2">
       <label className="block text-sm font-medium" htmlFor={`provider-key-${provider}`}>{name}</label>
+      <p className="text-xs text-muted-foreground">
+        {provider === "gemini" || provider === "openrouter" ? "Semantic search and captions" : "Thumbnail captions only"}
+      </p>
       <Input
         id={`provider-key-${provider}`}
         type="password"
@@ -85,13 +88,13 @@ export function WorkspaceProviderKeys({ orgId }: { orgId: string }) {
     <Card>
       <CardHeader>
         <CardTitle>Workspace provider keys</CardTitle>
-        <CardDescription>Save a separate key for each provider. A test sends only the saved key to that provider.</CardDescription>
+        <CardDescription>A key test checks access without sending files or running a model. Enable each task separately.</CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <CardContent className="grid gap-4 sm:grid-cols-2">
         {query.isLoading && <p role="status" className="text-sm">Loading provider keys…</p>}
         {query.error && <p role="alert" className="text-sm text-destructive">{query.error.message}</p>}
         {status && !status.storageReady && (
-          <p className="text-sm text-muted-foreground sm:col-span-2 lg:col-span-3">
+          <p className="text-sm text-muted-foreground sm:col-span-2">
             Set a private BETTER_AUTH_SECRET on the Hub server before saving provider keys.
           </p>
         )}
