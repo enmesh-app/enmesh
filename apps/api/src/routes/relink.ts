@@ -142,9 +142,10 @@ relinkRoutes.post("/apply", async c => {
     const dest = await library(tx, org, to);
     const current = await tx.select({ ...fields, inUse }).from(files).where(and(physical(org), visibleFile(), inArray(files.id, ids)))
       .orderBy(files.id).for("update");
+    const byId = new Map(current.map(file => [file.id, file]));
     for (const item of choices) {
-      const file = current.find(f => f.id === item.id);
-      const copy = current.find(f => f.id === item.target);
+      const file = byId.get(item.id);
+      const copy = byId.get(item.target);
       if (!file || !copy || copy.inUse || file.library !== from || copy.library !== to || file.path !== item.path ||
         copy.path !== item.destination || !file.path.startsWith(prefix(oldFolder)) || !copy.path.startsWith(prefix(newFolder)) ||
         file.format !== copy.format || file.sha256 !== item.sha256 || copy.sha256 !== item.sha256 ||
