@@ -525,6 +525,45 @@ fn writes_and_roundtrips_multi_part_glb_and_renders_webp_thumbnail() {
 }
 
 #[test]
+fn glb_triangle_modes_only_emit_complete_triangles() {
+    let positions = [
+        [0.0_f32, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+    ];
+    let bin: Vec<u8> = positions
+        .into_iter()
+        .flatten()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    // Four vertices leave one unused in a triangle list. Strips and fans use all four.
+    for (mode, expected) in [(3, 0), (4, 1), (5, 2), (6, 2), (7, 0)] {
+        let mut json = serde_json::json!({
+            "asset": {"version": "2.0"},
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "mode": mode}]}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3"}],
+            "bufferViews": [{"buffer": 0, "byteLength": bin.len()}],
+            "buffers": [{"byteLength": bin.len()}]
+        })
+        .to_string()
+        .into_bytes();
+        json.resize(json.len().next_multiple_of(4), b' ');
+        let mut glb = b"glTF".to_vec();
+        glb.extend(2_u32.to_le_bytes());
+        glb.extend(((28 + json.len() + bin.len()) as u32).to_le_bytes());
+        glb.extend((json.len() as u32).to_le_bytes());
+        glb.extend(b"JSON");
+        glb.extend(json);
+        glb.extend((bin.len() as u32).to_le_bytes());
+        glb.extend(b"BIN\0");
+        glb.extend(&bin);
+        let parsed = parse_format_bytes("glb", &glb).unwrap();
+        assert_eq!(parsed.triangles.len(), expected, "mode {mode}");
+    }
+}
+
+#[test]
 fn parses_ascii_fbx_into_assembly_parts_and_glb_derivative() {
     let fbx_ascii = r#"
 ; FBX 7.4.0 project file
@@ -697,6 +736,18 @@ fn extracts_rhino_3dm_preview_layers_bbox_and_render_mesh() {
     raw.extend_from_slice(b"3D Geometry File Format ");
     raw.extend_from_slice(b"       7");
     assert_eq!(raw.len(), 32);
+
+    // Skip the broken preview, then keep the first usable image across both chunk types.
+    let mut previews = raw.clone();
+    let mut compressed = flate2::write::ZlibEncoder::new(Vec::new(), Compression::default());
+    compressed.write_all(&sample_png).unwrap();
+    let other_png = render_mesh_thumbnail_png(&stl.triangles, 32).unwrap();
+    push_chunk(&mut previews, 0x2000_8023, b"bad");
+    push_chunk(&mut previews, 0x2000_8025, &compressed.finish().unwrap());
+    push_chunk(&mut previews, 0x2000_8023, &other_png);
+    push_chunk(&mut previews, 0x2000_8025, &other_png);
+    let parsed = parse_format_bytes("3dm", &previews).unwrap();
+    assert_eq!(parsed.embedded_thumbnail_png.as_ref(), Some(&sample_png));
 
     // TCODE_PROPERTIES_TABLE (0x10000014) with nested preview (0x20008023) and app (0x20008024)
     let mut props_table = Vec::new();

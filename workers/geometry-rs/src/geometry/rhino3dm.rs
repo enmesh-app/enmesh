@@ -218,15 +218,11 @@ fn walk_chunks(
             TCODE_PROPERTIES_TABLE | TCODE_LAYER_TABLE | TCODE_OBJECT_TABLE => {
                 walk_chunks(payload, is_64bit_len, depth + 1, state)?;
             }
-            TCODE_PROPERTIES_PREVIEWIMAGE => {
-                if state.embedded_png.is_none() {
-                    state.embedded_png = extract_preview_png(payload);
-                }
+            TCODE_PROPERTIES_PREVIEWIMAGE if state.embedded_png.is_none() => {
+                state.embedded_png = extract_preview_png(payload);
             }
-            TCODE_PROPERTIES_COMPRESSED_PREVIEWIMAGE => {
-                if state.embedded_png.is_none() {
-                    state.embedded_png = extract_compressed_preview_png(payload);
-                }
+            TCODE_PROPERTIES_COMPRESSED_PREVIEWIMAGE if state.embedded_png.is_none() => {
+                state.embedded_png = extract_compressed_preview_png(payload);
             }
             TCODE_PROPERTIES_APPLICATION => {
                 if let Some(app) = parse_application_record(payload) {
@@ -567,7 +563,7 @@ fn parse_mesh_payload(payload: &[u8], out: &mut Vec<Triangle>) -> Result<()> {
         return Ok(());
     }
     let vcount = u32::from_le_bytes(payload[0..4].try_into()?) as usize;
-    if vcount < 3 || vcount > MAX_RHINO_TRIANGLES * 3 {
+    if !(3..=MAX_RHINO_TRIANGLES * 3).contains(&vcount) {
         return Ok(());
     }
     let Some(verts_bytes) = vcount.checked_mul(12) else {

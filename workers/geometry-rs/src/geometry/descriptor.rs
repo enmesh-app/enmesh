@@ -1,4 +1,4 @@
-use crate::geometry::{Triangle, Vec3};
+use crate::geometry::Triangle;
 
 const SAMPLE_POINTS: usize = 384;
 const D2_PAIRS: usize = 4096;
@@ -295,16 +295,14 @@ fn jacobi_eigen_3x3(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
         a[p][q] = 0.0;
         a[q][p] = 0.0;
 
-        for r in 0..3 {
-            if r != p && r != q {
-                let arp = a[r][p];
-                let arq = a[r][q];
-                a[r][p] = c * arp - s * arq;
-                a[p][r] = a[r][p];
-                a[r][q] = s * arp + c * arq;
-                a[q][r] = a[r][q];
-            }
-        }
+        // The indices 0, 1 and 2 sum to 3. Rotate the one remaining row and mirror it.
+        let r = 3 - p - q;
+        let arp = a[r][p];
+        let arq = a[r][q];
+        a[r][p] = c * arp - s * arq;
+        a[p][r] = a[r][p];
+        a[r][q] = s * arp + c * arq;
+        a[q][r] = a[r][q];
 
         for row in &mut v {
             let vrp = row[p];
@@ -332,6 +330,5 @@ fn jacobi_eigen_3x3(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
             vecs[row][col] = v[row][order[col]];
         }
     }
-    let _ = Vec3::new(0.0, 0.0, 0.0);
     (vals, vecs)
 }

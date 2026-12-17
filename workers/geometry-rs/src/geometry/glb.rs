@@ -131,7 +131,7 @@ fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Result<Vec<Triangle>> {
             for prim in primitives {
                 // Support glTF triangle topologies: 4 = TRIANGLES, 5 = TRIANGLE_STRIP, 6 = TRIANGLE_FAN
                 let mode = prim.get("mode").and_then(|v| v.as_u64()).unwrap_or(4);
-                if !matches!(mode, 4 | 5 | 6) {
+                if !(4..=6).contains(&mode) {
                     continue;
                 }
                 let Some(pos_idx) = prim
@@ -193,12 +193,11 @@ fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Result<Vec<Triangle>> {
 
                 match mode {
                     4 => {
-                        for chunk in verts_idx.chunks_exact(3) {
-                            if let (Some(&a), Some(&b), Some(&c)) = (
-                                positions.get(chunk[0]),
-                                positions.get(chunk[1]),
-                                positions.get(chunk[2]),
-                            ) {
+                        let (faces, _) = verts_idx.as_chunks::<3>();
+                        for &[i0, i1, i2] in faces {
+                            if let (Some(&a), Some(&b), Some(&c)) =
+                                (positions.get(i0), positions.get(i1), positions.get(i2))
+                            {
                                 tris.push(Triangle { a, b, c });
                             }
                         }

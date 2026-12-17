@@ -350,7 +350,7 @@ impl Slice {
                     layer_mark = false;
                 }
                 let lines = &mut layers.last_mut().unwrap().lines;
-                if lines.is_empty() || moves % self.stride == 0 {
+                if lines.is_empty() || moves.is_multiple_of(self.stride) {
                     lines.push([pos[0], pos[1], next[0], next[1]]);
                     self.segments += 1;
                 }
