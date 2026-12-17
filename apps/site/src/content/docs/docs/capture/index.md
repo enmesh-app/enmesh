@@ -57,7 +57,7 @@ Existing keys keep their permissions. To add search, pair a new key with project
 ## Save a model
 
 Open a project and select the Capture icon. Review the name, creator, source and license under Edit details and rights.
-For one file, select Capture model. Keep the tab open until Hub confirms the save.
+For one file, select Capture model. Keep the tab open until you see **Saved**.
 
 ### Save several files together
 
@@ -71,7 +71,7 @@ Version 0.1.7 supports one file per capture.
 5. For a new set, you can include a cover image up to 8 MiB.
 6. Select the capture button with the file count. When the browser asks, grant access to the selected sites.
 7. Keep the tab open. Capture transfers one file at a time and shows each result.
-8. If a transfer fails, select Retry failed. Capture skips the files that Hub already confirmed.
+8. If a transfer fails, select Retry failed. Capture skips the files that Hub already saved.
 
 Within a Model Set, Hub skips a file with the same name and contents.
 If the contents change, Hub keeps both copies. A remix uses its own Model Set.
@@ -114,7 +114,8 @@ Version 0.1.13 does not include the post browser.
    For a bonus you already saved, check saved posts first and select **Link without uploading**.
 7. Select the capture button to save the files. Repeat for each post.
 
-A bonus can stand alone. Even when two titles match, each post keeps its own source and license.
+A bonus can stand alone. Each post keeps its own source and license.
+Two posts with the same title stay separate.
 Hub uses the post ID to find the same Model Set after a title change.
 It skips identical files, keeps new versions and preserves your build progress.
 
@@ -170,7 +171,7 @@ Compare the original statements before you choose a part.
 3. On a correction, select Match to part.
 4. Enter the part name.
 5. If you know the revision, enter it under Version.
-6. Select Confirm match.
+6. Select `Confirm match`.
 
 A date alone does not identify a revision.
 Hub groups similar filenames as suggestions.

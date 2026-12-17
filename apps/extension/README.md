@@ -29,8 +29,7 @@ Version 0.1.7 supports one file at a time.
 Open a post or a creator's Posts tab, then select Capture. Review one post at a time.
 If the creator links to another site, use **Local files**. A bonus can stand alone.
 With project search, you can check which posts you saved and link a bonus to an existing release in Hub.
-[Read the steps and limits](https://enmesh.app/docs/capture/#save-a-patreon-bonus).
-Hub and Capture both need the changes in [#209](https://github.com/enmesh-app/enmesh/issues/209).
+The [Patreon guide](https://enmesh.app/docs/capture/#save-a-patreon-bonus) lists the steps and limits for both apps.
 
 ## Keep the build instructions
 
