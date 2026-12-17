@@ -34,7 +34,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@types/react": "^19.0.10",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.0.4",
     "react": "^19.0.0",
     "typescript": "^5.8.2"
