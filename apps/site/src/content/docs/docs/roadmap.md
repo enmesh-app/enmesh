@@ -32,9 +32,11 @@ You can retry failed transfers without copying the other files again.
 Both Hub and Capture need [multi-file support](https://github.com/enmesh-app/enmesh/issues/175).
 Version 0.1.7 supports single-file capture.
 
-[Save a Patreon bonus](/docs/capture/#save-a-patreon-bonus) on its own or link it to a release from another site.
-Follow [#209](https://github.com/enmesh-app/enmesh/issues/209) for post filters, file selection and live download tests.
-Version 0.1.13 does not include the post browser.
+[Hub and Capture v0.1.14](https://github.com/enmesh-app/enmesh/releases/tag/v0.1.14) added the Patreon post browser.
+Filter posts by creator or date. [Save a Patreon bonus](/docs/capture/#save-a-patreon-bonus) on its own or link it to a release from another site.
+Follow [#209](https://github.com/enmesh-app/enmesh/issues/209) for the remaining signed-in download tests.
+
+The same release fixes how Capture reads model titles, creators and licenses on Printables and MakerWorld.
 
 ### Compare two revisions
 

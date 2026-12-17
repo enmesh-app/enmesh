@@ -96,8 +96,8 @@ Review the [license terms](/docs/rights-and-licensing/) before you record commer
 
 ## Save a Patreon bonus
 
-This feature needs [Patreon support](https://github.com/enmesh-app/enmesh/issues/209) in both Capture and Hub.
-Version 0.1.13 does not include the post browser.
+Use [v0.1.14](https://github.com/enmesh-app/enmesh/releases/tag/v0.1.14) or later for both Hub and Capture.
+[Signed-in download tests](https://github.com/enmesh-app/enmesh/issues/209) are still open for member posts, one-time purchases and trials.
 
 1. Sign in to Patreon and open a post, your feed or a creator's Posts tab. Select Capture.
 2. On a feed, filter the posts by creator or date. Capture reads up to 100 posts on the page.
