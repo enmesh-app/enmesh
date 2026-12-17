@@ -1,7 +1,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use async_trait::async_trait;
 use chrono::Utc;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use quick_xml::events::Event;
 use quick_xml::Reader;
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, HOST, RANGE};
@@ -352,39 +352,45 @@ fn encode_s3_path(key: &str) -> String {
 
 fn parse_list_objects_xml(xml: &str, prefix: &str) -> Result<(Vec<S3ListedObject>, Option<String>)> {
     let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(true);
+    reader.config_mut().trim_text(false);
     let mut objects = Vec::new();
     let mut in_contents = false;
-    let mut current_tag = String::new();
     let mut cur_key = String::new();
     let mut cur_size: i64 = 0;
     let mut next_token: Option<String> = None;
+    let mut text = String::new();
 
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
-                if name == "Contents" {
+                if e.name().as_ref() == "Contents" {
                     in_contents = true;
                     cur_key.clear();
                     cur_size = 0;
                 }
-                current_tag = name;
+                text.clear();
             }
             Ok(Event::Text(t)) => {
-                let text = t.unescape().unwrap_or_default().to_string();
-                if in_contents {
-                    if current_tag == "Key" {
-                        cur_key = text;
-                    } else if current_tag == "Size" {
-                        cur_size = text.parse().unwrap_or(0);
-                    }
-                } else if current_tag == "NextContinuationToken" && !text.is_empty() {
-                    next_token = Some(text);
-                }
+                text.push_str(t.as_ref());
+            }
+            Ok(Event::GeneralRef(reference)) => {
+                let encoded = format!("&{};", reference.as_ref());
+                let decoded = quick_xml::escape::unescape(&encoded)
+                    .map_err(|err| anyhow!("invalid S3 XML reference: {err}"))?;
+                text.push_str(&decoded);
             }
             Ok(Event::End(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                let tag = e.name();
+                let name = tag.as_ref();
+                if in_contents {
+                    if name == "Key" {
+                        cur_key = std::mem::take(&mut text);
+                    } else if name == "Size" {
+                        cur_size = text.trim().parse().unwrap_or(0);
+                    }
+                } else if name == "NextContinuationToken" && !text.is_empty() {
+                    next_token = Some(std::mem::take(&mut text));
+                }
                 if name == "Contents" {
                     in_contents = false;
                     if !cur_key.is_empty() && !cur_key.ends_with('/') {
@@ -401,7 +407,7 @@ fn parse_list_objects_xml(xml: &str, prefix: &str) -> Result<(Vec<S3ListedObject
                         });
                     }
                 }
-                current_tag.clear();
+                text.clear();
             }
             Ok(Event::Eof) => break,
             Err(err) => return Err(anyhow!("failed parsing S3 ListObjectsV2 XML: {err}")),
@@ -410,4 +416,23 @@ fn parse_list_objects_xml(xml: &str, prefix: &str) -> Result<(Vec<S3ListedObject
     }
 
     Ok((objects, next_token))
+}
+
+#[cfg(test)]
+mod xml_upgrade_tests {
+    use super::parse_list_objects_xml;
+
+    #[test]
+    fn escaped_s3_keys_and_tokens_keep_their_text() {
+        let xml = concat!(
+            "<ListBucketResult><Contents><Key>models/A &amp; B&#46;stl</Key><Size> 12 </Size>",
+            "</Contents><NextContinuationToken>next&amp;page</NextContinuationToken>",
+            "</ListBucketResult>"
+        );
+        let (objects, next) = parse_list_objects_xml(xml, "models").unwrap();
+        assert_eq!(objects.len(), 1);
+        assert_eq!(objects[0].relative_path, "A & B.stl");
+        assert_eq!(objects[0].size_bytes, 12);
+        assert_eq!(next.as_deref(), Some("next&page"));
+    }
 }

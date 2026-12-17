@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Context, Result};
@@ -31,6 +32,20 @@ struct StorageSourceRow {
     id: Uuid,
     kind: String,
     config_json: Value,
+}
+
+fn sha256_reader(mut input: impl Read) -> Result<String> {
+    let mut hash = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        match input.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => hash.update(&buffer[..read]),
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(hex::encode(hash.finalize()))
 }
 
 #[derive(Debug, FromRow)]
@@ -151,9 +166,7 @@ async fn handle_scan_storage_source(pool: &PgPool, job: &ClaimedJob) -> Result<S
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_millis() as i64);
 
-        let mut hash = Sha256::new();
-        std::io::copy(&mut fs::File::open(full_path)?, &mut hash)?;
-        let sha256 = hex::encode(hash.finalize());
+        let sha256 = sha256_reader(fs::File::open(full_path)?)?;
 
         let entry_id: Option<Uuid> = sqlx::query_scalar(
             r#"
@@ -884,4 +897,34 @@ async fn refresh_archive_contact_sheet(
     .await?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod hash_reader_tests {
+    use super::sha256_reader;
+    use std::io::{Error, ErrorKind, Read};
+
+    struct InterruptedOnce(u8);
+
+    impl Read for InterruptedOnce {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            match self.0 {
+                0 => {
+                    self.0 = 1;
+                    Err(Error::from(ErrorKind::Interrupted))
+                }
+                1 => {
+                    self.0 = 2;
+                    "abc".as_bytes().read(buffer)
+                }
+                _ => Ok(0),
+            }
+        }
+    }
+
+    #[test]
+    fn interrupted_file_read_retries_before_hashing() {
+        let digest = sha256_reader(InterruptedOnce(0)).unwrap();
+        assert_eq!(digest, sha256_reader("abc".as_bytes()).unwrap());
+    }
 }
