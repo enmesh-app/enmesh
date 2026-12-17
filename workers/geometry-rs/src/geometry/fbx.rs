@@ -161,7 +161,9 @@ fn parse_fbx_binary(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
             for model in model_instances {
                 total_tris = total_tris.saturating_add(local_tris.len());
                 if total_tris > MAX_FBX_TRIANGLES {
-                    bail!("FBX instanced triangle count exceeds safety limit ({MAX_FBX_TRIANGLES})");
+                    bail!(
+                        "FBX instanced triangle count exceeds safety limit ({MAX_FBX_TRIANGLES})"
+                    );
                 }
                 let world_mat = compute_binary_model_world_matrix(model, 0);
                 let mut transformed = transform_triangles(&local_tris, &world_mat);
@@ -206,11 +208,7 @@ fn compute_binary_model_world_matrix(model: ObjectHandle<'_>, depth: usize) -> [
 
 fn read_binary_model_trs(model: ObjectHandle<'_>) -> FbxTrs {
     let mut trs = FbxTrs::default();
-    let Some(props_node) = model
-        .node()
-        .children()
-        .find(|n| n.name() == "Properties70")
-    else {
+    let Some(props_node) = model.node().children().find(|n| n.name() == "Properties70") else {
         return trs;
     };
     for prop in props_node.children().filter(|n| n.name() == "P") {
@@ -281,7 +279,11 @@ fn parse_fbx_ascii(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
             let mut poly: Vec<Vec3> = Vec::with_capacity(4);
             for &raw in indices.iter() {
                 let is_end = raw < 0;
-                let idx = if is_end { (!raw) as usize } else { raw as usize };
+                let idx = if is_end {
+                    (!raw) as usize
+                } else {
+                    raw as usize
+                };
                 let base = idx.saturating_mul(3);
                 if base + 2 < verts.len() {
                     poly.push(Vec3::new(verts[base], verts[base + 1], verts[base + 2]));
@@ -462,10 +464,11 @@ fn parse_fbx_ascii(bytes: &[u8]) -> Result<Vec<ExtractedPart>> {
             for mid in linked_models {
                 total_tris = total_tris.saturating_add(geom.triangles.len());
                 if total_tris > MAX_FBX_TRIANGLES {
-                    bail!("FBX instanced triangle count exceeds safety limit ({MAX_FBX_TRIANGLES})");
+                    bail!(
+                        "FBX instanced triangle count exceeds safety limit ({MAX_FBX_TRIANGLES})"
+                    );
                 }
-                let world_mat =
-                    compute_ascii_model_world_matrix(mid, &models, &parent_model, 0);
+                let world_mat = compute_ascii_model_world_matrix(mid, &models, &parent_model, 0);
                 let mut transformed = transform_triangles(&geom.triangles, &world_mat);
                 if (mm_scale - 1.0).abs() > 1e-6 {
                     transformed = scale_triangles(&transformed, mm_scale);
@@ -544,7 +547,11 @@ fn apply_ascii_trs_property(line: &str, trs: &mut FbxTrs) {
         .filter(|v| v.is_finite())
         .collect();
     if nums.len() >= 3 {
-        let vals = [nums[nums.len() - 3], nums[nums.len() - 2], nums[nums.len() - 1]];
+        let vals = [
+            nums[nums.len() - 3],
+            nums[nums.len() - 2],
+            nums[nums.len() - 1],
+        ];
         match kind {
             "T" => trs.translation = vals,
             "R" => trs.rotation_deg = vals,
@@ -670,7 +677,11 @@ fn triangulate_polygon(poly: &[Vec3], out: &mut Vec<Triangle>) {
         let (x1, y1) = proj[(i + 1) % proj.len()];
         signed_area2 += x0 * y1 - x1 * y0;
     }
-    let orient = if signed_area2 >= 0.0 { 1.0_f64 } else { -1.0_f64 };
+    let orient = if signed_area2 >= 0.0 {
+        1.0_f64
+    } else {
+        -1.0_f64
+    };
 
     let cross2 = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| -> f64 {
         ((b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)) * orient
@@ -734,7 +745,12 @@ fn triangulate_polygon(poly: &[Vec3], out: &mut Vec<Triangle>) {
 /// Reads GlobalSettings.UnitScaleFactor (cm per scene unit) from binary FBX and converts
 /// to a millimetre multiplier (`unit_scale_factor * 10.0`). Defaults to `1.0` when omitted.
 fn read_binary_unit_mm_scale(doc: &fbxcel_dom::v7400::Document) -> f32 {
-    if let Some(gs) = doc.tree().root().children().find(|n| n.name() == "GlobalSettings") {
+    if let Some(gs) = doc
+        .tree()
+        .root()
+        .children()
+        .find(|n| n.name() == "GlobalSettings")
+    {
         if let Some(props) = gs.children().find(|n| n.name() == "Properties70") {
             for prop in props.children().filter(|n| n.name() == "P") {
                 let attrs = prop.attributes();
@@ -768,8 +784,7 @@ fn scale_triangles(tris: &[Triangle], factor: f32) -> Vec<Triangle> {
 }
 
 fn mat4_det3(m: &[f32; 16]) -> f32 {
-    m[0] * (m[5] * m[10] - m[9] * m[6])
-        - m[4] * (m[1] * m[10] - m[9] * m[2])
+    m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2])
         + m[8] * (m[1] * m[6] - m[5] * m[2])
 }
 

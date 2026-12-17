@@ -1,4 +1,4 @@
-use crate::geometry::{Triangle, Vec3};
+use crate::geometry::Triangle;
 
 const SAMPLE_POINTS: usize = 384;
 const D2_PAIRS: usize = 4096;
@@ -145,7 +145,11 @@ pub fn compute_shape_vector_128(triangles: &[Triangle]) -> Option<[f32; 128]> {
     let mut pca_feats = [
         (s2 / s1).clamp(0.0, 1.0),
         (s3 / s1).clamp(0.0, 1.0),
-        if s2 > 1e-9 { (s3 / s2).clamp(0.0, 1.0) } else { 0.0 },
+        if s2 > 1e-9 {
+            (s3 / s2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        },
         ((l1 - l2) / l1).clamp(0.0, 1.0), // linearity
         ((l2 - l3) / l1).clamp(0.0, 1.0), // planarity
         (l3 / l1).clamp(0.0, 1.0),        // sphericity
@@ -174,11 +178,16 @@ pub fn compute_shape_vector_128(triangles: &[Triangle]) -> Option<[f32; 128]> {
     ];
     spans.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
     let span0 = spans[0].max(1e-9);
-    let area_compact = ((total_area / (r_rms * r_rms).max(1e-12)).atan()) / (std::f64::consts::FRAC_PI_2);
+    let area_compact =
+        ((total_area / (r_rms * r_rms).max(1e-12)).atan()) / (std::f64::consts::FRAC_PI_2);
     let mut aspect_feats = [
         (spans[1] / span0).clamp(0.0, 1.0),
         (spans[2] / span0).clamp(0.0, 1.0),
-        if spans[1] > 1e-9 { (spans[2] / spans[1]).clamp(0.0, 1.0) } else { 0.0 },
+        if spans[1] > 1e-9 {
+            (spans[2] / spans[1]).clamp(0.0, 1.0)
+        } else {
+            0.0
+        },
         area_compact.clamp(0.0, 1.0),
     ];
     normalize_slice(&mut aspect_feats);
@@ -286,16 +295,14 @@ fn jacobi_eigen_3x3(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
         a[p][q] = 0.0;
         a[q][p] = 0.0;
 
-        for r in 0..3 {
-            if r != p && r != q {
-                let arp = a[r][p];
-                let arq = a[r][q];
-                a[r][p] = c * arp - s * arq;
-                a[p][r] = a[r][p];
-                a[r][q] = s * arp + c * arq;
-                a[q][r] = a[r][q];
-            }
-        }
+        // The indices 0, 1 and 2 sum to 3. Rotate the one remaining row and mirror it.
+        let r = 3 - p - q;
+        let arp = a[r][p];
+        let arq = a[r][q];
+        a[r][p] = c * arp - s * arq;
+        a[p][r] = a[r][p];
+        a[r][q] = s * arp + c * arq;
+        a[q][r] = a[r][q];
 
         for row in &mut v {
             let vrp = row[p];
@@ -323,6 +330,5 @@ fn jacobi_eigen_3x3(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
             vecs[row][col] = v[row][order[col]];
         }
     }
-    let _ = Vec3::new(0.0, 0.0, 0.0);
     (vals, vecs)
 }

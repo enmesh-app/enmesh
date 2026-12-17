@@ -35,7 +35,7 @@ pub fn write_glb(parts: &[GlbPart<'_>]) -> Result<Vec<u8>> {
         }
 
         // Pad binary buffer to 4-byte boundary before each bufferView
-        while bin.len() % 4 != 0 {
+        while !bin.len().is_multiple_of(4) {
             bin.push(0);
         }
         let pos_offset = bin.len();
@@ -137,7 +137,7 @@ pub fn write_glb(parts: &[GlbPart<'_>]) -> Result<Vec<u8>> {
         scene_nodes.push(node_idx);
     }
 
-    while bin.len() % 4 != 0 {
+    while !bin.len().is_multiple_of(4) {
         bin.push(0);
     }
 
@@ -162,7 +162,7 @@ pub fn write_glb(parts: &[GlbPart<'_>]) -> Result<Vec<u8>> {
     });
 
     let mut json_bytes = serde_json::to_vec(&gltf)?;
-    while json_bytes.len() % 4 != 0 {
+    while !json_bytes.len().is_multiple_of(4) {
         json_bytes.push(b' ');
     }
 

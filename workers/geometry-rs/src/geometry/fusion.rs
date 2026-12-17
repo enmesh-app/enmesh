@@ -82,12 +82,7 @@ fn parse_fusion_inner(bytes: &[u8], depth: usize) -> Result<ParsedGeometry> {
         {
             let raw = read_bounded(&mut entry, MAX_MANIFEST_BYTES)?;
             if let Ok(text) = std::str::from_utf8(&raw) {
-                parse_fusion_manifest(
-                    text,
-                    &mut design_name,
-                    &mut format_version,
-                    &mut components,
-                );
+                parse_fusion_manifest(text, &mut design_name, &mut format_version, &mut components);
             }
             continue;
         }
@@ -146,7 +141,10 @@ fn parse_fusion_inner(bytes: &[u8], depth: usize) -> Result<ParsedGeometry> {
                     preview_png = child.embedded_thumbnail_png.take();
                 }
                 if design_name.is_none() {
-                    design_name = child.cad_metadata.as_ref().and_then(|m| m.design_name.clone());
+                    design_name = child
+                        .cad_metadata
+                        .as_ref()
+                        .and_then(|m| m.design_name.clone());
                 }
                 if format_version.is_none() {
                     format_version = child
@@ -322,7 +320,8 @@ fn parse_fusion_manifest(
                     if val.is_empty() {
                         continue;
                     }
-                    if design_name.is_none() && matches!(current_tag.as_str(), "name" | "designname")
+                    if design_name.is_none()
+                        && matches!(current_tag.as_str(), "name" | "designname")
                     {
                         *design_name = Some(val);
                     } else if format_version.is_none()

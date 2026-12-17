@@ -129,8 +129,8 @@ pub async fn parse_cad_with_solidcraft(
         );
     }
     let glb_bytes = fs::read(&out_glb).context("failed to read SolidCraft .glb derivative")?;
-    let mut parsed = parse_glb(&glb_bytes)
-        .context("failed to parse SolidCraft-generated .glb derivative")?;
+    let mut parsed =
+        parse_glb(&glb_bytes).context("failed to parse SolidCraft-generated .glb derivative")?;
 
     let mut assembly_parts = extract_glb_assembly_parts(&glb_bytes);
 
@@ -156,7 +156,12 @@ pub async fn parse_cad_with_solidcraft(
 
             // Enrich assembly part names from SolidCraft body metadata when GLB nodes are generic
             for (idx, body) in report.bodies.iter().enumerate() {
-                if let Some(body_name) = body.name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                if let Some(body_name) = body
+                    .name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
                     if let Some(part) = assembly_parts.get_mut(idx) {
                         if part.name.starts_with("Part ") || part.name.starts_with("Mesh ") {
                             part.name = body_name.to_string();
@@ -238,8 +243,14 @@ pub(crate) fn extract_glb_assembly_parts(glb: &[u8]) -> Vec<AssemblyPart> {
     };
 
     let empty_vec = Vec::new();
-    let nodes = root.get("nodes").and_then(|v| v.as_array()).unwrap_or(&empty_vec);
-    let meshes = root.get("meshes").and_then(|v| v.as_array()).unwrap_or(&empty_vec);
+    let nodes = root
+        .get("nodes")
+        .and_then(|v| v.as_array())
+        .unwrap_or(&empty_vec);
+    let meshes = root
+        .get("meshes")
+        .and_then(|v| v.as_array())
+        .unwrap_or(&empty_vec);
     let materials = root
         .get("materials")
         .and_then(|v| v.as_array())
@@ -251,7 +262,11 @@ pub(crate) fn extract_glb_assembly_parts(glb: &[u8]) -> Vec<AssemblyPart> {
 
     let mut parts = Vec::new();
     for (node_idx, node) in nodes.iter().enumerate() {
-        let Some(mesh_idx) = node.get("mesh").and_then(|v| v.as_u64()).map(|v| v as usize) else {
+        let Some(mesh_idx) = node
+            .get("mesh")
+            .and_then(|v| v.as_u64())
+            .map(|v| v as usize)
+        else {
             continue;
         };
         let Some(mesh) = meshes.get(mesh_idx) else {

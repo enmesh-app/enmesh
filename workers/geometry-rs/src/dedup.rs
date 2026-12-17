@@ -163,9 +163,7 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                             });
                             has_archived
                                 && members.iter().all(|id| {
-                                    file_by_id
-                                        .get(id)
-                                        .and_then(|f| f.sha256.as_deref())
+                                    file_by_id.get(id).and_then(|f| f.sha256.as_deref())
                                         == Some(first_sha)
                                 })
                         })
@@ -683,10 +681,7 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
         });
         entry.stems.entry(stem).or_insert(f.id);
     }
-    let pack_list: Vec<PackInfo> = packs
-        .into_values()
-        .filter(|p| p.stems.len() >= 2)
-        .collect();
+    let pack_list: Vec<PackInfo> = packs.into_values().filter(|p| p.stems.len() >= 2).collect();
     for i in 0..pack_list.len() {
         for j in (i + 1)..pack_list.len() {
             let shared_stems: Vec<&String> = pack_list[i]
@@ -734,10 +729,9 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                         _ => {
                             // Emit one per-model pair per shared stem so unrelated parts are never conflated
                             for stem in &shared_stems {
-                                if let (Some(&id_a), Some(&id_b)) = (
-                                    pack_list[i].stems.get(*stem),
-                                    pack_list[j].stems.get(*stem),
-                                ) {
+                                if let (Some(&id_a), Some(&id_b)) =
+                                    (pack_list[i].stems.get(*stem), pack_list[j].stems.get(*stem))
+                                {
                                     if id_a != id_b {
                                         let members = [id_a, id_b];
                                         if let Some((superseded, existing_same)) = prepare_group(
@@ -746,7 +740,8 @@ pub async fn handle_run_dedup_scan(pool: &PgPool, job: &ClaimedJob) -> Result<St
                                             7,
                                             &members,
                                         ) {
-                                            retire_open_groups(&mut tx, job.org_id, &superseded).await?;
+                                            retire_open_groups(&mut tx, job.org_id, &superseded)
+                                                .await?;
                                             let (gid, created) = upsert_group(
                                                 &mut tx,
                                                 job.org_id,

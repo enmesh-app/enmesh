@@ -74,7 +74,12 @@ pub fn parse_3dm(bytes: &[u8]) -> Result<ParsedGeometry> {
     let is_64bit_len = version_num >= 5;
 
     let mut state = RhinoExtractState::default();
-    walk_chunks(&bytes[RHINO_START_HEADER_LEN..], is_64bit_len, 0, &mut state)?;
+    walk_chunks(
+        &bytes[RHINO_START_HEADER_LEN..],
+        is_64bit_len,
+        0,
+        &mut state,
+    )?;
 
     let mut parsed = if !state.triangles.is_empty() {
         let mut p = summarize_triangles(state.triangles, Some(true));
@@ -213,15 +218,11 @@ fn walk_chunks(
             TCODE_PROPERTIES_TABLE | TCODE_LAYER_TABLE | TCODE_OBJECT_TABLE => {
                 walk_chunks(payload, is_64bit_len, depth + 1, state)?;
             }
-            TCODE_PROPERTIES_PREVIEWIMAGE => {
-                if state.embedded_png.is_none() {
-                    state.embedded_png = extract_preview_png(payload);
-                }
+            TCODE_PROPERTIES_PREVIEWIMAGE if state.embedded_png.is_none() => {
+                state.embedded_png = extract_preview_png(payload);
             }
-            TCODE_PROPERTIES_COMPRESSED_PREVIEWIMAGE => {
-                if state.embedded_png.is_none() {
-                    state.embedded_png = extract_compressed_preview_png(payload);
-                }
+            TCODE_PROPERTIES_COMPRESSED_PREVIEWIMAGE if state.embedded_png.is_none() => {
+                state.embedded_png = extract_compressed_preview_png(payload);
             }
             TCODE_PROPERTIES_APPLICATION => {
                 if let Some(app) = parse_application_record(payload) {
@@ -464,7 +465,9 @@ fn find_embedded_png(data: &[u8]) -> Option<Vec<u8>> {
     const IEND_CHUNK: &[u8] = b"IEND\xaeB`\x82";
     let start = data.windows(PNG_SIG.len()).position(|w| w == PNG_SIG)?;
     let tail = &data[start..];
-    let iend_pos = tail.windows(IEND_CHUNK.len()).position(|w| w == IEND_CHUNK)?;
+    let iend_pos = tail
+        .windows(IEND_CHUNK.len())
+        .position(|w| w == IEND_CHUNK)?;
     let end = iend_pos + IEND_CHUNK.len();
     if end <= MAX_PREVIEW_BYTES {
         Some(tail[..end].to_vec())
@@ -510,7 +513,8 @@ fn decode_dib_to_png(dib: &[u8]) -> Option<Vec<u8>> {
     }
 
     let mut out = Vec::new();
-    img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png).ok()?;
+    img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
+        .ok()?;
     Some(out)
 }
 
@@ -559,7 +563,7 @@ fn parse_mesh_payload(payload: &[u8], out: &mut Vec<Triangle>) -> Result<()> {
         return Ok(());
     }
     let vcount = u32::from_le_bytes(payload[0..4].try_into()?) as usize;
-    if vcount < 3 || vcount > MAX_RHINO_TRIANGLES * 3 {
+    if !(3..=MAX_RHINO_TRIANGLES * 3).contains(&vcount) {
         return Ok(());
     }
     let Some(verts_bytes) = vcount.checked_mul(12) else {

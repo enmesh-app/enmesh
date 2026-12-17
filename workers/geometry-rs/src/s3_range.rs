@@ -186,7 +186,10 @@ impl S3SourceConfig {
             hex::encode(Sha256::digest(canonical_request.as_bytes()))
         );
 
-        let k_date = hmac_sha256(format!("AWS4{secret_key}").as_bytes(), date_stamp.as_bytes())?;
+        let k_date = hmac_sha256(
+            format!("AWS4{secret_key}").as_bytes(),
+            date_stamp.as_bytes(),
+        )?;
         let k_region = hmac_sha256(&k_date, self.region.as_bytes())?;
         let k_service = hmac_sha256(&k_region, b"s3")?;
         let k_signing = hmac_sha256(&k_service, b"aws4_request")?;
@@ -283,9 +286,7 @@ impl RangeReader for S3RangeReader {
         if end_inclusive < start {
             return Ok(Vec::new());
         }
-        let requested_len = end_inclusive
-            .saturating_sub(start)
-            .saturating_add(1);
+        let requested_len = end_inclusive.saturating_sub(start).saturating_add(1);
         if requested_len > MAX_RANGE_READ_BYTES {
             bail!(
                 "S3 Range GET request exceeds maximum allowed size ({requested_len} > {MAX_RANGE_READ_BYTES})"
@@ -295,13 +296,9 @@ impl RangeReader for S3RangeReader {
         let key = self.cfg.full_key(&self.relative_path);
         let (url, host, canonical_uri) = self.cfg.base_host_and_path(Some(&key))?;
         let range_header = format!("bytes={start}-{end_inclusive}");
-        let headers = self.cfg.build_signed_headers(
-            "GET",
-            &host,
-            &canonical_uri,
-            "",
-            Some(&range_header),
-        )?;
+        let headers =
+            self.cfg
+                .build_signed_headers("GET", &host, &canonical_uri, "", Some(&range_header))?;
         let mut resp = self.client.get(&url).headers(headers).send().await?;
         if !(resp.status().is_success() || resp.status().as_u16() == 206) {
             bail!("S3 Range GET failed with HTTP {}", resp.status());
@@ -333,7 +330,8 @@ fn hmac_sha256(key: &[u8], data: &[u8]) -> Result<Vec<u8>> {
 fn encode_uri_component(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for byte in input.bytes() {
-        let is_unreserved = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~');
+        let is_unreserved =
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~');
         if is_unreserved {
             out.push(byte as char);
         } else {
@@ -350,7 +348,10 @@ fn encode_s3_path(key: &str) -> String {
         .join("/")
 }
 
-fn parse_list_objects_xml(xml: &str, prefix: &str) -> Result<(Vec<S3ListedObject>, Option<String>)> {
+fn parse_list_objects_xml(
+    xml: &str,
+    prefix: &str,
+) -> Result<(Vec<S3ListedObject>, Option<String>)> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut objects = Vec::new();
@@ -394,13 +395,12 @@ fn parse_list_objects_xml(xml: &str, prefix: &str) -> Result<(Vec<S3ListedObject
                 if name == "Contents" {
                     in_contents = false;
                     if !cur_key.is_empty() && !cur_key.ends_with('/') {
-                        let rel = if !prefix.is_empty()
-                            && cur_key.starts_with(&format!("{prefix}/"))
-                        {
-                            cur_key[prefix.len() + 1..].to_string()
-                        } else {
-                            cur_key.clone()
-                        };
+                        let rel =
+                            if !prefix.is_empty() && cur_key.starts_with(&format!("{prefix}/")) {
+                                cur_key[prefix.len() + 1..].to_string()
+                            } else {
+                                cur_key.clone()
+                            };
                         objects.push(S3ListedObject {
                             relative_path: rel,
                             size_bytes: cur_size,

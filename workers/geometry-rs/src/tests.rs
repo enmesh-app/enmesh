@@ -229,7 +229,8 @@ fn inspects_and_reads_tar_and_tgz_archives() {
     assert_eq!(tgz_members.len(), 2);
     assert_eq!(tgz_members[0].inner_path, "kit/cube.stl");
 
-    let tmp_path = std::env::temp_dir().join(format!("enmesh-test-{}.tar.gz", uuid::Uuid::new_v4()));
+    let tmp_path =
+        std::env::temp_dir().join(format!("enmesh-test-{}.tar.gz", uuid::Uuid::new_v4()));
     std::fs::write(&tmp_path, &tgz_bytes).unwrap();
     let extracted = read_tar_member(&tmp_path, "kit/cube.stl", true).expect("read tgz member");
     let _ = std::fs::remove_file(&tmp_path);
@@ -319,7 +320,8 @@ fn build_rar5_stored_fixture(files: &[(&str, &[u8])]) -> Vec<u8> {
 #[test]
 fn inspects_and_reads_rar5_archive_in_place() {
     let stl = make_unit_cube_ascii_stl();
-    let rar_bytes = build_rar5_stored_fixture(&[("parts/bracket.stl", &stl), ("parts/info.md", b"# Hi")]);
+    let rar_bytes =
+        build_rar5_stored_fixture(&[("parts/bracket.stl", &stl), ("parts/info.md", b"# Hi")]);
 
     let members = inspect_rar_bytes(&rar_bytes).expect("inspect rar5");
     assert_eq!(members.len(), 2);
@@ -329,7 +331,8 @@ fn inspects_and_reads_rar5_archive_in_place() {
 
     let tmp_path = std::env::temp_dir().join(format!("enmesh-test-{}.rar", uuid::Uuid::new_v4()));
     std::fs::write(&tmp_path, &rar_bytes).unwrap();
-    let extracted = read_rar_member(&tmp_path, "parts/bracket.stl").expect("read rar5 stored member");
+    let extracted =
+        read_rar_member(&tmp_path, "parts/bracket.stl").expect("read rar5 stored member");
     let _ = std::fs::remove_file(&tmp_path);
     assert_eq!(extracted, stl);
 }
@@ -349,9 +352,14 @@ fn rejects_zip_slip_path_traversal_and_decompression_bombs() {
             "expected path '{evil}' to be rejected"
         );
     }
-    assert_eq!(sanitize_archive_inner_path("__MACOSX/._cube.stl").unwrap(), None);
     assert_eq!(
-        sanitize_archive_inner_path("nested\\folder/part.stl").unwrap().as_deref(),
+        sanitize_archive_inner_path("__MACOSX/._cube.stl").unwrap(),
+        None
+    );
+    assert_eq!(
+        sanitize_archive_inner_path("nested\\folder/part.stl")
+            .unwrap()
+            .as_deref(),
         Some("nested/folder/part.stl")
     );
 
@@ -394,8 +402,10 @@ async fn inspects_and_extracts_s3_zip_via_range_requests_without_full_download()
     let mut cursor = Cursor::new(Vec::new());
     {
         let mut zip = ZipWriter::new(&mut cursor);
-        let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-        let deflated = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        let stored =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        let deflated =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
         zip.start_file("pack/large-unused.bin", stored).unwrap();
         zip.write_all(&big_padding).unwrap();
@@ -412,7 +422,9 @@ async fn inspects_and_extracts_s3_zip_via_range_requests_without_full_download()
         bytes_read: AtomicU64::new(0),
     };
 
-    let members = inspect_zip_range(&reader).await.expect("inspect s3 zip range");
+    let members = inspect_zip_range(&reader)
+        .await
+        .expect("inspect s3 zip range");
     assert_eq!(members.len(), 1);
     assert_eq!(members[0].inner_path, "pack/hero.stl");
 
@@ -510,6 +522,45 @@ fn writes_and_roundtrips_multi_part_glb_and_renders_webp_thumbnail() {
     let webp = render_mesh_thumbnail_webp(&parsed.triangles, 256).expect("render webp");
     assert_eq!(&webp[0..4], b"RIFF");
     assert_eq!(&webp[8..12], b"WEBP");
+}
+
+#[test]
+fn glb_triangle_modes_only_emit_complete_triangles() {
+    let positions = [
+        [0.0_f32, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+    ];
+    let bin: Vec<u8> = positions
+        .into_iter()
+        .flatten()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    // Four vertices leave one unused in a triangle list. Strips and fans use all four.
+    for (mode, expected) in [(3, 0), (4, 1), (5, 2), (6, 2), (7, 0)] {
+        let mut json = serde_json::json!({
+            "asset": {"version": "2.0"},
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "mode": mode}]}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3"}],
+            "bufferViews": [{"buffer": 0, "byteLength": bin.len()}],
+            "buffers": [{"byteLength": bin.len()}]
+        })
+        .to_string()
+        .into_bytes();
+        json.resize(json.len().next_multiple_of(4), b' ');
+        let mut glb = b"glTF".to_vec();
+        glb.extend(2_u32.to_le_bytes());
+        glb.extend(((28 + json.len() + bin.len()) as u32).to_le_bytes());
+        glb.extend((json.len() as u32).to_le_bytes());
+        glb.extend(b"JSON");
+        glb.extend(json);
+        glb.extend((bin.len() as u32).to_le_bytes());
+        glb.extend(b"BIN\0");
+        glb.extend(&bin);
+        let parsed = parse_format_bytes("glb", &glb).unwrap();
+        assert_eq!(parsed.triangles.len(), expected, "mode {mode}");
+    }
 }
 
 #[test]
@@ -686,6 +737,18 @@ fn extracts_rhino_3dm_preview_layers_bbox_and_render_mesh() {
     raw.extend_from_slice(b"       7");
     assert_eq!(raw.len(), 32);
 
+    // Skip the broken preview, then keep the first usable image across both chunk types.
+    let mut previews = raw.clone();
+    let mut compressed = flate2::write::ZlibEncoder::new(Vec::new(), Compression::default());
+    compressed.write_all(&sample_png).unwrap();
+    let other_png = render_mesh_thumbnail_png(&stl.triangles, 32).unwrap();
+    push_chunk(&mut previews, 0x2000_8023, b"bad");
+    push_chunk(&mut previews, 0x2000_8025, &compressed.finish().unwrap());
+    push_chunk(&mut previews, 0x2000_8023, &other_png);
+    push_chunk(&mut previews, 0x2000_8025, &other_png);
+    let parsed = parse_format_bytes("3dm", &previews).unwrap();
+    assert_eq!(parsed.embedded_thumbnail_png.as_ref(), Some(&sample_png));
+
     // TCODE_PROPERTIES_TABLE (0x10000014) with nested preview (0x20008023) and app (0x20008024)
     let mut props_table = Vec::new();
     push_chunk(&mut props_table, 0x2000_8023, &sample_png);
@@ -843,15 +906,25 @@ fn computes_order_independent_stage3_manifest_hash_and_stage5_pca_d2_similarity(
             Vec3::new(0.0, ly, lz),
         ];
         let idx = [
-            (0, 2, 1), (0, 3, 2),
-            (4, 5, 6), (4, 6, 7),
-            (0, 1, 5), (0, 5, 4),
-            (2, 3, 7), (2, 7, 6),
-            (0, 4, 7), (0, 7, 3),
-            (1, 2, 6), (1, 6, 5),
+            (0, 2, 1),
+            (0, 3, 2),
+            (4, 5, 6),
+            (4, 6, 7),
+            (0, 1, 5),
+            (0, 5, 4),
+            (2, 3, 7),
+            (2, 7, 6),
+            (0, 4, 7),
+            (0, 7, 3),
+            (1, 2, 6),
+            (1, 6, 5),
         ];
         idx.iter()
-            .map(|&(a, b, c)| Triangle { a: v[a], b: v[b], c: v[c] })
+            .map(|&(a, b, c)| Triangle {
+                a: v[a],
+                b: v[b],
+                c: v[c],
+            })
             .collect()
     };
 
@@ -864,21 +937,30 @@ fn computes_order_independent_stage3_manifest_hash_and_stage5_pca_d2_similarity(
         let sx = p.x * 2.5;
         let sy = p.y * 2.5;
         let sz = p.z * 2.5;
-        Vec3::new(sx * ca - sy * sa + 125.0, sx * sa + sy * ca - 40.0, sz + 15.0)
+        Vec3::new(
+            sx * ca - sy * sa + 125.0,
+            sx * sa + sy * ca - 40.0,
+            sz + 15.0,
+        )
     };
     let mut remeshed_rotated = Vec::new();
     for t in &base_box {
         let a = xform(t.a);
         let b = xform(t.b);
         let c = xform(t.c);
-        let mid = |u: Vec3, v: Vec3| Vec3::new((u.x + v.x) * 0.5, (u.y + v.y) * 0.5, (u.z + v.z) * 0.5);
+        let mid =
+            |u: Vec3, v: Vec3| Vec3::new((u.x + v.x) * 0.5, (u.y + v.y) * 0.5, (u.z + v.z) * 0.5);
         let ab = mid(a, b);
         let bc = mid(b, c);
         let ca_m = mid(c, a);
         remeshed_rotated.push(Triangle { a, b: ab, c: ca_m });
         remeshed_rotated.push(Triangle { a: ab, b, c: bc });
         remeshed_rotated.push(Triangle { a: ca_m, b: bc, c });
-        remeshed_rotated.push(Triangle { a: ab, b: bc, c: ca_m });
+        remeshed_rotated.push(Triangle {
+            a: ab,
+            b: bc,
+            c: ca_m,
+        });
     }
 
     // Create an unrelated thin needle/rod shape (200x2x2 mm)

@@ -6,9 +6,7 @@ use quick_xml::Reader;
 use serde_json::Value;
 use zip::ZipArchive;
 
-use crate::archive::{
-    validate_member_bounds, MAX_ARCHIVE_MEMBERS, MAX_MEMBER_UNCOMPRESSED_BYTES,
-};
+use crate::archive::{validate_member_bounds, MAX_ARCHIVE_MEMBERS, MAX_MEMBER_UNCOMPRESSED_BYTES};
 
 use super::{summarize_triangles, FilamentSlot, ParsedGeometry, PlateMetadata, Triangle, Vec3};
 
@@ -29,7 +27,8 @@ fn read_bounded_bytes<R: Read>(reader: R, max_bytes: u64) -> Result<Vec<u8>> {
 /// Full 3MF parser supporting core `3D/3dmodel.model` XML meshes plus Bambu Studio / OrcaSlicer /
 /// PrusaSlicer multi-plate metadata, filament slots, print estimates, and embedded thumbnails.
 pub fn parse_3mf(bytes: &[u8]) -> Result<ParsedGeometry> {
-    let mut archive = ZipArchive::new(Cursor::new(bytes)).context("failed to open 3MF container")?;
+    let mut archive =
+        ZipArchive::new(Cursor::new(bytes)).context("failed to open 3MF container")?;
     if archive.len() > MAX_ARCHIVE_MEMBERS {
         bail!(
             "3MF archive exceeds maximum member limit ({} > {MAX_ARCHIVE_MEMBERS})",
@@ -97,34 +96,32 @@ pub fn parse_3mf(bytes: &[u8]) -> Result<ParsedGeometry> {
                 validate_member_bounds(entry.compressed_size(), entry.size())?;
                 let raw = read_bounded_bytes(entry, MAX_3MF_META_BYTES)?;
                 if let Ok(json) = serde_json::from_slice::<Value>(&raw) {
-                        let filament_colors = json
-                            .get("filament_colors")
-                            .and_then(|v| v.as_array())
-                            .map(|arr| {
-                                arr.iter()
-                                    .filter_map(|c| c.as_str().map(String::from))
-                                    .collect::<Vec<_>>()
-                            });
-                        plates.push(PlateMetadata {
-                            index: plate_num,
-                            name: json
-                                .get("name")
-                                .and_then(|v| v.as_str())
-                                .map(String::from)
-                                .or_else(|| Some(format!("Plate {plate_num}"))),
-                            object_count: json
-                                .get("bbox_objects")
-                                .and_then(|v| v.as_array())
-                                .map(|a| a.len() as i32),
-                            print_time_seconds: json
-                                .get("prediction")
-                                .and_then(|v| v.as_f64()),
-                            filament_grams: json.get("weight").and_then(|v| v.as_f64()),
-                            filament_colors,
+                    let filament_colors = json
+                        .get("filament_colors")
+                        .and_then(|v| v.as_array())
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|c| c.as_str().map(String::from))
+                                .collect::<Vec<_>>()
                         });
-                    }
+                    plates.push(PlateMetadata {
+                        index: plate_num,
+                        name: json
+                            .get("name")
+                            .and_then(|v| v.as_str())
+                            .map(String::from)
+                            .or_else(|| Some(format!("Plate {plate_num}"))),
+                        object_count: json
+                            .get("bbox_objects")
+                            .and_then(|v| v.as_array())
+                            .map(|a| a.len() as i32),
+                        print_time_seconds: json.get("prediction").and_then(|v| v.as_f64()),
+                        filament_grams: json.get("weight").and_then(|v| v.as_f64()),
+                        filament_colors,
+                    });
                 }
             }
+        }
 
         // 4. Bambu / Orca slice_info.config XML (plate estimates & filament weights)
         if lower == "metadata/slice_info.config" {
