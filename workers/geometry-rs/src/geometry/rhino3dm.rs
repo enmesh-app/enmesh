@@ -74,7 +74,12 @@ pub fn parse_3dm(bytes: &[u8]) -> Result<ParsedGeometry> {
     let is_64bit_len = version_num >= 5;
 
     let mut state = RhinoExtractState::default();
-    walk_chunks(&bytes[RHINO_START_HEADER_LEN..], is_64bit_len, 0, &mut state)?;
+    walk_chunks(
+        &bytes[RHINO_START_HEADER_LEN..],
+        is_64bit_len,
+        0,
+        &mut state,
+    )?;
 
     let mut parsed = if !state.triangles.is_empty() {
         let mut p = summarize_triangles(state.triangles, Some(true));
@@ -464,7 +469,9 @@ fn find_embedded_png(data: &[u8]) -> Option<Vec<u8>> {
     const IEND_CHUNK: &[u8] = b"IEND\xaeB`\x82";
     let start = data.windows(PNG_SIG.len()).position(|w| w == PNG_SIG)?;
     let tail = &data[start..];
-    let iend_pos = tail.windows(IEND_CHUNK.len()).position(|w| w == IEND_CHUNK)?;
+    let iend_pos = tail
+        .windows(IEND_CHUNK.len())
+        .position(|w| w == IEND_CHUNK)?;
     let end = iend_pos + IEND_CHUNK.len();
     if end <= MAX_PREVIEW_BYTES {
         Some(tail[..end].to_vec())
@@ -510,7 +517,8 @@ fn decode_dib_to_png(dib: &[u8]) -> Option<Vec<u8>> {
     }
 
     let mut out = Vec::new();
-    img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png).ok()?;
+    img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
+        .ok()?;
     Some(out)
 }
 

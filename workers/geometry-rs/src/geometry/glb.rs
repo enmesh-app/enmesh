@@ -105,8 +105,14 @@ const MAX_GLB_TRIANGLES: usize = 5_000_000;
 
 fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Result<Vec<Triangle>> {
     let empty = Vec::new();
-    let meshes = root.get("meshes").and_then(|v| v.as_array()).unwrap_or(&empty);
-    let nodes = root.get("nodes").and_then(|v| v.as_array()).unwrap_or(&empty);
+    let meshes = root
+        .get("meshes")
+        .and_then(|v| v.as_array())
+        .unwrap_or(&empty);
+    let nodes = root
+        .get("nodes")
+        .and_then(|v| v.as_array())
+        .unwrap_or(&empty);
     let accessors = root
         .get("accessors")
         .and_then(|v| v.as_array())
@@ -162,10 +168,13 @@ fn extract_glb_triangles(root: &Value, bin: &[u8]) -> Result<Vec<Triangle>> {
                 };
                 total_local_tris = total_local_tris.saturating_add(expected_tris);
                 if total_local_tris > MAX_GLB_TRIANGLES {
-                    bail!("GLB local mesh triangle count exceeds safety limit ({MAX_GLB_TRIANGLES})");
+                    bail!(
+                        "GLB local mesh triangle count exceeds safety limit ({MAX_GLB_TRIANGLES})"
+                    );
                 }
 
-                let Some(positions) = read_vec3_accessor(accessors, buffer_views, bin, pos_idx) else {
+                let Some(positions) = read_vec3_accessor(accessors, buffer_views, bin, pos_idx)
+                else {
                     continue;
                 };
 
@@ -301,7 +310,11 @@ fn traverse_glb_node(
     let local_mat = node_local_matrix(node);
     let world_mat = mat4_mul(parent_mat, &local_mat);
 
-    if let Some(mesh_idx) = node.get("mesh").and_then(|v| v.as_u64()).map(|v| v as usize) {
+    if let Some(mesh_idx) = node
+        .get("mesh")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as usize)
+    {
         if let Some(tris) = mesh_tris.get(mesh_idx) {
             if out.len().saturating_add(tris.len()) > MAX_GLB_TRIANGLES {
                 on_stack[node_idx] = false;
@@ -369,8 +382,7 @@ fn mat4_mul(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
 }
 
 fn mat4_det3(m: &[f32; 16]) -> f32 {
-    m[0] * (m[5] * m[10] - m[9] * m[6])
-        - m[4] * (m[1] * m[10] - m[9] * m[2])
+    m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2])
         + m[8] * (m[1] * m[6] - m[5] * m[2])
 }
 
@@ -471,7 +483,11 @@ fn read_vec3_accessor(
         return None;
     }
 
-    let mut out = if let Some(bv_idx) = acc.get("bufferView").and_then(|v| v.as_u64()).map(|v| v as usize) {
+    let mut out = if let Some(bv_idx) = acc
+        .get("bufferView")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as usize)
+    {
         let bv = buffer_views.get(bv_idx)?;
         let bv_offset = bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
         let acc_offset = acc.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
@@ -514,12 +530,28 @@ fn read_vec3_accessor(
             5125 => 4usize,
             _ => return None,
         };
-        let idx_start = (idx_bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
-            .checked_add(idx_obj.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)?;
+        let idx_start = (idx_bv
+            .get("byteOffset")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as usize)
+            .checked_add(
+                idx_obj
+                    .get("byteOffset")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as usize,
+            )?;
 
         let val_bv = buffer_views.get(val_obj.get("bufferView")?.as_u64()? as usize)?;
-        let val_start = (val_bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
-            .checked_add(val_obj.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)?;
+        let val_start = (val_bv
+            .get("byteOffset")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as usize)
+            .checked_add(
+                val_obj
+                    .get("byteOffset")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as usize,
+            )?;
 
         for i in 0..sparse_count {
             let ioff = idx_start.checked_add(i.checked_mul(idx_elem_size)?)?;
@@ -564,7 +596,11 @@ fn read_index_accessor(
         return None;
     }
 
-    let mut out = if let Some(bv_idx) = acc.get("bufferView").and_then(|v| v.as_u64()).map(|v| v as usize) {
+    let mut out = if let Some(bv_idx) = acc
+        .get("bufferView")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as usize)
+    {
         let bv = buffer_views.get(bv_idx)?;
         let bv_offset = bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
         let acc_offset = acc.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
@@ -609,12 +645,28 @@ fn read_index_accessor(
             5125 => 4usize,
             _ => return None,
         };
-        let idx_start = (idx_bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
-            .checked_add(idx_obj.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)?;
+        let idx_start = (idx_bv
+            .get("byteOffset")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as usize)
+            .checked_add(
+                idx_obj
+                    .get("byteOffset")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as usize,
+            )?;
 
         let val_bv = buffer_views.get(val_obj.get("bufferView")?.as_u64()? as usize)?;
-        let val_start = (val_bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
-            .checked_add(val_obj.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize)?;
+        let val_start = (val_bv
+            .get("byteOffset")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as usize)
+            .checked_add(
+                val_obj
+                    .get("byteOffset")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as usize,
+            )?;
 
         for i in 0..sparse_count {
             let ioff = idx_start.checked_add(i.checked_mul(idx_elem_size)?)?;

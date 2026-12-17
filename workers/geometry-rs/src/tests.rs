@@ -229,7 +229,8 @@ fn inspects_and_reads_tar_and_tgz_archives() {
     assert_eq!(tgz_members.len(), 2);
     assert_eq!(tgz_members[0].inner_path, "kit/cube.stl");
 
-    let tmp_path = std::env::temp_dir().join(format!("enmesh-test-{}.tar.gz", uuid::Uuid::new_v4()));
+    let tmp_path =
+        std::env::temp_dir().join(format!("enmesh-test-{}.tar.gz", uuid::Uuid::new_v4()));
     std::fs::write(&tmp_path, &tgz_bytes).unwrap();
     let extracted = read_tar_member(&tmp_path, "kit/cube.stl", true).expect("read tgz member");
     let _ = std::fs::remove_file(&tmp_path);
@@ -319,7 +320,8 @@ fn build_rar5_stored_fixture(files: &[(&str, &[u8])]) -> Vec<u8> {
 #[test]
 fn inspects_and_reads_rar5_archive_in_place() {
     let stl = make_unit_cube_ascii_stl();
-    let rar_bytes = build_rar5_stored_fixture(&[("parts/bracket.stl", &stl), ("parts/info.md", b"# Hi")]);
+    let rar_bytes =
+        build_rar5_stored_fixture(&[("parts/bracket.stl", &stl), ("parts/info.md", b"# Hi")]);
 
     let members = inspect_rar_bytes(&rar_bytes).expect("inspect rar5");
     assert_eq!(members.len(), 2);
@@ -329,7 +331,8 @@ fn inspects_and_reads_rar5_archive_in_place() {
 
     let tmp_path = std::env::temp_dir().join(format!("enmesh-test-{}.rar", uuid::Uuid::new_v4()));
     std::fs::write(&tmp_path, &rar_bytes).unwrap();
-    let extracted = read_rar_member(&tmp_path, "parts/bracket.stl").expect("read rar5 stored member");
+    let extracted =
+        read_rar_member(&tmp_path, "parts/bracket.stl").expect("read rar5 stored member");
     let _ = std::fs::remove_file(&tmp_path);
     assert_eq!(extracted, stl);
 }
@@ -349,9 +352,14 @@ fn rejects_zip_slip_path_traversal_and_decompression_bombs() {
             "expected path '{evil}' to be rejected"
         );
     }
-    assert_eq!(sanitize_archive_inner_path("__MACOSX/._cube.stl").unwrap(), None);
     assert_eq!(
-        sanitize_archive_inner_path("nested\\folder/part.stl").unwrap().as_deref(),
+        sanitize_archive_inner_path("__MACOSX/._cube.stl").unwrap(),
+        None
+    );
+    assert_eq!(
+        sanitize_archive_inner_path("nested\\folder/part.stl")
+            .unwrap()
+            .as_deref(),
         Some("nested/folder/part.stl")
     );
 
@@ -394,8 +402,10 @@ async fn inspects_and_extracts_s3_zip_via_range_requests_without_full_download()
     let mut cursor = Cursor::new(Vec::new());
     {
         let mut zip = ZipWriter::new(&mut cursor);
-        let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-        let deflated = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        let stored =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        let deflated =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
         zip.start_file("pack/large-unused.bin", stored).unwrap();
         zip.write_all(&big_padding).unwrap();
@@ -412,7 +422,9 @@ async fn inspects_and_extracts_s3_zip_via_range_requests_without_full_download()
         bytes_read: AtomicU64::new(0),
     };
 
-    let members = inspect_zip_range(&reader).await.expect("inspect s3 zip range");
+    let members = inspect_zip_range(&reader)
+        .await
+        .expect("inspect s3 zip range");
     assert_eq!(members.len(), 1);
     assert_eq!(members[0].inner_path, "pack/hero.stl");
 
@@ -843,15 +855,25 @@ fn computes_order_independent_stage3_manifest_hash_and_stage5_pca_d2_similarity(
             Vec3::new(0.0, ly, lz),
         ];
         let idx = [
-            (0, 2, 1), (0, 3, 2),
-            (4, 5, 6), (4, 6, 7),
-            (0, 1, 5), (0, 5, 4),
-            (2, 3, 7), (2, 7, 6),
-            (0, 4, 7), (0, 7, 3),
-            (1, 2, 6), (1, 6, 5),
+            (0, 2, 1),
+            (0, 3, 2),
+            (4, 5, 6),
+            (4, 6, 7),
+            (0, 1, 5),
+            (0, 5, 4),
+            (2, 3, 7),
+            (2, 7, 6),
+            (0, 4, 7),
+            (0, 7, 3),
+            (1, 2, 6),
+            (1, 6, 5),
         ];
         idx.iter()
-            .map(|&(a, b, c)| Triangle { a: v[a], b: v[b], c: v[c] })
+            .map(|&(a, b, c)| Triangle {
+                a: v[a],
+                b: v[b],
+                c: v[c],
+            })
             .collect()
     };
 
@@ -864,21 +886,30 @@ fn computes_order_independent_stage3_manifest_hash_and_stage5_pca_d2_similarity(
         let sx = p.x * 2.5;
         let sy = p.y * 2.5;
         let sz = p.z * 2.5;
-        Vec3::new(sx * ca - sy * sa + 125.0, sx * sa + sy * ca - 40.0, sz + 15.0)
+        Vec3::new(
+            sx * ca - sy * sa + 125.0,
+            sx * sa + sy * ca - 40.0,
+            sz + 15.0,
+        )
     };
     let mut remeshed_rotated = Vec::new();
     for t in &base_box {
         let a = xform(t.a);
         let b = xform(t.b);
         let c = xform(t.c);
-        let mid = |u: Vec3, v: Vec3| Vec3::new((u.x + v.x) * 0.5, (u.y + v.y) * 0.5, (u.z + v.z) * 0.5);
+        let mid =
+            |u: Vec3, v: Vec3| Vec3::new((u.x + v.x) * 0.5, (u.y + v.y) * 0.5, (u.z + v.z) * 0.5);
         let ab = mid(a, b);
         let bc = mid(b, c);
         let ca_m = mid(c, a);
         remeshed_rotated.push(Triangle { a, b: ab, c: ca_m });
         remeshed_rotated.push(Triangle { a: ab, b, c: bc });
         remeshed_rotated.push(Triangle { a: ca_m, b: bc, c });
-        remeshed_rotated.push(Triangle { a: ab, b: bc, c: ca_m });
+        remeshed_rotated.push(Triangle {
+            a: ab,
+            b: bc,
+            c: ca_m,
+        });
     }
 
     // Create an unrelated thin needle/rod shape (200x2x2 mm)

@@ -1,9 +1,9 @@
 mod archive;
 mod bgcode;
-mod gcode;
 mod config;
 mod dedup;
 mod formats;
+mod gcode;
 mod geometry;
 mod handlers;
 #[cfg(unix)]

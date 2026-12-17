@@ -14,8 +14,9 @@ pub struct WorkerConfig {
 
 impl WorkerConfig {
     pub fn from_env() -> Self {
-        let database_url = env::var("DATABASE_URL")
-            .unwrap_or_else(|_| "postgres://enmesh:enmesh_dev_password@localhost:5432/enmesh".into());
+        let database_url = env::var("DATABASE_URL").unwrap_or_else(|_| {
+            "postgres://enmesh:enmesh_dev_password@localhost:5432/enmesh".into()
+        });
         let worker_id = env::var("WORKER_ID").unwrap_or_else(|_| "geometry-worker-1".into());
         let concurrency = env::var("WORKER_CONCURRENCY")
             .ok()
@@ -28,8 +29,7 @@ impl WorkerConfig {
         let derivatives_dir = PathBuf::from(
             env::var("ENMESH_DERIVATIVES_DIR").unwrap_or_else(|_| "./data/derivatives".into()),
         );
-        let solidcraft_bin =
-            env::var("SOLIDCRAFT_BIN").unwrap_or_else(|_| "solidcraft-cli".into());
+        let solidcraft_bin = env::var("SOLIDCRAFT_BIN").unwrap_or_else(|_| "solidcraft-cli".into());
         let f3d_bin = env::var("F3D_BIN").unwrap_or_else(|_| "f3d".into());
 
         Self {

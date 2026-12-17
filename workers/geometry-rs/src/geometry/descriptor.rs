@@ -145,7 +145,11 @@ pub fn compute_shape_vector_128(triangles: &[Triangle]) -> Option<[f32; 128]> {
     let mut pca_feats = [
         (s2 / s1).clamp(0.0, 1.0),
         (s3 / s1).clamp(0.0, 1.0),
-        if s2 > 1e-9 { (s3 / s2).clamp(0.0, 1.0) } else { 0.0 },
+        if s2 > 1e-9 {
+            (s3 / s2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        },
         ((l1 - l2) / l1).clamp(0.0, 1.0), // linearity
         ((l2 - l3) / l1).clamp(0.0, 1.0), // planarity
         (l3 / l1).clamp(0.0, 1.0),        // sphericity
@@ -174,11 +178,16 @@ pub fn compute_shape_vector_128(triangles: &[Triangle]) -> Option<[f32; 128]> {
     ];
     spans.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
     let span0 = spans[0].max(1e-9);
-    let area_compact = ((total_area / (r_rms * r_rms).max(1e-12)).atan()) / (std::f64::consts::FRAC_PI_2);
+    let area_compact =
+        ((total_area / (r_rms * r_rms).max(1e-12)).atan()) / (std::f64::consts::FRAC_PI_2);
     let mut aspect_feats = [
         (spans[1] / span0).clamp(0.0, 1.0),
         (spans[2] / span0).clamp(0.0, 1.0),
-        if spans[1] > 1e-9 { (spans[2] / spans[1]).clamp(0.0, 1.0) } else { 0.0 },
+        if spans[1] > 1e-9 {
+            (spans[2] / spans[1]).clamp(0.0, 1.0)
+        } else {
+            0.0
+        },
         area_compact.clamp(0.0, 1.0),
     ];
     normalize_slice(&mut aspect_feats);

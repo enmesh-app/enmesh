@@ -55,7 +55,9 @@ pub fn parse_ply(bytes: &[u8]) -> Result<ParsedGeometry> {
     let mut vertices = Vec::with_capacity(vertex_count);
     for _ in 0..vertex_count {
         let Some(line) = lines.next() else { break };
-        let mut nums = line.split_whitespace().filter_map(|p| p.parse::<f32>().ok());
+        let mut nums = line
+            .split_whitespace()
+            .filter_map(|p| p.parse::<f32>().ok());
         if let (Some(x), Some(y), Some(z)) = (nums.next(), nums.next(), nums.next()) {
             vertices.push(Vec3::new(x, y, z));
         }
@@ -64,7 +66,9 @@ pub fn parse_ply(bytes: &[u8]) -> Result<ParsedGeometry> {
     let mut triangles = Vec::with_capacity(face_count);
     for _ in 0..face_count {
         let Some(line) = lines.next() else { break };
-        let mut parts = line.split_whitespace().filter_map(|p| p.parse::<usize>().ok());
+        let mut parts = line
+            .split_whitespace()
+            .filter_map(|p| p.parse::<usize>().ok());
         let Some(n) = parts.next() else { continue };
         let indices: Vec<usize> = parts.take(n).collect();
         for i in 1..indices.len().saturating_sub(1) {

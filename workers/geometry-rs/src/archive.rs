@@ -889,7 +889,9 @@ pub async fn inspect_zip_range(reader: &dyn RangeReader) -> Result<Vec<ArchiveMe
         bail!("ZIP Central Directory exceeds 32 MiB safety limit");
     }
 
-    let cd_bytes = reader.read_range(cd_offset, cd_offset + cd_size - 1).await?;
+    let cd_bytes = reader
+        .read_range(cd_offset, cd_offset + cd_size - 1)
+        .await?;
     let mut pos = 0usize;
     let mut parsed_entries = 0usize;
     let mut members = Vec::new();
@@ -1024,8 +1026,8 @@ pub async fn read_zip_member_range(
     }
 
     // Fetch local header + filename/extra + compressed bytes (with 2 KiB slack for extra fields)
-    let initial_end = (offset + 30 + member.inner_path.len() as u64 + 2048 + compressed_size)
-        .min(total_len - 1);
+    let initial_end =
+        (offset + 30 + member.inner_path.len() as u64 + 2048 + compressed_size).min(total_len - 1);
     let mut chunk = reader.read_range(offset, initial_end).await?;
     if chunk.len() < 30 || le_u32(&chunk, 0)? != ZIP_LOCAL_HEADER_SIG {
         bail!("invalid ZIP local file header signature at offset {offset}");
