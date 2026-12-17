@@ -34,22 +34,53 @@ export function extractPage(selectors: PageSelectors): SourcePage {
       return undefined;
     }
   };
+  const surroundingContent = 'aside, nav, footer, [data-tag="post-card"], [data-testid$="-card"], [data-testid="related-models"]';
+  const visible = (item: Element) => {
+    if (item.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+    if (item.checkVisibility) return item.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    for (let el: Element | null = item; el; el = el.parentElement) {
+      const style = getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
+    }
+    return true;
+  };
+  const model = selectors.model;
+  // Printables puts the byline inside its own user-card. Exclude surrounding
+  // listings without dropping this card or reading the parent of a remix.
+  const modelElements = (selector: string) => elements(selector).filter(item =>
+    !item.closest('aside, nav, footer, .parent-models, .js-comment-and-rating, .rich_text_show, ' +
+      '[data-testid="comments"], [data-testid="related-models"], [data-testid$="-card"]:not([data-testid="user-card"])') &&
+    visible(item));
+  const modelTexts = (selector: string) => modelElements(selector).map(item => item.textContent);
+  const bylines = model ? [
+    ...modelTexts(model.creator),
+    ...modelTexts('main > [itemprop="author"], main > [rel~="author"]'),
+  ] : texts(selectors.creator);
   const titles = metadata([
-    ["site_title", texts(selectors.title)],
+    ["site_title", model ? modelTexts(model.title) : texts(selectors.title)],
+    ["heading", model ? modelTexts("main > h1") : []],
     ["open_graph_title", [content('meta[property="og:title"]')]],
     ["social_title", [content('meta[name="twitter:title"]')]],
-    ["heading", [document.querySelector("main h1, h1")?.textContent]],
+    ["heading", model ? [] : [document.querySelector("main h1, h1")?.textContent]],
     ["tab_title", [document.title]],
   ], 200);
   const creators = metadata([
-    ["site_creator", texts(selectors.creator)],
+    ["site_creator", bylines],
     ["author_meta", [content('meta[name="author"]')]],
-    ["marked_author", texts('main [itemprop="author"], main [rel~="author"]')],
+    ["marked_author", model ? [] : texts('main [itemprop="author"], main [rel~="author"]')],
   ], 160);
-  const licenseElements = [
-    ...elements(selectors.licenses),
-    ...elements('main [itemprop="license"], main [rel~="license"], link[rel~="license"]'),
-  ];
+  const licenseElements = model
+    ? modelElements(model.licenses + ', main > [itemprop="license"], main > [rel~="license"]')
+    : [...elements(selectors.licenses), ...elements('main [itemprop="license"], main [rel~="license"]')];
+  // MakerWorld uses the same panel markup for other sections, including recommendations.
+  if (model?.licensePanel) {
+    for (const heading of modelElements(model.licensePanel)) {
+      if (!/^licen[cs]e$/i.test(heading.textContent?.trim() ?? "")) continue;
+      const links = heading.nextElementSibling?.querySelectorAll('a[href*="creativecommons.org/"]') ?? [];
+      licenseElements.push(...Array.from(links).slice(0, 80).filter(visible));
+    }
+  }
+  licenseElements.push(...elements('head link[rel~="license"]'));
   const licenses = values([
     ...licenseElements.flatMap((item) => [
       item.getAttribute("href") ?? item.getAttribute("content"),
@@ -59,7 +90,6 @@ export function extractPage(selectors: PageSelectors): SourcePage {
   ], 240);
   // Related listings can use the same tier selectors as the model page.
   const modelBoundary = "main, #main, article, [itemscope]";
-  const surroundingContent = 'aside, nav, footer, [data-tag="post-card"], [data-testid$="-card"], [data-testid="related-models"]';
   const merchantTitle = elements(selectors.merchant?.title).find((title) => !title.closest(surroundingContent));
   const merchantOwner = merchantTitle?.closest(modelBoundary);
   const merchantLabels = merchantOwner
@@ -80,23 +110,18 @@ export function extractPage(selectors: PageSelectors): SourcePage {
     const name = clean(item.getAttribute("download"), 255);
     if (!filePattern.test(url.pathname) && !filePattern.test(name ?? "") &&
         !(selectors.attachmentLinks && item.matches(selectors.attachmentLinks))) continue;
-    if (item.closest(surroundingContent + ', [hidden], [inert], [aria-hidden="true"]')) continue;
-    if (item.checkVisibility) {
-      if (!item.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
-    } else {
-      let hidden = false;
-      for (let el: Element | null = item; el; el = el.parentElement) {
-        const style = getComputedStyle(el);
-        if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") hidden = true;
-      }
-      if (hidden) continue;
-    }
+    if (item.closest(surroundingContent) || !visible(item)) continue;
     const size = item.textContent?.match(/\b[\d.,]+\s*(?:[KMGT]i?B|bytes?)\b/i)?.[0];
     const bytes = item.getAttribute("data-size");
     files.set(url.href, { name, size: size || (bytes && /^\d{1,12}$/.test(bytes) ? bytes + " bytes" : undefined) });
     if (files.size >= 200) break;
   }
   const downloads = [...files.keys()];
+  const available = (item: Element) => !item.closest(surroundingContent) && visible(item);
+  const usesPageDownload = !downloads.length && (
+    elements(selectors.downloadControl).some(available) ||
+    elements(selectors.primaryAction).some(item => available(item) && /^download\b/i.test(item.textContent?.trim() ?? ""))
+  );
 
   // Reuse pixels from the open page without making a new request to a page-supplied URL.
   const cover = urlOf(content('meta[property="og:image"]') ?? content('meta[name="twitter:image"]'))?.href;
@@ -125,8 +150,7 @@ export function extractPage(selectors: PageSelectors): SourcePage {
     download: downloads[0],
     downloads,
     fileHints: [...files.values()],
-    usesPageDownload: Boolean(selectors.downloadControl &&
-      document.querySelector(selectors.downloadControl)),
+    usesPageDownload,
     licenses,
     merchantLabels,
     candidates: { titles, creators },
