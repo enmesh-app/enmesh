@@ -18,7 +18,7 @@ flate2 = "1.1"
 hex = "0.4"
 hmac = "0.12"
 image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg", "qoi"] }
-quick-xml = "0.37"
+quick-xml = "0.42"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 roxmltree = "0.21"
 serde = { version = "1.0", features = ["derive"] }
