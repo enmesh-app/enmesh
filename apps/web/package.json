@@ -16,7 +16,7 @@
     "@enmesh/ui": "workspace:*",
     "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-virtual": "^3.14.34",
-    "csv-parse": "^6.2.1",
+    "csv-parse": "^7.0.2",
     "lucide-react": "^0.483.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
