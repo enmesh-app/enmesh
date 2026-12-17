@@ -74,6 +74,19 @@ describe("catalog imports", () => {
     expect(() => readCsv('file,notes\n"bad', mapping)).toThrow();
   });
 
+  it("keeps duplicate CSV headers positional and imports only the chosen column", () => {
+    const text = "Path,Notes,Notes\ngear.stl,private,approved";
+    const sample = readCsv(text);
+    if (!("sample" in sample)) throw Error("Expected a sample");
+    expect(sample.sample.first).toEqual(["Path", "Notes", "Notes"]);
+    const mapping = suggestColumns(sample.sample.first);
+    expect(mapping.columns).toEqual({ path: 0 });
+    mapping.columns.notes = 2;
+    const catalog = readCsv(text, mapping);
+    expect(catalog).toMatchObject({ skippedFields: ["Notes"], models: [{ record: { notes: "approved" } }] });
+    expect(JSON.stringify(catalog)).not.toContain("private");
+  });
+
   it("retains separate rights evidence, strips private links and excludes unmapped CSV values", () => {
     const text = 'Path,Revision,SPDX,Rights holder,Usage rights,Notes,Source URL,Internal\r\n'
       + 'a.stl,V3,MIT,Sample,licensed,"Line 1\nLine 2",https://example.org/model?token=secret,secret\r\n'
