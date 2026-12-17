@@ -1,4 +1,4 @@
-import { CaptureProjectResults } from "@enmesh/shared";
+import { CaptureProjectResults, isCaptureWebPage, PatreonStatusResults } from "@enmesh/shared";
 import type { GuideSource, CaptureCandidates, CaptureSuggestions, CompleteCapture } from "@enmesh/shared";
 import { webUrl } from "./browser.js";
 
@@ -93,6 +93,21 @@ export async function findProjects(connection: Connection, project: string, sear
     body: JSON.stringify({ project, search }),
   });
   return CaptureProjectResults.parse(await response.json());
+}
+
+export async function checkPatreonPosts(connection: Connection, postIds: string[]) {
+  const response = await hubFetch(connection, "/api/v1/storage/captures/patreon/status", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ postIds }),
+  });
+  return PatreonStatusResults.parse(await response.json()).items;
+}
+
+export async function linkPatreonPost(connection: Connection, postId: string, linkedModelSetId: string) {
+  await hubFetch(connection, "/api/v1/storage/captures/patreon/link", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ postId, linkedModelSetId }),
+  });
 }
 
 function base64(text: string) {
@@ -204,11 +219,12 @@ export async function downloadFile(url: URL, maxBytes: number, filename?: string
   // The browser supplies site cookies. Hub credentials are absent from this request.
   const response = await fetch(url, {
     credentials: "include",
+    referrerPolicy: "no-referrer",
     cache: "no-store",
     signal: AbortSignal.timeout(120000),
   });
-  if (response.status === 401 || response.status === 403) {
-    throw new Error(`The site denied access (HTTP ${response.status}). Sign in again or select a local file.`);
+  if ([401, 403, 410].includes(response.status)) {
+    throw new Error(`The site denied access (HTTP ${response.status}). Sign in again or select a local file. Earlier saves are safe.`);
   }
   if (!response.ok || !response.body) throw new Error(`The download failed (HTTP ${response.status}).`);
   const contentType = response.headers.get("Content-Type") ?? "";
@@ -218,12 +234,14 @@ export async function downloadFile(url: URL, maxBytes: number, filename?: string
     );
   }
   const chunks: ArrayBuffer[] = [];
+  const prefix = new Uint8Array(4096);
   const reader = response.body.getReader();
   let size = 0;
   try {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
+      if (size < prefix.length) prefix.set(value.subarray(0, prefix.length - size), size);
       size += value.byteLength;
       if (size > maxBytes) {
         await reader.cancel();
@@ -233,6 +251,10 @@ export async function downloadFile(url: URL, maxBytes: number, filename?: string
     }
   } finally {
     reader.releaseLock();
+  }
+  // Expired download links can redirect to a login form served as binary data.
+  if (isCaptureWebPage(prefix)) {
+    throw new Error("The download returned a web page. Sign in to the source site or select a local file.");
   }
   const disposition = response.headers.get("Content-Disposition") ?? "";
   const filenameStar = /filename\*\s*=\s*UTF-8'[^']*'([^;]+)/i.exec(disposition)?.[1];

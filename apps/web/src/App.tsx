@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { ModelSetSources, modelSetLink } from "./components/ModelSetSources.js";
 import {
   UserPreferencesSchema,
   getUsageRightsOption,
@@ -1315,8 +1316,8 @@ export function App() {
                           />
                         )}
                         <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-sm font-semibold text-foreground truncate">
-                            {ms.name}
+                          <h3 className="text-sm font-semibold text-foreground min-w-0">
+                            <a className="hover:text-primary underline-offset-2 hover:underline break-words" href={modelSetLink(ms.id, currentOrgId ?? me.activeOrgId)}>{ms.name}</a>
                           </h3>
                           <Badge tone={r.tone}>{r.shortLabel}</Badge>
                         </div>
@@ -1330,6 +1331,7 @@ export function App() {
                             {ms.description}
                           </p>
                         )}
+                        <ModelSetSources modelSet={ms} orgId={currentOrgId ?? me.activeOrgId} />
                         <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1 tabular-nums">
                           <span>{ms.itemCount} linked files</span>
                           <span>{ms.creatorName ?? "No creator"}</span>

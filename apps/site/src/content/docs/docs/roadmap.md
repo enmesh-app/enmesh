@@ -32,6 +32,10 @@ You can retry failed transfers without copying the other files again.
 Both Hub and Capture need [multi-file support](https://github.com/enmesh-app/enmesh/issues/175).
 Version 0.1.7 supports single-file capture.
 
+[Save a Patreon bonus](/docs/capture/#save-a-patreon-bonus) on its own or link it to a release from another site.
+Follow [#209](https://github.com/enmesh-app/enmesh/issues/209) for post filters, file selection and live download tests.
+Version 0.1.13 does not include the post browser.
+
 ### Compare two revisions
 
 [Compare the members of two Model Sets](/docs/compare-revisions/) with an assistant you already use.

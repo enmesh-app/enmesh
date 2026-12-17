@@ -24,6 +24,14 @@ If a site hides a link, download the files in your browser and select them under
 [Multi-file capture](https://enmesh.app/docs/capture/#save-several-files-together) requires support in both Hub and Capture.
 Version 0.1.7 supports one file at a time.
 
+## Save a Patreon bonus
+
+Open a post or a creator's Posts tab, then select Capture. Review one post at a time.
+If the creator links to another site, use **Local files**. A bonus can stand alone.
+With project search, you can check which posts you saved and link a bonus to an existing release in Hub.
+[Read the steps and limits](https://enmesh.app/docs/capture/#save-a-patreon-bonus).
+Hub and Capture both need the changes in [#209](https://github.com/enmesh-app/enmesh/issues/209).
+
 ## Keep the build instructions
 
 With a project search key, attach sections from [Printables](https://enmesh.app/docs/capture/#save-a-printables-section) or [MakerWorld](https://enmesh.app/docs/capture/#save-a-makerworld-section) to an existing Model Set.
@@ -73,6 +81,8 @@ From the repository root, follow the [development setup](../../README.md#local-d
 Run `pnpm --filter @enmesh/extension test` and `pnpm build`.
 With Playwright, Chromium and Firefox installed, run `node apps/extension/tests/guide.mjs`.
 The browser test uses local Printables and MakerWorld fixtures. It checks file selection, interrupted saves and retries.
+Run `node apps/extension/tests/patreon.mjs` to check posts, feed filters and expired links in both browsers.
+The fixtures need no Patreon account.
 
 - In Chrome, Edge, or Brave, enable developer mode. Load `apps/extension/dist/chromium` as an unpacked extension.
 - In Firefox, open `apps/extension/dist/firefox`. Load `manifest.json` as a temporary add-on.

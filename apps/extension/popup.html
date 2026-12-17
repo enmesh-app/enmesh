@@ -38,6 +38,35 @@
         </div>
       </section>
 
+      <section id="patreon-browser" aria-labelledby="patreon-heading" hidden>
+        <div class="actions">
+          <h2 id="patreon-heading">Patreon posts</h2>
+          <button type="button" id="patreon-back" class="secondary" hidden>Back to posts</button>
+        </div>
+        <div id="patreon-filters">
+          <p>Choose a post to review its files. To see more, load more posts on Patreon and reopen Capture.</p>
+          <p id="patreon-limit" class="limit"></p>
+          <div class="post-filters">
+            <label>Creator <input type="search" id="patreon-creator" placeholder="Filter by creator" /></label>
+            <label>From <input type="date" id="patreon-from" /></label>
+            <label>To <input type="date" id="patreon-to" /></label>
+          </div>
+        </div>
+        <div id="patreon-current" hidden>
+          <div class="actions">
+            <a id="patreon-open" target="_blank" rel="noreferrer">Open post</a>
+            <span id="patreon-saved"></span>
+          </div>
+          <p id="patreon-access"></p>
+          <ul id="patreon-links"></ul>
+        </div>
+        <div class="actions">
+          <button type="button" id="patreon-check" class="secondary">Check saved posts</button>
+          <p id="patreon-privacy" class="limit"></p>
+        </div>
+        <p id="patreon-status" role="status"></p>
+        <ul id="patreon-posts"></ul>
+      </section>
       <form id="project-search" hidden></form>
       <form id="capture-form" hidden>
         <fieldset>
@@ -69,10 +98,20 @@
             <p id="page-download-hint" hidden>Use the site's Download button or the menu next to the slicer button. Then choose the saved files under Local files.</p>
             <label>Local files <input id="local-file" type="file" multiple /></label>
             <button type="button" class="secondary" id="clear-file" hidden>Clear local files</button>
-            <label>Or enter a download URL <input id="download" type="url" placeholder="https://example.com/model.stl" /></label>
+            <label id="download-label">Or enter a download URL <input id="download" type="url" placeholder="https://example.com/model.stl" /></label>
           </div>
           <label id="cover-option" class="choice" hidden><input type="checkbox" id="include-cover" /> Save the cover image (up to 8 MiB)</label>
           <p class="limit">64 MiB per file · Models and archives · One transfer at a time</p>
+          <div id="patreon-details" hidden>
+            <label>Post date <input type="date" id="patreon-date" /></label>
+            <p id="patreon-date-help" class="limit"></p>
+            <label id="patreon-link-label">Link to a saved release (optional)
+              <input id="patreon-link" type="url" autocomplete="off" placeholder="Paste the Hub Model Set link" />
+            </label>
+            <p class="limit">Hub groups files by post. A linked release keeps its own files, license and build progress.</p>
+            <button type="button" class="secondary" id="patreon-attach" hidden>Link without uploading</button>
+            <p id="patreon-link-status" role="status"></p>
+          </div>
           <div class="destination" id="destination">
             <div class="actions">
               <strong id="selected-project">New Model Set</strong>

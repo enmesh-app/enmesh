@@ -2,12 +2,24 @@ import { browser, webUrl, type SourcePage } from "./browser.js";
 import { projectKey, GuideSourceSchema } from "@enmesh/shared";
 import { readMakerWorld } from "./extractors/makerworld.js";
 import { readPrintables } from "./extractors/printables.js";
+import { readPatreon } from "./extractors/patreon.js";
 import { extractPage } from "./extractors/page.js";
 import { selectorsForPage } from "./extractors/sites.js";
 
 browser.action.onClicked.addListener(async (tab) => {
   const source: SourcePage = {};
-  if (tab.url && /^https?:\/\//i.test(tab.url)) {
+  if (tab.url && /^https?:\/\/(www\.)?patreon\.com(?:[/:?#]|$)/i.test(tab.url)) {
+    // Never flatten an account feed into a single model or keep its browsing URL.
+    source.patreon = { single: false, posts: [] };
+    if (tab.id !== undefined) {
+      try {
+        const [page] = await browser.scripting.executeScript({
+          target: { tabId: tab.id }, func: readPatreon, args: [tab.url],
+        });
+        if (page?.result) source.patreon = page.result;
+      } catch { /* A restricted or changing page must not fall back to generic links. */ }
+    }
+  } else if (tab.url && /^https?:\/\//i.test(tab.url)) {
     source.url = tab.url;
     source.title = tab.title;
     if (tab.id !== undefined) {
@@ -45,6 +57,7 @@ browser.action.onClicked.addListener(async (tab) => {
   try {
     await browser.storage.session.set({ [id]: source });
   } catch {
+    if (source.patreon) source.patreon = { single: false, posts: [] };
     delete source.guide;
     delete source.sections;
     await browser.storage.session.set({ [id]: source });

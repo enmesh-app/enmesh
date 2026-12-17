@@ -5,6 +5,8 @@ import {
   CAPTURE_SCOPE,
   CAPTURE_PROJECTS_SCOPE,
   CaptureProjectQuery,
+  PatreonCaptureStatusQuery,
+  PatreonLinkSchema,
   CaptureSourceSchema,
   projectKey,
   CaptureCandidatesSchema,
@@ -12,6 +14,7 @@ import {
   classifyFileFormat,
   detectFileFormat,
   isCommercialAllowed,
+  isCaptureWebPage,
 } from "@enmesh/shared";
 import { selectCaptureCandidates } from "../ai/capture-selection.js";
 import { workspaceAiEnabled } from "../ai/workspace-consent.js";
@@ -63,6 +66,20 @@ function coverFormat(bytes: Buffer) {
   return null;
 }
 
+// Previous versions of Capture saved the creator path and title slug. Use the same
+// post ID for lookup, attachment and recapture, even after the creator renames a post.
+const patreonPostId = sql<string>`substring(lower(${modelSets.sourceUrl}) from
+  '^https://(?:www[.])?patreon[.]com/(?:cw/)?(?:[a-z0-9_.-]+/)?posts/(?:[^/?#]+-)?([1-9][0-9]{0,23})/?$')`;
+
+function validBonusTarget(value?: string | null) {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password &&
+      !/(^|\.)patreon(?:usercontent)?\.com$/.test(url.hostname);
+  } catch { return false; }
+}
+
 captureRoutes.post("/captures", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), async (c) => {
   const principal = c.get("principal");
   if (!hasRequiredScopes(principal, [CAPTURE_SCOPE])) {
@@ -72,10 +89,37 @@ captureRoutes.post("/captures", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), 
   if (!parsed.success) return c.json({ error: "Invalid Capture metadata." }, 400);
   const { orgId, userId } = principal;
   const input = parsed.data;
+  const source = input.sourceUrl ? new URL(input.sourceUrl) : undefined;
+  const isPatreon = source && /^(www\.)?patreon\.com$/.test(source.hostname);
+  const post = projectKey(input.sourceUrl);
+  const postId = post?.startsWith("patreon:") ? post.slice(8) : undefined;
+  if ((isPatreon && !postId) || (source && /(^|\.)patreonusercontent\.com$/.test(source.hostname))) {
+    return c.json({ error: "Use the permanent post link without tracking data." }, 400);
+  }
+  if ((input.patreonPostDate || input.linkedModelSetId) && !postId) {
+    return c.json({ error: "Choose a Patreon post for bonus details." }, 400);
+  }
+  if (input.linkedModelSetId && !principal.apiKeyScopes?.includes(CAPTURE_PROJECTS_SCOPE)) {
+    return c.json({ error: "Linking a release requires project search." }, 403);
+  }
+  if (postId) input.sourceUrl = "https://www.patreon.com/posts/" + postId;
+  const updates = {
+    updatedAt: new Date(),
+    ...(postId ? { name: input.name } : {}),
+    ...(input.patreonPostDate ? { patreonPostDate: input.patreonPostDate } : {}),
+    ...(input.linkedModelSetId ? { linkedModelSetId: input.linkedModelSetId } : {}),
+  };
   const commercial = isCommercialAllowed(undefined, input.licenseSpdx, input.usageRights);
 
   const result = await withOrgTx(orgId, async (tx) => {
     let destination = input.modelSetId;
+    if (input.linkedModelSetId) {
+      const [linked] = await tx.select({ sourceUrl: modelSets.sourceUrl }).from(modelSets)
+        .where(and(eq(modelSets.orgId, orgId), eq(modelSets.id, input.linkedModelSetId))).limit(1);
+      if (!linked || !validBonusTarget(linked.sourceUrl)) {
+        return { error: "Choose a saved marketplace model in this workspace.", status: 404 } as const;
+      }
+    }
     if (input.batchId) {
       // Serialize the first completion. There is no Model Set row to lock yet.
       const lock = [orgId, userId, input.batchId].join(":");
@@ -84,12 +128,19 @@ captureRoutes.post("/captures", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), 
         .where(and(eq(tusUploads.orgId, orgId), eq(tusUploads.userId, userId),
           eq(tusUploads.captureBatchId, input.batchId))).limit(1);
       if (previous && !previous.id) return { error: "The destination no longer exists.", status: 409 } as const;
-      destination = previous?.id ?? undefined;
+      destination = previous?.id ?? destination;
+    }
+    if (!destination && postId) {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${orgId + ":" + post}, 0))`);
+      const [existing] = await tx.select({ id: modelSets.id }).from(modelSets)
+        .where(and(eq(modelSets.orgId, orgId), eq(patreonPostId, postId)))
+        .orderBy(asc(modelSets.createdAt), asc(modelSets.id)).limit(1).for("update");
+      destination = existing?.id;
     }
     if (destination) {
       const [set] = await tx.select({ url: modelSets.sourceUrl }).from(modelSets)
         .where(and(eq(modelSets.id, destination), eq(modelSets.orgId, orgId))).for("update");
-      const key = projectKey(input.sourceUrl);
+      const key = post;
       // Only this user's own new batch can continue without a supported project URL.
       const matches = key ? key === projectKey(set?.url)
         : input.batchId && (set?.url ?? undefined) === input.sourceUrl;
@@ -149,9 +200,14 @@ captureRoutes.post("/captures", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), 
       const [duplicate] = await tx.select({ id: fileEntries.id }).from(modelSetItems)
         .innerJoin(fileEntries, eq(fileEntries.id, modelSetItems.fileEntryId))
         .where(and(eq(modelSetItems.modelSetId, destination), eq(fileEntries.orgId, orgId),
-          eq(fileEntries.filename, primary.upload.filename), eq(fileEntries.sha256, primary.upload.sha256),
+          postId ? undefined : eq(fileEntries.filename, primary.upload.filename),
+          eq(fileEntries.sha256, primary.upload.sha256),
           isNull(fileEntries.trashState), eq(fileEntries.isHidden, false))).limit(1);
       if (duplicate) {
+        if (postId) {
+          await tx.update(modelSets).set(updates)
+            .where(and(eq(modelSets.orgId, orgId), eq(modelSets.id, destination)));
+        }
         await consume(destination);
         return { modelSetId: destination, replay: false, unchanged: true, uploads } as const;
       }
@@ -162,6 +218,7 @@ captureRoutes.post("/captures", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), 
       return { error: "Capture requires a writable Managed Inbox.", status: 403 } as const;
     }
     const bytes = await driver.readBytes(primary.upload.relativePath);
+    if (isCaptureWebPage(bytes)) return { error: "This file contains a web page. Choose a model or archive.", status: 415 } as const;
     if (bytes.length !== primary.upload.uploadLength) {
       return { error: "The model upload is incomplete.", status: 409 } as const;
     }
@@ -232,10 +289,11 @@ captureRoutes.post("/captures", requireAuth, bodyLimit({ maxSize: 16 * 1024 }), 
     if (!destination) {
       const [model] = await tx.insert(modelSets).values({
         orgId, name: input.name, sourceUrl: input.sourceUrl, creatorId, coverThumbnailKey, ...rights,
+        patreonPostDate: input.patreonPostDate, linkedModelSetId: input.linkedModelSetId,
       }).returning({ id: modelSets.id });
       destination = model!.id;
     } else {
-      await tx.update(modelSets).set({ updatedAt: new Date() })
+      await tx.update(modelSets).set(updates)
         .where(and(eq(modelSets.orgId, orgId), eq(modelSets.id, destination)));
     }
     const modelSetId = destination;
@@ -300,6 +358,50 @@ captureRoutes.post("/captures/projects", requireAuth, bodyLimit({ maxSize: 2048 
       .orderBy(desc(modelSets.updatedAt), asc(modelSets.id)).limit(21));
   const items = rows.filter(row => projectKey(row.url) === project).map(({ id, name }) => ({ id, name }));
   return c.json({ items: items.slice(0, 20), more: rows.length > 20 });
+});
+
+captureRoutes.post("/captures/patreon/status", requireAuth, bodyLimit({ maxSize: 4096 }), async (c) => {
+  const principal = c.get("principal");
+  if (principal.authMethod !== "api_key" || !principal.apiKeyScopes?.includes(CAPTURE_SCOPE) ||
+      !principal.apiKeyScopes.includes(CAPTURE_PROJECTS_SCOPE)) {
+    return c.json({ error: "Use a Capture key with project search." }, 403);
+  }
+  const parsed = PatreonCaptureStatusQuery.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Choose valid post IDs." }, 400);
+  const { postIds } = parsed.data;
+  if (!postIds.length) return c.json({ items: [] });
+  const rows = await withOrgTx(principal.orgId, tx => tx.selectDistinctOn([patreonPostId], {
+    id: modelSets.id, name: modelSets.name, postId: patreonPostId,
+    linkedModelSetId: modelSets.linkedModelSetId,
+  }).from(modelSets).where(and(eq(modelSets.orgId, principal.orgId), inArray(patreonPostId, postIds)))
+    .orderBy(patreonPostId, asc(modelSets.createdAt), asc(modelSets.id)));
+  return c.json({ items: rows.map(row => ({ ...row, linkedModelSetId: row.linkedModelSetId ?? undefined })) });
+});
+
+captureRoutes.post("/captures/patreon/link", requireAuth, bodyLimit({ maxSize: 1024 }), async (c) => {
+  const principal = c.get("principal");
+  if (principal.authMethod !== "api_key" || !principal.apiKeyScopes?.includes(CAPTURE_SCOPE) ||
+      !principal.apiKeyScopes.includes(CAPTURE_PROJECTS_SCOPE)) {
+    return c.json({ error: "Use a Capture key with project search." }, 403);
+  }
+  const parsed = PatreonLinkSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Choose a post and saved model." }, 400);
+  const { postId, linkedModelSetId } = parsed.data;
+  const changed = await withOrgTx(principal.orgId, async tx => {
+    const [target] = await tx.select({ url: modelSets.sourceUrl }).from(modelSets)
+      .where(and(eq(modelSets.orgId, principal.orgId), eq(modelSets.id, linkedModelSetId))).limit(1);
+    if (!target || !validBonusTarget(target.url)) return false;
+    const rows = await tx.select({ id: modelSets.id, url: modelSets.sourceUrl }).from(modelSets)
+      .where(and(eq(modelSets.orgId, principal.orgId),
+        eq(patreonPostId, postId)))
+      .orderBy(asc(modelSets.createdAt), asc(modelSets.id)).limit(1).for("update");
+    const post = rows[0];
+    if (!post || projectKey(post.url) !== "patreon:" + postId) return false;
+    await tx.update(modelSets).set({ linkedModelSetId, updatedAt: new Date() })
+      .where(and(eq(modelSets.orgId, principal.orgId), eq(modelSets.id, post.id)));
+    return true;
+  });
+  return changed ? c.json({ status: "linked" }) : c.json({ error: "No matching post or model." }, 404);
 });
 
 captureRoutes.post("/captures/source", requireAuth, bodyLimit({ maxSize: 512 * 1024 }), async (c) => {

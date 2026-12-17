@@ -2577,6 +2577,40 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     });
   });
 
+  it("finds Patreon posts by ID and keeps bonus links within the workspace", async () => {
+    const write = await createCaptureClient(["capture:write", "capture:projects"]);
+    const writeOnly = await createCaptureClient();
+    const call = (client: typeof write, path: string, body: unknown) => client("/api/v1/storage/captures/patreon/" + path, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const [market] = await withOrgTx(orgAId, tx => tx.insert(modelSets).values({
+      orgId: orgAId, name: "Main release", sourceUrl: "https://www.myminifactory.com/object/3d-print-a-maker-model-321",
+    }).returning({ id: modelSets.id }));
+    const [bonus] = await withOrgTx(orgAId, tx => tx.insert(modelSets).values({
+      orgId: orgAId, name: "Bonus", sourceUrl: "https://patreon.com/maker/posts/bonus-91234",
+      patreonPostDate: "2026-12-14",
+    }).returning({ id: modelSets.id }));
+    await withOrgTx(orgBId, tx => tx.insert(modelSets).values({
+      orgId: orgBId, name: "Secret", sourceUrl: "https://www.patreon.com/posts/88888",
+    }));
+    expect((await call(writeOnly, "status", { postIds: ["91234"] })).status).toBe(403);
+    expect(await (await call(write, "status", { postIds: ["91234", "88888"] })).json()).toEqual({
+      items: [{ postId: "91234", id: bonus!.id, name: "Bonus" }],
+    });
+    expect((await call(write, "link", { postId: "91234", linkedModelSetId: market!.id })).status).toBe(200);
+    expect(await (await call(write, "status", { postIds: ["91234"] })).json()).toEqual({
+      items: [{ postId: "91234", id: bonus!.id, name: "Bonus", linkedModelSetId: market!.id }],
+    });
+    const detail = await write("/api/v1/model-sets?modelSetId=" + bonus!.id);
+    expect(detail.status).toBe(403);
+    const linked = await withOrgTx(orgAId, tx => tx.select().from(modelSets)
+      .where(eq(modelSets.id, bonus!.id)));
+    expect(linked[0]).toMatchObject({ linkedModelSetId: market!.id, patreonPostDate: "2026-12-14" });
+    const other = await withOrgTx(orgBId, tx => tx.select({ id: modelSets.id }).from(modelSets)
+      .where(eq(modelSets.sourceUrl, "https://www.patreon.com/posts/88888")));
+    expect((await call(write, "link", { postId: "91234", linkedModelSetId: other[0]!.id })).status).toBe(404);
+  });
+
   it("keeps guide visits in the paired workspace and rejects remixes and unsafe source links", async () => {
     const requested = await createCaptureClient();
     const url = "https://www.printables.com/model/10-mount";
@@ -3027,9 +3061,8 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     }
   });
 
-  it("keeps concurrent Capture uploads together, deduplicates retries and isolates existing projects", async () => {
-    const request = await createCaptureClient();
-    const stage = async (filename: string, bytes = makeBinaryStl()) => {
+  function captureStager(request: Awaited<ReturnType<typeof createCaptureClient>>) {
+    return async (filename: string, bytes = makeBinaryStl()) => {
       const created = await request("/api/v1/storage/upload", { method: "POST", headers: {
         "Tus-Resumable": "1.0.0", "Upload-Length": String(bytes.length),
         "Upload-Metadata": `filename ${Buffer.from(filename).toString("base64")}`,
@@ -3042,6 +3075,58 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect(sent.status).toBe(204);
       return url.split("/").pop()!;
     };
+  }
+
+  it("groups Patreon uploads by post ID and preserves build progress when a post changes", async () => {
+    const request = await createCaptureClient(["capture:write", "capture:projects"]);
+    const stage = captureStager(request);
+    const sourceUrl = "https://www.patreon.com/posts/773456";
+    const finish = (uploadId: string, extra: object = {}) => request("/api/v1/storage/captures", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ uploadId, sourceUrl, name: "Bonus", creatorName: "Test Maker",
+        patreonPostDate: "2026-12-14", ...extra }),
+    });
+    const first = await stage("body.stl");
+    const changed = makeBinaryStl();
+    changed.writeFloatLE(14, 108);
+    const second = await stage("lid.stl", changed);
+    const login = await stage("download.stl", Buffer.from("<!-- expired --><html><form>Sign in</form></html>"));
+    expect((await finish(login)).status).toBe(415);
+    expect((await finish(first, { sourceUrl: sourceUrl + "?token=private" })).status).toBe(400);
+    expect((await finish(first, { sourceUrl: "https://www.patreon.com/file?h=private" })).status).toBe(400);
+    const [a, b] = await Promise.all([finish(first, { batchId: crypto.randomUUID() }),
+      finish(second, { sourceUrl: "https://patreon.com/maker/posts/old-title-773456" })]);
+    expect([a.status, b.status]).toEqual([201, 201]);
+    const { modelSetId } = await a.json() as { modelSetId: string };
+    expect(await b.json()).toEqual({ modelSetId });
+    const guide = "/api/v1/model-sets/" + modelSetId + "/guide";
+    const buildId = crypto.randomUUID();
+    const headers = { "X-API-Key": orgAFullKey, "Content-Type": "application/json" };
+    const plan = { name: "Bench", baseline: 0, requirements: [
+      { id: crypto.randomUUID(), kind: "hardware", name: "Pin", quantity: 4, have: 2 },
+    ] };
+    expect((await app.request(guide + "/builds", { method: "PUT", headers,
+      body: JSON.stringify({ id: buildId, revision: 0, plan }) })).status).toBe(201);
+    const other = await finish(await stage("body.stl"), { sourceUrl: "https://www.patreon.com/posts/773457" });
+    expect(other.status).toBe(201);
+    expect(await other.json()).not.toEqual({ modelSetId });
+    const revisit = await finish(await stage("renamed.stl"), { name: "Revised bonus" });
+    expect(await revisit.json()).toEqual({ modelSetId, unchanged: true });
+    changed.writeFloatLE(42, 108);
+    const version = await finish(await stage("body.stl", changed), { name: "Revised bonus" });
+    expect(version.status).toBe(201);
+    expect(await version.json()).toEqual({ modelSetId });
+    const read = async (url: string) => (await app.request(url, { headers })).json();
+    expect(await read(guide)).toMatchObject({ builds: [{ id: buildId, revision: 1, plan }] });
+    expect(await read("/api/v1/model-sets?modelSetId=" + modelSetId)).toMatchObject({ items: [{
+      id: modelSetId, sourceUrl, name: "Revised bonus", creatorName: "Test Maker", itemCount: 3,
+      usageRights: "unverified", licenseSpdx: "UNKNOWN", patreonPostDate: "2026-12-14",
+    }] });
+  });
+
+  it("keeps concurrent Capture uploads together, deduplicates retries and isolates existing projects", async () => {
+    const request = await createCaptureClient();
+    const stage = captureStager(request);
     const sourceUrl = "https://www.printables.com/model/175-mount/files";
     const batchId = crypto.randomUUID();
     const finish = (uploadId: string, options: object) => request("/api/v1/storage/captures", {

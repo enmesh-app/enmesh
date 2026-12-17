@@ -2267,7 +2267,7 @@ function ApiKeysSection({ onNotify }: { onNotify: (m: string) => void }) {
               {scopePreset === "nas"
                 ? "Use the library name for the key label. Pair this key with one folder in Enmesh NAS. Hub receives details and previews. Originals stay on the NAS."
                 : scopePreset === "captureProjects"
-                ? "Capture can search Model Set names for the same Printables or MakerWorld project in this workspace."
+                ? "Capture can find matching Printables and MakerWorld projects, check saved Patreon posts and link bonuses to releases in this workspace."
                 : <>Send via <code>X-API-Key</code> or <code>Authorization: Bearer</code>.</>}
             </span>
             <Button type="submit" size="sm" disabled={createKey.isPending}>

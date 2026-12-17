@@ -50,7 +50,8 @@ If Capture disappears, load the folder again.
 Each key connects to one workspace.
 If Hub refuses a key, forget the workspace and pair it again with a new key.
 Select the workspace name in Capture to switch, pair or forget a workspace.
-Project search shows only Model Set names for the same Printables or MakerWorld project in your workspace.
+Project search finds Model Sets for the same Printables or MakerWorld project in your workspace.
+It also lets you check saved Patreon posts and link bonuses to a release.
 Existing keys keep their permissions. To add search, pair a new key with project search.
 
 ## Save a model
@@ -92,6 +93,34 @@ Select Load preview to request an image without cookies.
 
 A membership label alone does not establish commercial rights.
 Review the [license terms](/docs/rights-and-licensing/) before you record commercial use.
+
+## Save a Patreon bonus
+
+This feature needs [Patreon support](https://github.com/enmesh-app/enmesh/issues/209) in both Capture and Hub.
+Version 0.1.13 does not include the post browser.
+
+1. Sign in to Patreon and open a post, your feed or a creator's Posts tab. Select Capture.
+2. On a feed, filter the posts by creator or date. Capture reads up to 100 posts on the page.
+   Load more posts on Patreon or narrow the feed there, then open Capture again.
+3. If your key has project search, select **Check saved posts**. This sends the post IDs in the list to your workspace.
+   Select **Already saved** to open a previous save.
+4. Select **Review files** or **Review post**. Choose the attachments you want.
+   If a creator links to another site, check the host and open the link.
+   Download the files in your browser. Return to the post in Capture and choose **Local files**.
+5. Check the title, creator, post date and rights. Date filters can use labels such as “Yesterday.”
+   Without an exact date, Capture leaves the field blank. You can enter it yourself.
+6. To link a bonus, open the original release in Hub. Copy the link from its Model Set title.
+   Paste it under **Link to a saved release** in the same workspace. This step needs project search.
+   For a bonus you already saved, check saved posts first and select **Link without uploading**.
+7. Select the capture button to save the files. Repeat for each post.
+
+A bonus can stand alone. Even when two titles match, each post keeps its own source and license.
+Hub uses the post ID to find the same Model Set after a title change.
+It skips identical files, keeps new versions and preserves your build progress.
+
+Capture does not sync your account in the background. It keeps cookies and temporary download links in your browser.
+For a locked post, select **Open post** to check access on Patreon. If a download expires, sign in again and reopen Capture.
+Your earlier saves stay in Hub. Access to a post does not prove commercial rights.
 
 ## Optional metadata suggestions
 

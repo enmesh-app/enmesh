@@ -14,6 +14,10 @@ export function projectKey(input?: string | null) {
       const id = url.pathname.match(/^\/(?:[a-z]{2}(?:-[a-zA-Z]{2})?\/)?models\/(\d+)(?=-|\/|$)/)?.[1];
       if (id) return "makerworld:" + id;
     }
+    if (/^(www\.)?patreon\.com$/.test(url.hostname) && !/[?#]/.test(url.href)) {
+      const id = url.pathname.match(/^\/(?:cw\/)?(?:[a-z0-9_.-]+\/)?posts\/(?:[^/]+-)?([1-9]\d{0,23})\/?$/i)?.[1];
+      if (id) return "patreon:" + id;
+    }
   } catch { /* The source can be absent or a local file. */ }
 }
 
@@ -68,6 +72,7 @@ export const GuideSourceSchema = z.discriminatedUnion("section", [
   z.strictObject({ ...page, section: z.literal("replies"), items: z.array(reply).max(500) }),
 ]).refine(source => {
   const key = projectKey(source.url);
+  if (key?.startsWith("patreon:")) return false;
   if (source.section === "profiles" && !key?.startsWith("makerworld:")) return false;
   return !!key && source.items.every(item => !item.url || projectKey(item.url) === key)
     && new Set(source.items.map(item => item.id)).size === source.items.length
