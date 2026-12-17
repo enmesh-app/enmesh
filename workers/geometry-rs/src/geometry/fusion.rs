@@ -278,15 +278,16 @@ fn parse_fusion_manifest(
 
     if trimmed.starts_with('<') {
         let mut reader = Reader::from_str(trimmed);
-        reader.config_mut().trim_text(true);
-        let mut current_tag = String::new();
+        reader.config_mut().trim_text(false);
+        let mut current_text = String::new();
         loop {
             match reader.read_event() {
                 Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
-                    current_tag = String::from_utf8_lossy(e.name().as_ref()).to_ascii_lowercase();
+                    let current_tag = e.name().as_ref().to_ascii_lowercase();
+                    current_text.clear();
                     for attr in e.attributes().flatten() {
-                        let key = String::from_utf8_lossy(attr.key.as_ref()).to_ascii_lowercase();
-                        let val = String::from_utf8_lossy(&attr.value).trim().to_string();
+                        let key = attr.key.as_ref().to_ascii_lowercase();
+                        let val = attr.value.as_ref().trim().to_string();
                         if val.is_empty() {
                             continue;
                         }
@@ -306,7 +307,18 @@ fn parse_fusion_manifest(
                     }
                 }
                 Ok(Event::Text(t)) => {
-                    let val = t.unescape().unwrap_or_default().trim().to_string();
+                    current_text.push_str(t.as_ref());
+                }
+                Ok(Event::GeneralRef(reference)) => {
+                    let encoded = format!("&{};", reference.as_ref());
+                    if let Ok(decoded) = quick_xml::escape::unescape(&encoded) {
+                        current_text.push_str(&decoded);
+                    }
+                }
+                Ok(Event::End(e)) => {
+                    let current_tag = e.name().as_ref().to_ascii_lowercase();
+                    let val = current_text.trim().to_string();
+                    current_text.clear();
                     if val.is_empty() {
                         continue;
                     }
@@ -325,5 +337,25 @@ fn parse_fusion_manifest(
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod xml_upgrade_tests {
+    use super::parse_fusion_manifest;
+
+    #[test]
+    fn escaped_design_name_keeps_complete_text() {
+        let mut design = None;
+        let mut version = None;
+        let mut components = Vec::new();
+        parse_fusion_manifest(
+            "<design><name>A &amp; B&#32;C</name><component name=\"gear\"/>  </design>",
+            &mut design,
+            &mut version,
+            &mut components,
+        );
+        assert_eq!(design.as_deref(), Some("A & B C"));
+        assert_eq!(components, ["gear"]);
     }
 }

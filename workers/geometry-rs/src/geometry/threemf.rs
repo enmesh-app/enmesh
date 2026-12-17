@@ -154,45 +154,46 @@ pub fn parse_3mf(bytes: &[u8]) -> Result<ParsedGeometry> {
 
 fn parse_3mf_model_xml(xml: &str) -> (Vec<Triangle>, Option<String>) {
     let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(true);
+    reader.config_mut().trim_text(false);
 
     let mut buf = Vec::new();
     let mut current_vertices: Vec<Vec3> = Vec::new();
     let mut triangles: Vec<Triangle> = Vec::new();
     let mut in_application_meta = false;
     let mut slicer_name: Option<String> = None;
+    let mut application_text = String::new();
 
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 let name = e.local_name();
                 match name.as_ref() {
-                    b"mesh" => current_vertices.clear(),
-                    b"vertex" => {
+                    "mesh" => current_vertices.clear(),
+                    "vertex" => {
                         let mut x = 0.0_f32;
                         let mut y = 0.0_f32;
                         let mut z = 0.0_f32;
                         for attr in e.attributes().flatten() {
-                            let val = String::from_utf8_lossy(&attr.value);
+                            let val = attr.value.as_ref();
                             match attr.key.as_ref() {
-                                b"x" => x = val.parse().unwrap_or(0.0),
-                                b"y" => y = val.parse().unwrap_or(0.0),
-                                b"z" => z = val.parse().unwrap_or(0.0),
+                                "x" => x = val.parse().unwrap_or(0.0),
+                                "y" => y = val.parse().unwrap_or(0.0),
+                                "z" => z = val.parse().unwrap_or(0.0),
                                 _ => {}
                             }
                         }
                         current_vertices.push(Vec3::new(x, y, z));
                     }
-                    b"triangle" => {
+                    "triangle" => {
                         let mut v1 = 0usize;
                         let mut v2 = 0usize;
                         let mut v3 = 0usize;
                         for attr in e.attributes().flatten() {
-                            let val = String::from_utf8_lossy(&attr.value);
+                            let val = attr.value.as_ref();
                             match attr.key.as_ref() {
-                                b"v1" => v1 = val.parse().unwrap_or(0),
-                                b"v2" => v2 = val.parse().unwrap_or(0),
-                                b"v3" => v3 = val.parse().unwrap_or(0),
+                                "v1" => v1 = val.parse().unwrap_or(0),
+                                "v2" => v2 = val.parse().unwrap_or(0),
+                                "v3" => v3 = val.parse().unwrap_or(0),
                                 _ => {}
                             }
                         }
@@ -207,12 +208,11 @@ fn parse_3mf_model_xml(xml: &str) -> (Vec<Triangle>, Option<String>) {
                             });
                         }
                     }
-                    b"metadata" => {
+                    "metadata" => {
                         for attr in e.attributes().flatten() {
-                            if attr.key.as_ref() == b"name"
-                                && attr.value.as_ref() == b"Application"
-                            {
+                            if attr.key.as_ref() == "name" && attr.value.as_ref() == "Application" {
                                 in_application_meta = true;
+                                application_text.clear();
                             }
                         }
                     }
@@ -220,15 +220,18 @@ fn parse_3mf_model_xml(xml: &str) -> (Vec<Triangle>, Option<String>) {
                 }
             }
             Ok(Event::Text(e)) if in_application_meta => {
-                if let Ok(txt) = e.unescape() {
-                    let s = txt.trim();
-                    if !s.is_empty() {
-                        slicer_name = Some(s.to_string());
-                    }
-                }
-                in_application_meta = false;
+                application_text.push_str(e.as_ref());
             }
-            Ok(Event::End(ref e)) if e.local_name().as_ref() == b"metadata" => {
+            Ok(Event::GeneralRef(reference)) if in_application_meta => {
+                let encoded = format!("&{};", reference.as_ref());
+                if let Ok(decoded) = quick_xml::escape::unescape(&encoded) {
+                    application_text.push_str(&decoded);
+                }
+            }
+            Ok(Event::End(ref e)) if e.local_name().as_ref() == "metadata" => {
+                if in_application_meta && !application_text.trim().is_empty() {
+                    slicer_name = Some(application_text.trim().to_string());
+                }
                 in_application_meta = false;
             }
             Ok(Event::Eof) => break,
@@ -252,7 +255,7 @@ fn parse_slice_info_xml(xml: &str) -> (Vec<PlateMetadata>, Vec<FilamentSlot>) {
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => match e.local_name().as_ref() {
-                b"plate" => {
+                "plate" => {
                     current_plate = Some(PlateMetadata {
                         index: (plates.len() + 1) as i32,
                         name: None,
@@ -262,16 +265,14 @@ fn parse_slice_info_xml(xml: &str) -> (Vec<PlateMetadata>, Vec<FilamentSlot>) {
                         filament_colors: None,
                     });
                 }
-                b"metadata" => {
+                "metadata" => {
                     if let Some(ref mut plate) = current_plate {
                         let mut key = String::new();
                         let mut value = String::new();
                         for attr in e.attributes().flatten() {
                             match attr.key.as_ref() {
-                                b"key" => key = String::from_utf8_lossy(&attr.value).into_owned(),
-                                b"value" => {
-                                    value = String::from_utf8_lossy(&attr.value).into_owned()
-                                }
+                                "key" => key = attr.value.as_ref().to_owned(),
+                                "value" => value = attr.value.as_ref().to_owned(),
                                 _ => {}
                             }
                         }
@@ -291,7 +292,7 @@ fn parse_slice_info_xml(xml: &str) -> (Vec<PlateMetadata>, Vec<FilamentSlot>) {
                         }
                     }
                 }
-                b"filament" => {
+                "filament" => {
                     let mut slot = FilamentSlot {
                         slot: None,
                         material_type: None,
@@ -299,12 +300,12 @@ fn parse_slice_info_xml(xml: &str) -> (Vec<PlateMetadata>, Vec<FilamentSlot>) {
                         used_grams: None,
                     };
                     for attr in e.attributes().flatten() {
-                        let val = String::from_utf8_lossy(&attr.value).into_owned();
+                        let val = attr.value.as_ref().to_owned();
                         match attr.key.as_ref() {
-                            b"id" => slot.slot = val.parse().ok(),
-                            b"type" => slot.material_type = Some(val),
-                            b"color" => slot.color = Some(val),
-                            b"used_g" => slot.used_grams = val.parse().ok(),
+                            "id" => slot.slot = val.parse().ok(),
+                            "type" => slot.material_type = Some(val),
+                            "color" => slot.color = Some(val),
+                            "used_g" => slot.used_grams = val.parse().ok(),
                             _ => {}
                         }
                     }
@@ -312,7 +313,7 @@ fn parse_slice_info_xml(xml: &str) -> (Vec<PlateMetadata>, Vec<FilamentSlot>) {
                 }
                 _ => {}
             },
-            Ok(Event::End(ref e)) if e.local_name().as_ref() == b"plate" => {
+            Ok(Event::End(ref e)) if e.local_name().as_ref() == "plate" => {
                 if let Some(p) = current_plate.take() {
                     plates.push(p);
                 }
@@ -325,4 +326,17 @@ fn parse_slice_info_xml(xml: &str) -> (Vec<PlateMetadata>, Vec<FilamentSlot>) {
     }
 
     (plates, filaments)
+}
+
+#[cfg(test)]
+mod xml_upgrade_tests {
+    use super::parse_3mf_model_xml;
+
+    #[test]
+    fn escaped_application_name_keeps_complete_text() {
+        let xml =
+            "<model><metadata name=\"Application\">Orca &amp; Bambu&#32;Studio</metadata></model>";
+        let (_, application) = parse_3mf_model_xml(xml);
+        assert_eq!(application.as_deref(), Some("Orca & Bambu Studio"));
+    }
 }

@@ -50,7 +50,7 @@ fn digest(values: impl Iterator<Item = impl AsRef<[u8]>>) -> String {
         hash.update(v.as_ref().len().to_le_bytes());
         hash.update(v);
     }
-    format!("{:x}", hash.finalize())
+    hex::encode(hash.finalize())
 }
 
 pub(super) fn describe(p: &Project) -> Result<Vec<Item>> {
