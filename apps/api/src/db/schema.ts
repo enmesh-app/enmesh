@@ -837,6 +837,7 @@ export const printventoryRecords = pgTable("printventory_records", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [
   primaryKey({ columns: [t.orgId, t.fileId] }),
+  check("printventory_records_format_check", sql`${t.format} IN ('backup', 'json', 'printstash', 'manyfold', 'csv')`),
   index("printventory_batch").on(t.orgId, t.batchId),
 ]);
 

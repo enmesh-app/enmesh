@@ -34,14 +34,16 @@ printventoryRoutes.post("/preview", async c => {
   const { orgId } = c.get("principal");
   const parsed = ImportPreviewSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "Invalid library or paths." }, 400);
-  const { library, paths } = parsed.data;
+  const { library } = parsed.data;
+  const identity = "hashes" in parsed.data ? inArray(files.sha256, parsed.data.hashes) : sql`EXISTS (
+    SELECT 1 FROM jsonb_to_recordset(${JSON.stringify(parsed.data.paths)}::jsonb) AS p(path text, member text)
+    WHERE p.path = ${files.relativePath} AND p.member IS NOT DISTINCT FROM ${files.innerPath}
+  )`;
   const matches = await withOrgTx(orgId, tx => tx.select({
     ...target, imported: sql<boolean>`${records.fileId} IS NOT NULL`,
   }).from(files).leftJoin(records, and(eq(records.orgId, orgId), eq(records.fileId, files.id)))
-    .where(and(eligible(orgId, library), sql`EXISTS (
-      SELECT 1 FROM jsonb_to_recordset(${JSON.stringify(paths)}::jsonb) AS p(path text, member text)
-      WHERE p.path = ${files.relativePath} AND p.member IS NOT DISTINCT FROM ${files.innerPath}
-    )`)));
+    .where(and(eligible(orgId, library), identity)).limit(2001));
+  if (matches.length > 2000) return c.json({ error: "Too many duplicate matches. Narrow the library first." }, 400);
   return c.json(matches);
 });
 

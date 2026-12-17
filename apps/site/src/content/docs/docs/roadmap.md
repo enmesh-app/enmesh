@@ -66,12 +66,13 @@ The [Studio review](https://github.com/enmesh-app/enmesh-studio/issues/63) never
 
 [Check FilaMan stock](/docs/integrations/#import-active-spools-from-filaman) in the Filament Library before you plan a print.
 [FilaMan support](https://github.com/enmesh-app/enmesh/issues/158) needs the Spoolman API plugin. Select **Sync now** to refresh the list.
-Work on [other library imports](https://github.com/enmesh-app/enmesh/issues/165) starts with real exports.
 
 ## Follow a project from download to print
 
 ### Move an existing library
 
+[Preview a PrintStash, Manyfold or CSV catalog](/docs/storage-and-archives/#import-from-printstash-manyfold-or-csv) against the files in your library.
+Check [which fields Hub can import](https://github.com/enmesh-app/enmesh/issues/165) and select the records to keep.
 [Bring your Printventory catalog into Hub](/docs/storage-and-archives/#import-from-printventory) from a database backup or a JSON export.
 [Review saved searches and workshop records](/docs/storage-and-archives/#review-workshop-records) before you link printers or spools.
 [Relink moved files](/docs/storage-and-archives/#relink-a-moved-library) to keep build progress, notes and slice links.

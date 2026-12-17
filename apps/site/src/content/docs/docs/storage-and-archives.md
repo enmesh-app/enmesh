@@ -54,6 +54,44 @@ It excludes remote NAS catalogs, uploads and object storage.
 When you upgrade Hub, upgrade the scanner worker at the same time.
 Older workers cannot scan with the new database index.
 
+## Import from PrintStash, Manyfold or CSV
+
+Connect the folder that holds your models and wait for Hub to scan it.
+You need permission to edit the catalog.
+Hub adds information to files in that library. It leaves the original files in place.
+
+1. Open Libraries > Import catalog.
+2. Choose a catalog file from the formats below.
+3. If the CSV has a header, select **First row contains column names**.
+4. For CSV, match **Relative path** to the file path column. Review the other columns and select **Use these columns**.
+5. Choose the scanned Hub library.
+6. If the Manyfold or CSV paths start in a subfolder, enter its name in **Folder inside the library**.
+7. If **Fields Hub skips** appears, open it to see what Hub leaves out.
+8. Select **Preview matches**. Open **View details** and compare each match with the file you expect.
+9. Select the records you want and choose **Import selected**.
+
+| Catalog | How Hub finds the file |
+| --- | --- |
+| PrintStash v2 metadata JSON | The SHA-256 hash must occur once in each catalog. The file sizes must match. Hub keeps file and model IDs, versions and revision labels. |
+| Manyfold `datapackage.json` | Hub uses the path of each resource in the Manyfold 0.0 profile. Compare the files because a path alone cannot prove a match. |
+| Folder catalog in CSV | Use a comma-separated UTF-8 file with a relative path for each file. If you map size in bytes or SHA-256, Hub compares those values too. |
+
+For example, a package lists `Parts/gear.stl` and Hub shows `Drive/Parts/gear.stl`.
+Enter `Drive` in **Folder inside the library**. If the paths already match, leave it blank.
+For CSV, expand **Details and rights** to map notes, tags, revisions or license information.
+Select **Change columns** to correct a mapping before you import.
+
+The browser reads the catalog. Preview sends only the library ID and paths or hashes to Hub.
+Hub saves the records you select. It keeps the reported license, rights holder and usage rights separate.
+These claims do not change your rights in Hub. The import needs no AI and never updates the other application.
+
+We tested exports from PrintStash 0.17.1, Manyfold 0.154.4 and a folder list from rclone 1.76.1.
+Use the metadata file alone. Hub skips embedded analysis, linked images and printer settings.
+Choose a file up to 128 MiB with up to 50,000 file records.
+CSV rows must have the same number of columns, up to 128.
+Each batch can contain up to 500 records and 4 MiB of data.
+[Undo a batch](#repeat-or-undo-an-import) before you replace its records.
+
 ## Import from Printventory
 
 To bring over stock or service records alone, [review workshop records](#review-workshop-records).
@@ -66,7 +104,7 @@ It leaves the model files in place.
 1. In Printventory, open Tools > Backup/Restore.
 2. Select Create Backup to keep collection names and identify removed models.
 3. If you cannot create a backup, select Export Library to get a JSON file.
-4. In Hub, open Libraries > Import from Printventory.
+4. In Hub, open Libraries > Import catalog.
 5. Choose the backup or JSON file.
 6. Enter the original folder from Printventory, such as `D:\Models`.
 7. Choose the Hub library that contains the same files.
@@ -92,7 +130,7 @@ It never starts a print or deducts material during import.
 
 ### Repeat or undo an import
 
-Hub skips files with existing Printventory records.
+Hub keeps one imported catalog record per file. It skips files that already have one.
 To replace a batch, select Undo under Previous imports and then select Confirm undo.
 This removes the imported records and preserves your Hub edits.
 Preview the new file before you import it.
@@ -102,7 +140,7 @@ Preview the new file before you import it.
 You can import workshop records without a model folder.
 You need permission to edit the catalog and workshop.
 
-1. Open Libraries > Import from Printventory.
+1. Open Libraries > Import catalog.
 2. Choose a database backup or JSON export.
 3. Select Workshop records.
 4. Review each search, quantity, price and service entry.
