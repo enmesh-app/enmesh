@@ -46,16 +46,35 @@ describe("Capture page extractors", () => {
       <div class="js-comment-and-rating"><a href="/en/@other" itemprop="author">Commenter</a>
         <a rel="license" href="${cc}by/4.0/">CC-BY-4.0</a></div>
       <div class="profile-module-box"><a href="/en/@profile">Profile author</a></div>
-      <div class="design-detail-header"><div class="title-for-share translated-text">Case (XL)</div>
-        <div class="person-wrap"><a class="user_link" href="/en/@maker">Maker</a></div></div>
-      <div class="module-box-group"><div class="MuiBox-root"><h3>License</h3>
-        <div><div><a href="${cc}by-nc/4.0/">Creative Commons Attribution-Noncommercial</a></div></div></div>
-        <div class="MuiBox-root"><h3>Ideas for you</h3><div><a href="${cc}by/4.0/">Other</a></div></div>
+      <div class="design-content-v2">
+        <div class="design-detail-header"><div class="title-for-share translated-text">Case (XL)</div>
+          <div class="person-wrap"><a class="user_link" href="/en/@maker">Maker</a></div></div>
+        <div class="module-box-group"><div class="MuiBox-root"><h3>License</h3>
+          <div><div><a href="${cc}by-nc/4.0/">Creative Commons Attribution-Noncommercial</a></div></div></div>
+          <div class="MuiBox-root"><h3>Ideas for you</h3><div><a href="${cc}by/4.0/">Other</a></div></div>
+        </div>
       </div></main>`;
     const page = extractPage(selectorsForPage(new URL("https://makerworld.com/en/models/123")));
     expect(page).toMatchObject({ title: "Case (XL)", creator: "Maker" });
     expect(page.candidates?.creators).toEqual([{ value: "Maker", source: "site_creator" }]);
     expect(inferCaptureLicense(page.licenses!)).toEqual(personal);
+  });
+
+  it("only takes a MakerWorld license from the model that owns the heading", () => {
+    const panel = (code: string) => `<div class="module-box-group"><div class="MuiBox-root">
+      <h3>License</h3><div><a href="${cc}${code}/4.0/">Creative Commons</a></div>
+    </div></div>`;
+    const read = () => extractPage(selectorsForPage(new URL("https://makerworld.com/en/models/123")));
+    document.body.innerHTML = `<main>
+      <div class="design-content-v2">
+        <div class="design-detail-header"><div class="title-for-share">Case</div></div>
+        <div class="tab-anchor"><h3>Ideas for you</h3>${panel("by")}</div>
+      </div>
+      <div class="design-content-v2">${panel("by")}</div>
+    </main>`;
+    expect(inferCaptureLicense(read().licenses!)).toEqual(unknown);
+    document.querySelector(".design-content-v2")!.insertAdjacentHTML("beforeend", panel("by-nc"));
+    expect(inferCaptureLicense(read().licenses!)).toEqual(personal);
   });
 
   it.each(["https://www.printables.com/model/123", "https://makerworld.com/en/models/123"])(

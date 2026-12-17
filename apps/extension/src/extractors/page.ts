@@ -52,12 +52,13 @@ export function extractPage(selectors: PageSelectors): SourcePage {
       '[data-testid="comments"], [data-testid="related-models"], [data-testid$="-card"]:not([data-testid="user-card"])') &&
     visible(item));
   const modelTexts = (selector: string) => modelElements(selector).map(item => item.textContent);
+  const modelTitles = model ? modelElements(model.title) : [];
   const bylines = model ? [
     ...modelTexts(model.creator),
     ...modelTexts('main > [itemprop="author"], main > [rel~="author"]'),
   ] : texts(selectors.creator);
   const titles = metadata([
-    ["site_title", model ? modelTexts(model.title) : texts(selectors.title)],
+    ["site_title", model ? modelTitles.map(item => item.textContent) : texts(selectors.title)],
     ["heading", model ? modelTexts("main > h1") : []],
     ["open_graph_title", [content('meta[property="og:title"]')]],
     ["social_title", [content('meta[name="twitter:title"]')]],
@@ -74,7 +75,9 @@ export function extractPage(selectors: PageSelectors): SourcePage {
     : [...elements(selectors.licenses), ...elements('main [itemprop="license"], main [rel~="license"]')];
   // MakerWorld uses the same panel markup for other sections, including recommendations.
   if (model?.licensePanel) {
+    const owner = modelTitles[0]?.closest(".design-content-v2");
     for (const heading of modelElements(model.licensePanel)) {
+      if (!owner || heading.closest(".design-content-v2") !== owner || heading.closest(".tab-anchor")) continue;
       if (!/^licen[cs]e$/i.test(heading.textContent?.trim() ?? "")) continue;
       const links = heading.nextElementSibling?.querySelectorAll('a[href*="creativecommons.org/"]') ?? [];
       licenseElements.push(...Array.from(links).slice(0, 80).filter(visible));
