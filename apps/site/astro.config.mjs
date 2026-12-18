@@ -63,6 +63,7 @@ export default defineConfig({
           label: "Enmesh Capture",
           items: [
             { label: "Install & Capture a Model", slug: "docs/capture" },
+            { label: "Privacy Policy", slug: "docs/capture/privacy" },
           ],
         },
       ],

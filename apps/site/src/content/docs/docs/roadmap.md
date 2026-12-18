@@ -27,6 +27,12 @@ Track release checks for the [Compose bundle](https://github.com/enmesh-app/enme
 
 ### Capture project files
 
+We plan to add automatic updates through three stores.
+Track the [Chrome Web Store](https://github.com/enmesh-app/enmesh/issues/216),
+[Firefox Add-ons](https://github.com/enmesh-app/enmesh/issues/217) and
+[Microsoft Edge Add-ons](https://github.com/enmesh-app/enmesh/issues/218) listings.
+Until each listing goes live, use the [signed Firefox download or Chromium ZIP](/docs/capture/#install-the-extension).
+
 [Select several files](/docs/capture/#save-several-files-together) for one Model Set.
 You can retry failed transfers without copying the other files again.
 Both Hub and Capture need [multi-file support](https://github.com/enmesh-app/enmesh/issues/175).

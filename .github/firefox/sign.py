@@ -57,29 +57,31 @@ def submit(url, fields):
     return json.load(request(url, bytes(body), {"Content-Type": "multipart/form-data; boundary=" + boundary}))
 
 
-def version_info(version, allow_new):
+def version_info(version, allow_new, *, channel="unlisted", package=UNSIGNED, source=SOURCE):
     url = VERSIONS + version + "/"
     try:
         info = json.load(request(url))
     except HTTPError as error:
         if error.code != 404 or not allow_new:
             raise
-        upload = submit(API + "upload/", {"channel": "unlisted", "upload": UNSIGNED})
+        upload = submit(API + "upload/", {"channel": channel, "upload": package})
         while not upload["processed"]:
             time.sleep(5)
             upload = json.load(request(API + "upload/" + upload["uuid"] + "/"))
         if not upload["valid"]:
             raise ValueError("Mozilla rejected the upload. See Developer Hub for details.")
-        info = submit(VERSIONS, {"upload": upload["uuid"], "source": SOURCE})
+        info = submit(VERSIONS, {"upload": upload["uuid"], "source": source})
 
     for _ in range(40):
-        if info["channel"] != "unlisted" or info["version"] != version or info.get("is_disabled"):
+        if info["channel"] != channel or info["version"] != version or info.get("is_disabled"):
             raise ValueError("Unexpected or disabled Mozilla version")
         file = info["file"]
         if file["status"] == "public":
             return file
         if file["status"] != "unreviewed":
             raise ValueError("Mozilla did not approve this version")
+        if channel == "listed":
+            return file
         time.sleep(15)
         info = json.load(request(url))
     raise TimeoutError("Review pending. Rerun the job after Mozilla approves the version.")
