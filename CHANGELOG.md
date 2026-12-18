@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.15](https://github.com/enmesh-app/enmesh/compare/v0.1.14...v0.1.15) (2026-12-18)
+
+
+### Features
+
+* **capture:** prepare verified Chrome, Firefox and Edge store releases ([#219](https://github.com/enmesh-app/enmesh/issues/219)) ([a5ee0ff](https://github.com/enmesh-app/enmesh/commit/a5ee0ff65895193fba793241d7c2d319c2ab3945))
+
+
+### Documentation
+
+* **capture:** mark v0.1.14 on the roadmap and in the Patreon guide ([#214](https://github.com/enmesh-app/enmesh/issues/214)) ([31701c8](https://github.com/enmesh-app/enmesh/commit/31701c87d2bbb522b5130682728f5d20ac76180e))
+
 ## [0.1.14](https://github.com/enmesh-app/enmesh/compare/v0.1.13...v0.1.14) (2026-12-17)
 
 
