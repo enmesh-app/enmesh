@@ -1,0 +1,145 @@
+name: Capture store updates
+on:
+  workflow_run:
+    workflows: ["Release & Publish Images"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_run:
+        description: Successful release run ID on main
+        type: string
+        required: true
+      target:
+        description: Verify only or retry one store after checking its dashboard
+        type: choice
+        options: [verify, chrome, firefox, edge]
+        default: verify
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: capture-stores
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: >-
+      github.repository == 'enmesh-app/enmesh' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      ((vars.CHROME_STORE_CONFIG != '' || vars.FIREFOX_LISTED == 'true' || vars.EDGE_PRODUCT_ID != '') &&
+      github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/stores
+      - id: package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.release_run || github.event.workflow_run.id }}
+        run: python3 -I .github/stores/verify.py
+
+  chrome:
+    needs: check
+    if: >-
+      needs.check.outputs.version != '' && vars.CHROME_STORE_CONFIG != '' &&
+      (github.event_name == 'workflow_run' || inputs.target == 'chrome')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/stores
+      - name: Download the verified release file
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          SHA256: ${{ needs.check.outputs.sha256 }}
+        run: |
+          gh release download "v$VERSION" --pattern Enmesh-Capture-Chromium.zip
+          echo "$SHA256  Enmesh-Capture-Chromium.zip" | sha256sum --check
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        id: token
+        with:
+          workload_identity_provider: ${{ fromJSON(vars.CHROME_STORE_CONFIG).provider }}
+          service_account: ${{ fromJSON(vars.CHROME_STORE_CONFIG).serviceAccount }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Submit the verified ZIP for Google review
+        env:
+          CHROME_TOKEN: ${{ steps.token.outputs.access_token }}
+          PUBLISHER: ${{ fromJSON(vars.CHROME_STORE_CONFIG).publisher }}
+          ITEM: ${{ fromJSON(vars.CHROME_STORE_CONFIG).item }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: python3 -I .github/stores/chrome.py
+
+  edge:
+    needs: check
+    if: >-
+      needs.check.outputs.version != '' && vars.EDGE_PRODUCT_ID != '' &&
+      (github.event_name == 'workflow_run' || inputs.target == 'edge')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: edge-publishing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/stores
+      - name: Download the verified release file
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          SHA256: ${{ needs.check.outputs.sha256 }}
+        run: |
+          gh release download "v$VERSION" --pattern Enmesh-Capture-Chromium.zip
+          echo "$SHA256  Enmesh-Capture-Chromium.zip" | sha256sum --check
+      - name: Submit for Edge certification
+        env:
+          EDGE_PRODUCT_ID: ${{ vars.EDGE_PRODUCT_ID }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+        run: python3 -B .github/stores/edge.py
+
+  firefox:
+    needs: check
+    if: >-
+      needs.check.outputs.version != '' && vars.FIREFOX_LISTED == 'true' &&
+      (github.event_name == 'workflow_run' || inputs.target == 'firefox')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: firefox-signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/firefox
+      - name: Get the matching Firefox build and reviewer source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.release_run || github.event.workflow_run.id }}
+        run: |
+          gh run download "$RUN_ID" --name firefox-submission
+          if ! /usr/bin/python3 -I -c 'import jwt'; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends python3-jwt
+          fi
+      - name: Submit for Mozilla review
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: /usr/bin/python3 -B .github/firefox/publish_listed.py "$VERSION"

@@ -9,6 +9,7 @@ A Model Set keeps the files together with the source and the details you supply.
 ## Install the extension
 
 Start with a [Hub workspace](/docs/getting-started/).
+Read [what Capture can access](/docs/capture/privacy/) before you connect a browser.
 
 ### Firefox 142 or later
 
@@ -36,6 +37,13 @@ If Capture disappears, install the signed file again.
 Keep the folder in place.
 For an upgrade, replace its contents with the new package and select Reload on the extension card.
 If Capture disappears, load the folder again.
+
+### Switch installation methods
+
+When you switch to a store install, disable the old copy first.
+If the new copy asks for a workspace, pair it with a new Capture key.
+Check that you can open a saved model in Hub before you remove the old copy.
+If you created a new key for the new copy, revoke the old key. Your models stay in Hub.
 
 ## Connect to Hub
 

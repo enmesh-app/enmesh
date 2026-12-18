@@ -67,6 +67,9 @@ You can enter details and capture a model without a decision model.
 
 ## For agents and contributors
 
+Use the [store release guide](../../.github/stores/README.md) for Chrome, Firefox and Edge.
+Read the [privacy policy](https://enmesh.app/docs/capture/privacy/) before preparing a listing.
+
 [Repository instructions](../../AGENTS.md) · [Build guide](BUILD.md) · [Markdown guide](https://enmesh.app/docs/capture/index.md) · [Release workflow](../../.github/workflows/firefox.yml)
 
 - [Page extractors](src/extractors/) read source details and file links.
