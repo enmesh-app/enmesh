@@ -6,6 +6,37 @@ description: Follow work on Hub, Capture, and Studio. Find the releases and guid
 The [Enmesh Suite Roadmap](https://github.com/orgs/enmesh-app/projects/1) shows planned work, work in progress, and completed issues.
 For a specific feature, open its issue to see the scope and follow the discussion.
 
+## Planned · Run a personal workshop
+
+You leave a print in progress. When you come back, the printer is idle.
+Did the plate finish, fail or stop halfway?
+The [next phase, M6](https://github.com/enmesh-app/enmesh/issues/222), starts with that question.
+
+Hub already tracks [print attempts](/docs/print-queue/) and [build progress](/docs/capture/#resume-a-build).
+We plan to bring the printer, plate and build together on one screen.
+The view will show the last known result, what remains uncertain and the next action.
+If the only evidence is an idle printer, the plate stays open.
+
+### First, see what needs attention
+
+- [Check your printers](https://github.com/enmesh-app/enmesh/issues/223) from a phone or workbench. See which readings are current and open the choices behind a build.
+- [Choose your alerts](https://github.com/enmesh-app/enmesh/issues/224). Open the exact job from a warning. Private cameras and time-lapse videos will be optional.
+
+### Prepare and run the next print
+
+- [Match a plate to a printer](https://github.com/enmesh-app/enmesh/issues/225). Reuse a good setup, compare available printers and review the slice before you print.
+- [Choose printer controls](https://github.com/enmesh-app/enmesh/issues/226) for each machine. See which actions it supports and whether it received your last request.
+- [Check loaded spools](https://github.com/enmesh-app/enmesh/issues/227) against the whole plate. Account for color changes, waste and retries.
+
+### Keep the workshop ready
+
+- [Compare print history and plan maintenance](https://github.com/enmesh-app/enmesh/issues/228). Find the settings that worked last time and see which machines need service.
+- [Bring in records and automate routine tasks](https://github.com/enmesh-app/enmesh/issues/229). Set reminders for a cool bed or low stock.
+
+These plans put one maker with a few printers first.
+Core tasks must work with AI off. Printer control stays opt-in.
+[Shared facilities, print farms and commercial tools](https://github.com/enmesh-app/enmesh/issues/230) come last, outside M6.
+
 ## Find features in your version
 
 A change can reach the main branch before it appears in a release.
@@ -50,11 +81,11 @@ The same release fixes how Capture reads model titles, creators and licenses on 
 The [Hub trial](https://github.com/enmesh-app/enmesh/issues/188) checked file IDs, dimensions and a question about fit.
 You can keep workspace AI off.
 
-## Next phase · From library to repeatable builds
+## M5 · From library to repeatable builds
 
 You left a 20-plate build halfway through plate 10.
 A month later, you want to finish it and start a second version.
-M5 focuses on reusing the plan without losing your decisions or counting the same parts twice.
+M5 lets you reuse the plan and keep your decisions. Hub counts each part once.
 The guides below cover changes on the main branch. Look for the controls in your installed version.
 
 ### Turn a file list into a plan
