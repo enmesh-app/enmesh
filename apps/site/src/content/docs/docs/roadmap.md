@@ -12,6 +12,12 @@ A change can reach the main branch before it appears in a release.
 Compare your installed version with the [Hub and Capture releases](https://github.com/enmesh-app/enmesh/releases) or [Studio releases](https://github.com/enmesh-app/enmesh-studio/releases).
 Hub and Studio have separate release schedules.
 
+### Switch between Hub and Studio
+
+The [suite switcher](https://github.com/enmesh-app/enmesh/issues/220) adds a link to the other app in each header.
+It opens a new tab so you can browse the library while you work on a design.
+Track both releases in the issue. Each app still works on its own.
+
 ### Set up the workshop
 
 Run [Hub](/docs/getting-started/) and [Studio](/docs/studio/) together or on separate servers.
