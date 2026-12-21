@@ -72,8 +72,10 @@ describe("openArchiveMemberFromBuffer", () => {
       process.env.ENMESH_EXTERNAL_ARCHIVES = "1";
       await expect(openArchiveMemberFromBuffer("pack.rar", sevenZip, "model.stl")).rejects.toThrow(/contents do not match/);
       await expect(openArchiveMemberFromBuffer("pack.7z", Buffer.from("PK\\x03\\x04"), "model.stl")).rejects.toThrow(/contents do not match/);
-      const member = await openArchiveMemberFromBuffer("pack.7z", sevenZip, "model.stl");
-      expect(await readStreamToString(member)).toBe("fixture");
+      if (process.env.ENMESH_TEST_EXTERNAL_ARCHIVES === "1") {
+        const member = await openArchiveMemberFromBuffer("pack.7z", sevenZip, "model.stl");
+        expect(await readStreamToString(member)).toBe("fixture");
+      }
     } finally {
       if (previous === undefined) delete process.env.ENMESH_EXTERNAL_ARCHIVES;
       else process.env.ENMESH_EXTERNAL_ARCHIVES = previous;

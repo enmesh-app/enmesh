@@ -27,6 +27,15 @@ use crate::config::WorkerConfig;
 use crate::handlers::dispatch_job;
 use crate::queue::{claim_next_job, complete_job, fail_job};
 
+fn has_foreground(image: &image::RgbImage) -> bool {
+    // Each row of the studio gradient has one color. Compare within a row
+    // so a perfectly valid WebP with only the backdrop fails the smoke test.
+    image.rows().any(|mut row| {
+        let first = row.next();
+        row.any(|pixel| Some(pixel) != first)
+    })
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("self-test")) {
@@ -76,11 +85,7 @@ async fn main() -> Result<()> {
             "render self-test failed"
         );
         let image = image::load_from_memory(&webp)?.to_rgb8();
-        let first = *image.get_pixel(0, 0);
-        anyhow::ensure!(
-            image.pixels().any(|pixel| *pixel != first),
-            "empty render self-test"
-        );
+        anyhow::ensure!(has_foreground(&image), "empty render self-test");
         println!("geometry and WebP render ok");
         return Ok(());
     }

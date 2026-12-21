@@ -342,6 +342,14 @@ fn inspects_and_reads_rar5_archive_in_place() {
 }
 
 #[test]
+fn render_check_rejects_the_studio_gradient_without_geometry() {
+    let webp = crate::geometry::render::render_mesh_thumbnail_webp(&[], 128).unwrap();
+    let image = image::load_from_memory(&webp).unwrap().to_rgb8();
+    assert_ne!(image.get_pixel(0, 0), image.get_pixel(0, 127));
+    assert!(!crate::has_foreground(&image));
+}
+
+#[test]
 fn compressed_rar_uses_an_explicit_helper_opt_in() {
     assert!(!super::archive::external_archive_enabled(None));
     assert!(!super::archive::external_archive_enabled(Some("true")));
