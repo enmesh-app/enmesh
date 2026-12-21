@@ -99,7 +99,7 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("plate plan isolati
     await pool.end();
   });
 
-  it("blocks new assignments and keeps a reviewed plate available after service", async () => {
+  it("blocks new assignments and keeps a reviewed plate available during and after service", async () => {
     const pause = (paused: boolean) => app.request("/api/v1/workshop/maintenance/printers/" + printerA + "/pause", {
       method: "PUT", headers: { "Remote-Email": ownerEmail, "X-Enmesh-Org-Id": org, "Content-Type": "application/json" },
       body: JSON.stringify({ paused }),
@@ -107,6 +107,7 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("plate plan isolati
     expect((await pause(true)).status).toBe(200);
     const [a, b] = (await board()).items;
     expect(a!.reasons).toContain("New assignments are paused for maintenance.");
+    expect(a!.reviewed).toBe(true);
     expect(b!.reviewed).toBe(true);
     const next = plan(printerA, 2, spoolA);
     const assign = () => request("", { queueId: queueB, version: b!.version, plan: next, review: evidence(next) }, "PUT");

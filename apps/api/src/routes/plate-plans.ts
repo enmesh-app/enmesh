@@ -92,9 +92,6 @@ export async function inspectPlateInputs(tx: Tx, orgId: string, rows: Candidate[
         else if (evidence && !isDeepStrictEqual(fallback, evidence.spools[0])) reasons.push("Queue spool changed.");
       }
       if (plan.printerId && !current.profile) reasons.push("Printer unavailable.");
-      if (!reviewingResult && machines.some(p => p.id === plan.printerId && p.paused)) {
-        reasons.push("New assignments are paused for maintenance.");
-      }
       if (["repair", "off", "stored"].includes(current.profile?.mode ?? "")) reasons.push("Choose an available printer.");
       for (const slot of plan.slots) {
         const spool = current.spools.find(s => s.id === slot.filamentId);
@@ -114,7 +111,13 @@ export async function inspectPlateInputs(tx: Tx, orgId: string, rows: Candidate[
       }
     }
     const plateName = source && plateChoices(source).find(p => p.index === plan.plateIndex)?.name;
-    return { current, reasons, filename: source?.filename ?? null, plateName: plateName ?? "Unknown plate" };
+    // A service pause blocks a new assignment without invalidating the
+    // evidence needed to review a print that has already finished.
+    const reviewed = !!evidence && !reasons.length;
+    if (!reviewingResult && machines.some(p => p.id === plan.printerId && p.paused)) {
+      reasons.push("New assignments are paused for maintenance.");
+    }
+    return { current, reasons, reviewed, filename: source?.filename ?? null, plateName: plateName ?? "Unknown plate" };
   };
 }
 
@@ -127,9 +130,9 @@ plateRoutes.get("/", async c => {
     if (!rows.length) return { items: [], presets: saved };
     const check = await inspectPlateInputs(tx, orgId, rows);
     const items: PlateRecord[] = rows.map(row => {
-      const { reasons, filename, plateName } = check(row);
+      const { reasons, reviewed, filename, plateName } = check(row);
       const { id, version, queueId, plan } = row;
-      return { id, version, queueId, plan, filename, plateName, reasons, reviewed: !!row.evidence && !reasons.length };
+      return { id, version, queueId, plan, filename, plateName, reasons, reviewed };
     });
     return { items, presets: saved };
   });
