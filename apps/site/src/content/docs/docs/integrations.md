@@ -129,6 +129,17 @@ Open [Workshop](/docs/print-queue/#find-your-place-in-the-workshop) to review re
 Status reads do not send print commands or change queue items. See section 9 for optional direct printing.
 You can still use the manual queue and Printbuddy without a connection.
 
+### Set up workshop alerts and cameras
+
+Hub records print events with no extra services.
+After you close the browser during a print, you can still [review an alert in Workshop](/docs/print-queue/#check-an-alert).
+
+- For runout alerts, set `ENMESH_FILAMENT_SENSORS` on the server. Use the exact sensor name from Klipper. A pause alone does not indicate runout.
+- For a private camera, set `ENMESH_CAMERA_SOURCES` on the server. Use a snapshot address on your private network. Keep that address out of shared links.
+- For browser push, configure Web Push keys. For email, messaging or webhooks, connect your own HTTPS relay. Each user chooses whether to receive alerts.
+
+See the [server setup guide](https://github.com/enmesh-app/enmesh/blob/main/docs/workshop-alerts.md) for examples and limits.
+
 ### Approve a printer on the Hub server
 
 1. Open Print Queue and select Connect printer.

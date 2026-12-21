@@ -313,6 +313,62 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     expect(dupInit.status).toBe(409);
   });
 
+  it("opens the exact print from a private alert and leaves it unresolved on acknowledgement", async () => {
+    const { printerJobs } = await import("../db/index.js");
+    const { recordPrinterEvents } = await import("../jobs/printer-alerts.js");
+    const orgId = orgAId;
+    const call = (path: string, key = orgAFullKey, method = "GET", body?: object) =>
+      app.request("/api/v1/workshop" + path, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined });
+    const settings = { defaults: { events: ["offline"], channels: [] }, rules: [], quiet: null };
+    const save = (data: object, key = orgAFullKey) => call("/alerts/settings", key, "PUT", data);
+    expect((await save(settings, orgAReadKey)).status).toBe(403);
+    expect((await save({ ...settings, quiet: { start: "22:00", end: "06:00", timeZone: "bad/zone" } })).status).toBe(400);
+    expect((await save(settings)).status).toBe(200);
+    const { id, jobId } = await withOrgTx(orgId, async tx => {
+      const [machine] = await tx.insert(workspacePrinters).values({ orgId, name: "Finch", kind: "moonraker",
+        origin: "https://fixture.example.org" }).returning();
+      const printer = machine!;
+      const now = new Date();
+      const filename = "pin.gcode";
+      const jobs = await tx.insert(printerJobs).values(["old", "latest"].map(deviceKey => ({
+        orgId, printerId: printer.id, deviceKey, filename, state: "uncertain" as const, startedAt: now, lastSeenAt: now,
+      }))).returning();
+      const jobId = jobs[0]!.id;
+      const status = { state: "printing" as const, filename };
+      await recordPrinterEvents(tx, { ...printer, setup: {} }, { activeJobId: jobId, status, lastGood: status },
+        { state: "offline" }, jobId, [], now);
+      return { id: printer.id, jobId };
+    });
+    try {
+      const inbox = await (await call("/alerts", orgAReadKey)).json() as import("@enmesh/shared").WorkshopAlerts;
+      expect(inbox).toMatchObject({ settings, incidents: [{ kind: "offline", events: [{ jobId, printerId: id, name: "Finch" }] }] });
+      const alert = "/alerts/" + inbox.incidents[0]!.id;
+      const timeline = "/printers/" + id + "/timeline";
+      const exact = "/printers/" + id + "/jobs/" + jobId;
+      expect((await call(alert, orgBFullKey)).status).toBe(404);
+      expect((await call(exact, orgBFullKey)).status).toBe(404);
+      expect((await call(exact.replace(id, crypto.randomUUID()))).status).toBe(404);
+      expect(await (await call(timeline, orgBFullKey)).json()).toEqual({ items: [] });
+      expect(await (await call(timeline)).json()).toMatchObject({ items: [{ kind: "offline", jobId }] });
+      const act = (action: string, key = orgAFullKey) => call(alert, key, "POST", { action });
+      expect((await act("mute", orgAReadKey)).status).toBe(403);
+      expect((await act("mute", orgBFullKey)).status).toBe(404);
+      expect((await act("mute")).status).toBe(200);
+      expect(await (await call(alert)).json()).toMatchObject({ mutedUntil: expect.any(String) });
+      expect((await act("unmute")).status).toBe(200);
+      expect((await act("acknowledge")).status).toBe(200);
+      expect(await (await call("/alerts")).json()).toMatchObject({ incidents: [] });
+      expect(await (await call(alert)).json()).toMatchObject({ acknowledgedAt: expect.any(String), mutedUntil: null });
+      expect(await (await call(exact, orgAReadKey)).json()).toMatchObject({ id: jobId, state: "uncertain", reviewedAt: null });
+    } finally {
+      await withOrgTx(orgId, async tx => {
+        await tx.delete(workspacePrinters).where(eq(workspacePrinters.id, id));
+        await tx.execute(sql`DELETE FROM printer_alert_settings WHERE org_id = ${orgId}::uuid`);
+      });
+    }
+  });
+
   it("keeps plate 10 open after a lost reading and counts only one confirmed result across retries", async () => {
     const { printerJobs, printerObservations } = await import("../db/index.js");
     const orgId = orgAId;

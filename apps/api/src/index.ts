@@ -6,6 +6,8 @@ import { runMigrations } from "./db/migrate.js";
 import { liveEventBus } from "./jobs/queue.js";
 import { startWorkspaceCaptionQueue } from "./jobs/workspace-captions.js";
 import { startPrinterObservationQueue } from "./jobs/printer-observations.js";
+import { startCameraQueue } from "./jobs/workshop-cameras.js";
+import { startAlertDeliveryQueue } from "./jobs/alert-delivery.js";
 
 async function main() {
   await fs.mkdir(config.dataDir, { recursive: true });
@@ -20,6 +22,8 @@ async function main() {
   await liveEventBus.start();
   startWorkspaceCaptionQueue();
   startPrinterObservationQueue();
+  startCameraQueue();
+  startAlertDeliveryQueue();
 
   const app = createApp();
   serve(

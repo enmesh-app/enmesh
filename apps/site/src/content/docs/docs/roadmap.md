@@ -20,7 +20,7 @@ If a printer loses contact mid-print, Hub keeps the result open until you review
 ### First, see what needs attention
 
 - [Find a printer](https://github.com/enmesh-app/enmesh/issues/223) by location, nozzle, material or project. Save views for active builds, experiments and repairs.
-- [Choose your alerts](https://github.com/enmesh-app/enmesh/issues/224). Mute reminders for printers in storage. If an active printer drops offline, get a warning for that job. Private cameras and time-lapse videos will be optional.
+- [Choose your alerts](https://github.com/enmesh-app/enmesh/issues/224) by printer or group. Open the affected print from a [shared outage alert](/docs/print-queue/#check-an-alert). Private cameras and time-lapse playback are optional.
 
 ### Prepare and run the next print
 

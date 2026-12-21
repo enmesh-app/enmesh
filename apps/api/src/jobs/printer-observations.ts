@@ -1,15 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { PrinterStatus, PrinterHistoryEntry } from "@enmesh/shared";
+import type { PrinterStatus, PrinterHistoryEntry, WorkshopProfile } from "@enmesh/shared";
 import { db, organizations, withOrgTx } from "../db/index.js";
 import { allowedPrinterOrigins, printerAdapters } from "../integrations/printers.js";
 import { approvedBambu } from "../integrations/lan.js";
 import { savedKey } from "../routes/printers.js";
+import { recordPrinterEvents, trustworthy, type JobEnding } from "./printer-alerts.js";
 
 type DuePrinter = {
   id: string; orgId: string; origin: string; kind: "moonraker" | "prusalink" | "bambu";
   username: string | null; serial: string | null; encryptedKey: string | null;
-  lease: string; setup: Record<string, unknown>;
+  lease: string; setup: WorkshopProfile; name: string;
 };
 type Observation = {
   activeJobId: string | null; lastGoodAt: Date | null; lastGood: PrinterStatus | null; status: PrinterStatus | null;
@@ -18,10 +19,6 @@ type Observation = {
 const intervalMs = 30_000;
 let stopping = false;
 let running = false;
-
-function trustworthy(status: PrinterStatus): boolean {
-  return !["blocked", "unauthorized", "unavailable", "offline", "key_unreadable", "starting"].includes(status.state);
-}
 
 function safeHistory(entry: PrinterHistoryEntry): boolean {
   return Boolean(entry.jobId && Number.isFinite(Date.parse(entry.startedAt)) &&
@@ -63,7 +60,7 @@ async function claim(orgId: string, limit: number): Promise<DuePrinter[]> {
         lease = gen_random_uuid(), next_poll_at = now() + interval '90 seconds'
       FROM due, workspace_printers p
       WHERE o.printer_id = due.printer_id AND p.id = o.printer_id
-      RETURNING p.id, p.org_id AS "orgId", p.origin, p.kind, p.username, p.serial,
+      RETURNING p.id, p.org_id AS "orgId", p.name, p.origin, p.kind, p.username, p.serial,
         p.encrypted_key AS "encryptedKey", o.lease, p.workshop AS setup
     `);
     return rows;
@@ -75,7 +72,7 @@ async function pollOne(row: DuePrinter) {
     : allowedPrinterOrigins(row.orgId).includes(row.origin);
   const key = row.encryptedKey ? savedKey(row) : undefined;
   const adapter = printerAdapters[row.kind];
-  const connection = { orgId: row.orgId, origin: row.origin, apiKey: key,
+  const connection = { orgId: row.orgId, printerId: row.id, origin: row.origin, apiKey: key,
     username: row.username ?? undefined, serial: row.serial ?? undefined };
   const requestStartedAt = Date.now();
   const status: PrinterStatus = !allowed ? { state: "blocked" }
@@ -135,6 +132,7 @@ async function pollOne(row: DuePrinter) {
         && Date.parse(entry.startedAt) <= requestStartedAt && Date.parse(entry.endedAt) >= requestStartedAt
         && Date.parse(entry.endedAt) <= observedAt.getTime()) : [];
     let finishedBetweenReads = endings.length === 1 ? endings[0] : undefined;
+    const observedEndings: JobEnding[] = [];
     for (const entry of history) {
       const deviceKey = "native:" + entry.jobId + ":" + entry.startedAt;
       // An in-progress history record can outlive the connection or disagree with the device.
@@ -142,7 +140,7 @@ async function pollOne(row: DuePrinter) {
       const seen = deviceKey === currentNativeKey || entry === finishedBetweenReads;
       const state = entry.state === "interrupted" || (live && deviceKey !== currentNativeKey)
         ? "uncertain" : live ? status.state : entry.state;
-      const { rows: matched } = await tx.execute<{ id: string }>(sql`
+      const { rows: matched } = await tx.execute<{ id: string; state: string; live: boolean }>(sql`
         INSERT INTO printer_jobs (org_id, printer_id, device_key, filename, state,
           started_at, last_seen_at, ended_at, setup, observed_live)
         VALUES (${row.orgId}::uuid, ${row.id}::uuid, ${deviceKey}, ${entry.filename},
@@ -163,8 +161,12 @@ async function pollOne(row: DuePrinter) {
           OR (printer_jobs.state NOT IN ('complete','cancelled','error')
             AND printer_jobs.state IS DISTINCT FROM EXCLUDED.state)
           OR (printer_jobs.ended_at IS NULL AND EXCLUDED.ended_at IS NOT NULL)
-        RETURNING id
+        RETURNING id, state, observed_live AS live
       `);
+      const job = matched[0];
+      if (job?.live && (job.state === "complete" || job.state === "cancelled" || job.state === "error")) {
+        observedEndings.push({ state: job.state, jobId: job.id, filename: entry.filename });
+      }
       if (activeJobId === matched[0]?.id && ["complete", "cancelled", "error"].includes(state)) {
         // History was read after status. Do not create a new provisional job
         // from a now-superseded reading of the print that just ended.
@@ -231,7 +233,10 @@ async function pollOne(row: DuePrinter) {
           AND state IN ('printing', 'paused')`);
       if (trustworthy(status)) activeJobId = null;
     }
-    const json = JSON.stringify(finishedBetweenReads ? { state: finishedBetweenReads.state } : status);
+    const effective: PrinterStatus = finishedBetweenReads && finishedBetweenReads.state !== "interrupted"
+      ? { state: finishedBetweenReads.state } : status;
+    await recordPrinterEvents(tx, row, prior, effective, activeJobId, observedEndings, observedAt);
+    const json = JSON.stringify(effective);
     await tx.execute(sql`
       UPDATE printer_observations SET status = ${json}::jsonb,
         polled_at = ${observedAt}, active_job_id = ${activeJobId}::uuid,

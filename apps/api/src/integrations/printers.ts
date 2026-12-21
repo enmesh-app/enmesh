@@ -8,6 +8,7 @@ export { allowedPrinterOrigins } from "./lan.js";
 
 export interface PrinterConnection {
   orgId: string;
+  printerId?: string;
   origin: string;
   apiKey?: string;
   username?: string;
@@ -22,6 +23,17 @@ export interface PrinterAdapter {
 
 const query = "/printer/objects/query?webhooks=state&print_stats=state,filename,info&virtual_sdcard=progress&extruder=temperature&heater_bed=temperature";
 const finite = z.number().finite();
+const sensorList = z.array(z.object({
+  orgId: z.uuid(), printerId: z.uuid(), sensor: z.string().regex(/^filament_(switch|motion)_sensor [a-zA-Z0-9_-]{1,64}$/),
+}));
+function sensorName(orgId: string, printerId?: string) {
+  if (!printerId || !process.env.ENMESH_FILAMENT_SENSORS) return;
+  try {
+    return sensorList.parse(JSON.parse(process.env.ENMESH_FILAMENT_SENSORS))
+      .find(item => item.orgId === orgId && item.printerId === printerId)?.sensor;
+  } catch { return; }
+}
+const emptySensor = z.object({ enabled: z.literal(true), filament_detected: z.literal(false) });
 const responseSchema = z.object({
   result: z.object({
     status: z.object({
@@ -73,10 +85,16 @@ const historyState = {
 
 const moonraker: PrinterAdapter = {
   dispatch: moonrakerDispatch,
-  async status({ orgId, origin, apiKey }, forDispatch = false) {
-    const reply = await readLan(orgId, origin, query, apiKey ? { "X-Api-Key": apiKey } : {});
+  async status({ orgId, origin, apiKey, printerId }, forDispatch = false) {
+    const sensor = !forDispatch && sensorName(orgId, printerId);
+    const path = sensor ? query + "&" + encodeURIComponent(sensor) + "=enabled,filament_detected" : query;
+    const reply = await readLan(orgId, origin, path, apiKey ? { "X-Api-Key": apiKey } : {});
     if (!reply.ok) return { state: reply.state };
     const reading = parseStatus(reply.body, forDispatch);
+    if (sensor && (reading.state === "printing" || reading.state === "paused")) {
+      const schema = z.object({ result: z.object({ status: z.object({ [sensor]: emptySensor }) }) });
+      if (schema.safeParse(reply.body).success) reading.runout = true;
+    }
     if (apiKey && reading.filename?.includes(apiKey)) delete reading.filename;
     return reading;
   },

@@ -144,6 +144,7 @@ export type PrinterStatus = {
   bedC?: number;
   remainingSeconds?: number;
   jobId?: string;
+  runout?: boolean;
 };
 
 export type PrinterHistoryEntry = {

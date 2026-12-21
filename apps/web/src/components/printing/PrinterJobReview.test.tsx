@@ -2,12 +2,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkshopJob, WorkshopPrinter } from "@enmesh/shared";
-import { api, type QueueItemDto } from "../../lib/api.js";
+import { api, apiFetch, type QueueItemDto } from "../../lib/api.js";
 import { PrinterJobReview } from "./PrinterJobReview.js";
 
 vi.mock("../../lib/api.js", () => ({
+  apiFetch: vi.fn(),
   api: { printerJobs: vi.fn(), reviewPrinterJob: vi.fn() },
 }));
+vi.mock("./WorkshopCamera.js", () => ({ WorkshopCamera: () => null }));
 
 const printer = { id: "printer-1", name: "Voron", kind: "moonraker",
   profile: { nickname: "Voron B", nozzle: "0.6", firmware: "Klipper" } } as WorkshopPrinter;
@@ -31,6 +33,7 @@ describe("printer job review", () => {
     vi.clearAllMocks();
     vi.mocked(api.printerJobs).mockResolvedValue({ items: [job], hasMore: false });
     vi.mocked(api.reviewPrinterJob).mockResolvedValue({ id: job.id });
+    vi.mocked(apiFetch).mockResolvedValue({ items: [] });
   });
 
   it("requires explicit confirmation and never chooses a queue item by filename", async () => {
@@ -60,5 +63,17 @@ describe("printer job review", () => {
     expect(await screen.findAllByText("plate10.gcode")).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Review result" })).toHaveLength(2);
     expect(api.reviewPrinterJob).not.toHaveBeenCalled();
+  });
+
+  it("opens a linked job by its exact ID even when it is older than the history page", async () => {
+    const linked = { ...job, id: "old-job", filename: "plate10.gcode" };
+    vi.mocked(apiFetch).mockImplementation(async path => path === "/api/v1/workshop/printers/printer-1/jobs/old-job"
+      ? linked as never : { items: [] } as never);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><PrinterJobReview orgId="workshop" printer={printer}
+      queue={queue} canWrite={false} focusJobId="old-job" onClose={vi.fn()} onBuild={vi.fn()} /></QueryClientProvider>);
+    expect(await screen.findByText("Linked print")).toBeVisible();
+    expect(await screen.findByText("plate10.gcode")).toBeVisible();
+    expect(apiFetch).toHaveBeenCalledWith("/api/v1/workshop/printers/printer-1/jobs/old-job");
   });
 });

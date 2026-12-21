@@ -2,12 +2,14 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from "@enmesh/ui";
 import type { ReviewPrinterJob, WorkshopJob, WorkshopPrinter } from "@enmesh/shared";
-import { api, type QueueItemDto } from "../../lib/api.js";
+import { api, apiFetch, type QueueItemDto } from "../../lib/api.js";
 import { PrintSelect } from "./PrintControls.js";
 import { queueItemName } from "./checklist.js";
+import { WorkshopAlertsTimeline } from "./WorkshopAlertsTimeline.js";
+import { WorkshopCamera } from "./WorkshopCamera.js";
 
-export function PrinterJobReview({ orgId, printer, queue, canWrite, onClose, onBuild }: {
-  orgId: string; printer: WorkshopPrinter; queue: QueueItemDto[]; canWrite: boolean;
+export function PrinterJobReview({ orgId, printer, queue, canWrite, canManage = false, focusJobId, onClose, onBuild }: {
+  orgId: string; printer: WorkshopPrinter; queue: QueueItemDto[]; canWrite: boolean; canManage?: boolean; focusJobId?: string;
   onClose: () => void; onBuild: (modelSetId: string, buildId: string, name: string) => void;
 }) {
   const client = useQueryClient();
@@ -16,6 +18,10 @@ export function PrinterJobReview({ orgId, printer, queue, canWrite, onClose, onB
   const [queueId, setQueueId] = useState("none");
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<ReviewPrinterJob["outcome"] | null>(null);
+  const [activeJobId, setActiveJobId] = useState(focusJobId);
+  const exact = useQuery({ queryKey: ["printer-job", orgId, printer.id, activeJobId],
+    queryFn: () => apiFetch<WorkshopJob>(`/api/v1/workshop/printers/${encodeURIComponent(printer.id)}/jobs/${encodeURIComponent(activeJobId!)}`),
+    enabled: Boolean(activeJobId), retry: false });
   const jobs = useQuery({
     queryKey: ["printer-jobs", orgId, printer.id, limit],
     queryFn: async () => {
@@ -44,6 +50,7 @@ export function PrinterJobReview({ orgId, printer, queue, canWrite, onClose, onB
     onSuccess: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: ["printer-jobs", orgId, printer.id] }),
+        client.invalidateQueries({ queryKey: ["printer-job", orgId, printer.id] }),
         client.invalidateQueries({ queryKey: ["print-queue", orgId] }),
         client.invalidateQueries({ queryKey: ["workshop", orgId] }),
       ]);
@@ -67,12 +74,18 @@ export function PrinterJobReview({ orgId, printer, queue, canWrite, onClose, onB
     <DialogContent className="max-h-[90dvh] min-w-0 max-w-3xl space-y-3 overflow-y-auto p-5">
       <DialogTitle className="break-words pr-10">{printer.profile.nickname || printer.name} · Job history</DialogTitle>
       <DialogDescription>Check the part before you record a result. An idle printer does not confirm that a job finished.</DialogDescription>
-      {jobs.isPending && <p role="status" className="text-sm">Loading printer history…</p>}
-      {jobs.isError && <p role="alert" className="text-sm">Printer history is unavailable. Try again later.</p>}
-      {jobs.data?.items.length === 0 && <p className="text-sm">No observed jobs yet.</p>}
-      {jobs.data && <div className="grid min-w-0 gap-3">
+      {activeJobId && !selected && <div className="flex items-center gap-2 rounded-lg border border-teal-500/30 bg-teal-500/5 p-2 text-xs">
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">Linked print</span>
+        <Button size="sm" variant="ghost" onClick={() => setActiveJobId(undefined)}>Show all history</Button>
+      </div>}
+      {exact.isPending && activeJobId && <p role="status" className="text-sm">Loading the linked job…</p>}
+      {exact.isError && activeJobId && <p role="alert" className="text-sm text-destructive">This job is unavailable or you do not have access.</p>}
+      {!activeJobId && jobs.isPending && <p role="status" className="text-sm">Loading printer history…</p>}
+      {!activeJobId && jobs.isError && <p role="alert" className="text-sm">Printer history is unavailable. Try again later.</p>}
+      {!activeJobId && jobs.data?.items.length === 0 && <p className="text-sm">No observed jobs yet.</p>}
+      {(jobs.data || exact.data) && <div className="grid min-w-0 gap-3">
         <ul className="grid min-w-0 gap-2" aria-label="Observed jobs">
-          {(selected ? [selected] : jobs.data.items).map(job => <li key={job.id} className="min-w-0 rounded-lg border border-border p-3 [overflow-wrap:anywhere]">
+          {(selected ? [selected] : activeJobId ? exact.data ? [exact.data] : [] : jobs.data?.items ?? []).map(job => <li key={job.id} className="min-w-0 rounded-lg border border-border p-3 [overflow-wrap:anywhere]">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="break-all font-medium">{job.filename || "Unnamed job"}</p>
@@ -95,8 +108,10 @@ export function PrinterJobReview({ orgId, printer, queue, canWrite, onClose, onB
             })}
           </li>)}
         </ul>
-        {!selected && jobs.data.hasMore && <Button variant="outline" onClick={() => setLimit(value => value + 30)}>Load older jobs</Button>}
+        {!selected && !activeJobId && jobs.data?.hasMore && <Button variant="outline" onClick={() => setLimit(value => value + 30)}>Load older jobs</Button>}
       </div>}
+      {!selected && <WorkshopAlertsTimeline orgId={orgId} printerId={printer.id} onOpenJob={setActiveJobId} />}
+      {!selected && <WorkshopCamera orgId={orgId} printer={printer} canManage={canManage} />}
       {selected && canWrite && <div className="min-w-0 space-y-3 rounded-lg border border-border bg-card p-3 text-sm [overflow-wrap:anywhere]">
         <h3 tabIndex={-1} ref={focusReview} className="font-semibold focus:outline-none">Review {selected.filename || "unnamed job"}</h3>
         <p>Choose a queue item only after confirming it is this exact print. Matching names alone is not enough.</p>

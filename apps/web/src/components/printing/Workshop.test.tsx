@@ -1,14 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkshopPrinter, WorkshopSnapshot } from "@enmesh/shared";
-import { api, type QueueItemDto } from "../../lib/api.js";
+import { api, apiFetch, type QueueItemDto } from "../../lib/api.js";
 import { Workshop } from "./Workshop.js";
 import { describePrinter, matchesView, workshopRows } from "./workshop-status.js";
 
 vi.mock("../../lib/api.js", () => ({
+  apiFetch: vi.fn(),
   api: { workshop: vi.fn(), listPrintQueue: vi.fn(), saveWorkshopViews: vi.fn() },
 }));
+vi.mock("./WorkshopCamera.js", () => ({ WorkshopCamera: () => null }));
+vi.mock("./AlertDelivery.js", () => ({ AlertDelivery: () => null }));
 
 const build = { modelSetId: "model", buildId: "build", name: "Rover", plate: "Plate 10 of 20", queueId: "queue" };
 const queued = { id: "queue", status: "printing", dispatchState: "started", dispatchPrinterId: "0", build } as QueueItemDto;
@@ -47,6 +50,10 @@ function show(wall = false, canWrite = true) {
 }
 
 describe("personal workshop", () => {
+  beforeEach(() => {
+    window.history.replaceState({}, "", "/");
+    vi.mocked(apiFetch).mockResolvedValue({ settings: { defaults: { events: [], channels: [] }, rules: [], quiet: null }, incidents: [] });
+  });
   it("keeps unresolved work ahead of pins, and searches changed hardware and previous setups", () => {
     const { printers } = snapshot();
     const rows = workshopRows(printers, [queued], ["4"]);
@@ -92,5 +99,60 @@ describe("personal workshop", () => {
     expect(await screen.findByRole("button", { name: "Job history for Bench 0" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /^(Edit |Pin |Save view)/ })).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("names every printer in a grouped incident and opens its exact job", async () => {
+    vi.mocked(apiFetch).mockImplementation(async (path) => {
+      if (path === "/api/v1/workshop/alerts") return { settings: { defaults: { events: [], channels: [] }, rules: [], quiet: null },
+        incidents: [{ id: "incident-1", kind: "offline", openedAt: "2026-12-20T10:00:00Z", acknowledgedAt: null,
+          mutedUntil: null, events: [
+            { id: "event-1", kind: "offline", at: "2026-12-20T10:00:00Z", printerId: "0", name: "Core XY", jobId: "job-1", filename: "same.gcode", incidentId: "incident-1" },
+            { id: "event-2", kind: "offline", at: "2026-12-20T10:00:01Z", printerId: "1", name: "Core XY", jobId: "job-2", filename: "same.gcode", incidentId: "incident-1" },
+          ] }] } as never;
+      if (path === "/api/v1/workshop/printers/0/jobs/job-1") return { id: "job-1", printerId: "0", filename: "same.gcode",
+        state: "unknown", startedAt: "2026-12-20T09:00:00Z", lastSeenAt: "2026-12-20T10:00:00Z", setup: {} } as never;
+      return { items: [] } as never;
+    });
+    show();
+    const alerts = await screen.findByRole("region", { name: "Workshop alerts" });
+    expect(await within(alerts).findByText("Bench 0, Bench 1")).toBeVisible();
+    fireEvent.click(within(alerts).getByRole("button", { name: "Bench 0 · same.gcode" }));
+    expect(await screen.findByText("Linked print")).toBeVisible();
+    expect(apiFetch).toHaveBeenCalledWith("/api/v1/workshop/printers/0/jobs/job-1");
+  });
+
+  it("saves opt-in defaults and quiet hours for a manager", async () => {
+    vi.mocked(apiFetch).mockImplementation(async path => path === "/api/v1/workshop/alerts"
+      ? { settings: { defaults: { events: ["paused"], channels: [] }, rules: [], quiet: null }, incidents: [] } as never
+      : { defaults: { events: ["paused"], channels: ["email"] }, rules: [], quiet: null } as never);
+    show();
+    const rules = await screen.findByRole("button", { name: "Alert rules" });
+    await waitFor(() => expect(rules).toBeEnabled());
+    fireEvent.click(rules);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Email" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Pause delivery during quiet hours" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save rules" }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/api/v1/workshop/alerts/settings", expect.objectContaining({
+      method: "PUT", body: expect.stringContaining('"email"'),
+    })));
+  });
+
+  it("opens a single linked incident by its authorized incident and job IDs", async () => {
+    window.history.replaceState({}, "", "/?tab=workshop&org_id=org&incident=linked");
+    const linked = { id: "linked", kind: "error", openedAt: "2026-12-20T10:00:00Z", acknowledgedAt: "2026-12-20T10:05:00Z",
+      mutedUntil: null, events: [{ id: "event", kind: "error", at: "2026-12-20T10:00:00Z", printerId: "0",
+        name: "Core XY", jobId: "exact-job", filename: "shared.gcode", incidentId: "linked" }] };
+    vi.mocked(apiFetch).mockImplementation(async path => {
+      if (path === "/api/v1/workshop/alerts") return { settings: { defaults: { events: [], channels: [] }, rules: [], quiet: null }, incidents: [] } as never;
+      if (path === "/api/v1/workshop/alerts/linked") return linked as never;
+      if (path === "/api/v1/workshop/printers/0/jobs/exact-job") return { id: "exact-job", printerId: "0", filename: "shared.gcode",
+        state: "unknown", startedAt: "2026-12-20T09:00:00Z", lastSeenAt: "2026-12-20T10:00:00Z", setup: {} } as never;
+      return { items: [] } as never;
+    });
+    show();
+    expect(await screen.findByText("Linked print")).toBeVisible();
+    expect(apiFetch).toHaveBeenCalledWith("/api/v1/workshop/alerts/linked");
+    expect(apiFetch).toHaveBeenCalledWith("/api/v1/workshop/printers/0/jobs/exact-job");
+    expect(screen.getByText(/Acknowledged/)).toBeVisible();
   });
 });
