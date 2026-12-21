@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import sharp from "sharp";
+import * as cameras from "../integrations/workshop-cameras.js";
 import { eq, sql } from "drizzle-orm";
 import { createApp } from "../app.js";
 import { config } from "../config.js";
@@ -69,6 +71,32 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("camera viewer revo
     expect(((await (await request(memberEmail, "/frames")).json()) as { items: unknown[] }).items).toEqual([]);
     expect((await request(memberEmail, `/frames/${frameId}`)).status).toBe(404);
     expect((await request(memberEmail, "/check", { method: "POST" })).status).toBe(404);
+  });
+
+  it("checks the active print between normal 30-second captures once a baseline is available", async () => {
+    const job = randomUUID();
+    const settings = { enabled: true, record: true, imageCheck: true, membersCanView: false, retentionHours: 1 };
+    expect((await request(ownerEmail, "", { method: "PUT", body: JSON.stringify(settings) })).status).toBe(200);
+    const still = (value: number) => sharp({ create: { width: 32, height: 32, channels: 3,
+      background: { r: value, g: value, b: value } } }).png().toBuffer();
+    const bytes = await still(20);
+    const read = vi.spyOn(cameras, "readCamera").mockResolvedValue({ bytes: await still(230), contentType: "image/png" });
+    try {
+      await withOrgTx(orgId, async tx => {
+        await tx.execute(sql`INSERT INTO printer_jobs(id,org_id,printer_id,device_key,state,started_at,last_seen_at)
+          VALUES(${job},${orgId},${printerId},'camera-test','printing',now()-interval '10 minutes',now())`);
+        await tx.execute(sql`INSERT INTO printer_observations(org_id,printer_id,status,polled_at,active_job_id)
+          VALUES(${orgId},${printerId},'{"state":"printing","layer":24}'::jsonb,now(),${job})`);
+      });
+      const add = (age: number) => withOrgTx(orgId, tx => tx.execute(sql`
+        INSERT INTO workshop_camera_frames(org_id,printer_id,job_id,content_type,bytes,captured_at,layer)
+        VALUES(${orgId},${printerId},${job},'image/png',${bytes},now()-${age}*interval '1 second',20)`));
+      for (const age of [75, 45, 15]) await add(age);
+      const check = async () => (await request(ownerEmail, "/check", { method: "POST" })).json();
+      expect(await check()).toMatchObject({ finding: "insufficient_evidence" });
+      await add(105);
+      expect(await check()).toMatchObject({ finding: "scene_changed" });
+    } finally { read.mockRestore(); }
   });
 
   it("deletes affected stills in the settings transaction", async () => {

@@ -122,12 +122,20 @@ cameraRoutes.post("/:printerId/check", async c => {
     return c.json({ error: "Turn on viewing, saved stills, and advisory checks first." }, 409);
   }
   const previous = await withOrgTx(found.orgId, async tx => {
+    // The newest three frames can span only 60 seconds. Keep the newest
+    // two and reach back to a distinct baseline at least 90 seconds old.
     const images = await tx.execute<CameraSample>(sql`
-      SELECT f.bytes, f.captured_at AS "capturedAt", f.progress, f.layer FROM workshop_camera_frames f
-      JOIN printer_observations o ON o.org_id = f.org_id AND o.printer_id = f.printer_id AND o.active_job_id = f.job_id
-      WHERE f.org_id = ${found.orgId}::uuid AND f.printer_id = ${found.printerId}::uuid
-        AND captured_at > now() - (${found.settings.retentionHours} * interval '1 hour')
-      ORDER BY captured_at DESC LIMIT 3`);
+      WITH recent AS (
+        SELECT f.id, f.captured_at, row_number() OVER (ORDER BY f.captured_at DESC, f.id) AS position
+        FROM workshop_camera_frames f
+        JOIN printer_observations o ON o.org_id = f.org_id AND o.printer_id = f.printer_id AND o.active_job_id = f.job_id
+        WHERE f.org_id = ${found.orgId}::uuid AND f.printer_id = ${found.printerId}::uuid
+          AND f.captured_at > now() - interval '30 minutes'
+      )
+      SELECT f.bytes, f.captured_at AS "capturedAt", f.progress, f.layer
+      FROM recent r JOIN workshop_camera_frames f ON f.id = r.id AND f.org_id = ${found.orgId}::uuid
+      WHERE r.position <= 2 OR r.captured_at <= now() - interval '90 seconds'
+      ORDER BY r.position LIMIT 3`);
     const observation = await tx.execute<{ progress: number | null; layer: number | null }>(sql`
       SELECT CASE WHEN jsonb_typeof(status->'progress') = 'number' THEN (status->>'progress')::real END AS progress,
         CASE WHEN jsonb_typeof(status->'layer') = 'number' THEN (status->>'layer')::integer END AS layer

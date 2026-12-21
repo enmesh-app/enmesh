@@ -46,7 +46,7 @@ Printer tests use simulators. Test your physical machine before relying on its r
 ### Check an alert
 
 A print pauses while you are away. Open **Workshop** and choose **Open print** on the alert.
-Even if two prints have the same filename, Hub opens the attempt that triggered the alert.
+Hub opens the attempt that triggered the alert. Two prints can share the same filename.
 If several printers lose contact in one minute, choose a printer in the shared alert.
 Open **History** or **Review jobs** for the printer timeline.
 Hub records changes while your browser is closed.

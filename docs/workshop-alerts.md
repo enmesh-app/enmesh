@@ -29,10 +29,12 @@ ENMESH_FILAMENT_SENSORS='[{"orgId":"WORKSPACE_UUID","printerId":"PRINTER_UUID","
 ```
 
 Restart Hub after changing the server environment.
-For a Moonraker printer, Hub requests the [sensor status](https://www.klipper3d.org/Status_Reference.html#filament_switch_sensor)
-in the regular [object query](https://moonraker.readthedocs.io/en/latest/external_api/printer/).
+Hub reads the sensor through Moonraker.
 Runout requires an enabled sensor that reports no filament during a print or pause.
 Without this signal, Hub can still report a pause.
+
+See the [Klipper sensor reference](https://www.klipper3d.org/Status_Reference.html#filament_switch_sensor)
+and the [Moonraker query guide](https://moonraker.readthedocs.io/en/latest/external_api/printer/) for details.
 
 ## Choose where to receive alerts
 
