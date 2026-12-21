@@ -138,7 +138,12 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("print history and 
     // queue item. Simulate the missing link on upgrade.
     await withOrgTx(orgId, tx => tx.execute(sql`UPDATE printer_jobs SET attempt_id=NULL, file_snapshot=NULL
       WHERE org_id=${orgId} AND id=${job!.id}`));
-    expect((await call<Journal>(journal)).items.map(r => r.key)).toEqual(history.items.map(r => r.key));
+    await withOrgTx(orgId, tx => tx.execute(sql`UPDATE build_attempts SET run_snapshot=NULL
+      WHERE org_id=${orgId} AND status='failed'`));
+    const upgraded = (await call<Journal>(journal)).items;
+    expect(upgraded.map(r => r.key)).toEqual(history.items.map(r => r.key));
+    expect(upgraded[0]).toMatchObject({ printerName: "Workbench" });
+    expect(upgraded[2]).toMatchObject({ filename: "clips.3mf", revision: null, setup: null, plan: null });
     await call(service + "/schedules/" + scheduleId, "DELETE", {});
     const retained = await call<MaintenanceBoard>(service);
     expect(retained.schedules).toHaveLength(0);

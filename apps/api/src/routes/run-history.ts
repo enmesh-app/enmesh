@@ -43,9 +43,12 @@ function facts(snapshot: Snapshot | null, timing: Timing, job?: JobRow, copies =
 // A reviewed job survives when its linked attempt has been removed.
 export async function readRuns(tx: OrgTx, orgId: string): Promise<RunBase[]> {
   const attempts = (await tx.execute<AttemptRow>(sql`
-    SELECT id, created_at AS "createdAt", run_started_at AS "startedAt", run_ended_at AS "endedAt",
-      status, copies, outputs, usable, materials, plate, run_snapshot AS snapshot
-    FROM build_attempts WHERE org_id = ${orgId}::uuid AND status NOT IN ('queued','printing')`)).rows;
+    SELECT a.id, a.created_at AS "createdAt", a.run_started_at AS "startedAt", a.run_ended_at AS "endedAt",
+      a.status, a.copies, a.outputs, a.usable, a.materials, a.plate,
+      coalesce(a.run_snapshot, jsonb_build_object('filename', f.filename)) AS snapshot
+    FROM build_attempts a
+    LEFT JOIN file_entries f ON f.org_id = a.org_id AND f.id = a.file_id AND a.run_snapshot IS NULL
+    WHERE a.org_id = ${orgId}::uuid AND a.status NOT IN ('queued','printing')`)).rows;
   // Older reviews recorded the queue ID but not the attempt ID. Only use
   // the matching outcome on the attempt current at the time of that review.
   const jobs = (await tx.execute<JobRow>(sql`
@@ -57,7 +60,9 @@ export async function readRuns(tx: OrgTx, orgId: string): Promise<RunBase[]> {
             AND later.number > a.number AND later.created_at <= j.reviewed_at
         )
     ) END) AS "attemptId", queue_run_id AS "queueRunId", printer_id AS "printerId",
-      file_snapshot->>'printerName' AS "printerName", started_at AS "startedAt", ended_at AS "endedAt",
+      coalesce(file_snapshot->>'printerName', (SELECT p.name FROM workspace_printers p
+        WHERE p.org_id = j.org_id AND p.id = j.printer_id)) AS "printerName",
+      started_at AS "startedAt", ended_at AS "endedAt",
       filename, setup, confirmed_plan AS plan, outcome
     FROM printer_jobs j WHERE org_id = ${orgId}::uuid AND reviewed_at IS NOT NULL AND outcome IN ('done','failed')`)).rows;
   const manual = (await tx.execute<ManualRow>(sql`
