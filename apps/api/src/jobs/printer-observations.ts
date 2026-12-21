@@ -77,11 +77,12 @@ async function pollOne(row: DuePrinter) {
   const adapter = printerAdapters[row.kind];
   const connection = { orgId: row.orgId, origin: row.origin, apiKey: key,
     username: row.username ?? undefined, serial: row.serial ?? undefined };
+  const requestStartedAt = Date.now();
   const status: PrinterStatus = !allowed ? { state: "blocked" }
     : row.encryptedKey && !key ? { state: "key_unreadable" }
       : await adapter.status(connection).catch(() => ({ state: "unavailable" as const }));
   const history = allowed && (!row.encryptedKey || key) && "history" in adapter && adapter.history
-    ? await adapter.history(connection).catch(() => [] as PrinterHistoryEntry[]) : [];
+    ? (await adapter.history(connection).catch(() => [] as PrinterHistoryEntry[])).slice(0, 20).filter(safeHistory) : [];
   const observedAt = new Date();
   await withOrgTx(row.orgId, async tx => {
     const { rows } = await tx.execute<Observation>(sql`
@@ -94,7 +95,7 @@ async function pollOne(row: DuePrinter) {
     if (!prior) return;
     let activeJobId = prior.activeJobId;
     const currentHistory = (status.state === "printing" || status.state === "paused") && status.filename
-      ? history.filter(entry => safeHistory(entry) && ["printing", "paused"].includes(entry.state) &&
+      ? history.filter(entry => ["printing", "paused"].includes(entry.state) &&
         entry.filename === status.filename && (!status.jobId || entry.jobId === status.jobId))
       : [];
     const currentNativeKey = currentHistory.length === 1
@@ -102,7 +103,7 @@ async function pollOne(row: DuePrinter) {
     // The native start can predate Hub's first sighting by hours. Upgrade the
     // provisional identity only when one history interval covers its readings
     // and has exactly one candidate, including jobs that have since gone idle.
-    const intervals = history.slice(0, 20).filter(safeHistory).filter(entry => entry.endedAt ||
+    const intervals = history.filter(entry => entry.endedAt ||
       "native:" + entry.jobId + ":" + entry.startedAt === currentNativeKey).map(entry => ({
       key: "native:" + entry.jobId + ":" + entry.startedAt, filename: entry.filename,
       start_time: entry.startedAt, end_time: entry.endedAt ?? observedAt.toISOString(),
@@ -126,11 +127,19 @@ async function pollOne(row: DuePrinter) {
             AND n.printer_id = p.printer_id AND n.device_key = c.key)
       `);
     }
-    let finishedBetweenReads = false;
-    for (const entry of history.slice(0, 20).filter(safeHistory)) {
+    // A first status can already be out of date when history returns. Only
+    // consider a terminal event overlapping this request, never an old reprint.
+    const endings = !currentHistory.length && (status.state === "printing" || status.state === "paused")
+      ? history.filter(entry => entry.filename === status.filename && (!status.jobId || entry.jobId === status.jobId)
+        && ["complete", "cancelled", "error"].includes(entry.state) && entry.endedAt
+        && Date.parse(entry.startedAt) <= requestStartedAt && Date.parse(entry.endedAt) >= requestStartedAt
+        && Date.parse(entry.endedAt) <= observedAt.getTime()) : [];
+    let finishedBetweenReads = endings.length === 1 ? endings[0] : undefined;
+    for (const entry of history) {
       const deviceKey = "native:" + entry.jobId + ":" + entry.startedAt;
       // An in-progress history record can outlive the connection or disagree with the device.
       const live = entry.state === "printing" || entry.state === "paused";
+      const seen = deviceKey === currentNativeKey || entry === finishedBetweenReads;
       const state = entry.state === "interrupted" || (live && deviceKey !== currentNativeKey)
         ? "uncertain" : live ? status.state : entry.state;
       const { rows: matched } = await tx.execute<{ id: string }>(sql`
@@ -139,8 +148,7 @@ async function pollOne(row: DuePrinter) {
         VALUES (${row.orgId}::uuid, ${row.id}::uuid, ${deviceKey}, ${entry.filename},
           ${state}, ${new Date(entry.startedAt)}, ${observedAt},
           ${entry.endedAt ? new Date(entry.endedAt) : null},
-          ${deviceKey === currentNativeKey ? JSON.stringify(row.setup) : "{}"}::jsonb,
-          ${deviceKey === currentNativeKey})
+          ${seen ? JSON.stringify(row.setup) : "{}"}::jsonb, ${seen})
         ON CONFLICT (org_id, printer_id, device_key) DO UPDATE SET
           setup = CASE WHEN EXCLUDED.observed_live AND NOT printer_jobs.observed_live
             THEN EXCLUDED.setup ELSE printer_jobs.setup END,
@@ -160,7 +168,8 @@ async function pollOne(row: DuePrinter) {
       if (activeJobId === matched[0]?.id && ["complete", "cancelled", "error"].includes(state)) {
         // History was read after status. Do not create a new provisional job
         // from a now-superseded reading of the print that just ended.
-        finishedBetweenReads = !currentNativeKey && status.filename === entry.filename;
+        if (!currentHistory.length && (status.state === "printing" || status.state === "paused") &&
+            status.filename === entry.filename) finishedBetweenReads = entry;
         activeJobId = null;
       }
     }
@@ -211,7 +220,7 @@ async function pollOne(row: DuePrinter) {
         activeJobId = added[0]!.id;
       } else {
         await tx.execute(sql`UPDATE printer_jobs SET
-          state = ${status.state}, last_seen_at = ${observedAt}
+          state = ${status.state}, last_seen_at = ${observedAt}, filename = COALESCE(filename, ${status.filename || null})
           WHERE org_id = ${row.orgId}::uuid AND id = ${activeJobId}::uuid
             AND state NOT IN ('complete', 'cancelled', 'error')`);
       }
@@ -222,7 +231,7 @@ async function pollOne(row: DuePrinter) {
           AND state IN ('printing', 'paused')`);
       if (trustworthy(status)) activeJobId = null;
     }
-    const json = JSON.stringify(status);
+    const json = JSON.stringify(finishedBetweenReads ? { state: finishedBetweenReads.state } : status);
     await tx.execute(sql`
       UPDATE printer_observations SET status = ${json}::jsonb,
         polled_at = ${observedAt}, active_job_id = ${activeJobId}::uuid,

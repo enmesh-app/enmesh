@@ -173,6 +173,39 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("read-only printer 
     expect(second.jobs.every(job => job.outcome === null)).toBe(true);
   });
 
+  it("fills in a late filename without replacing an existing print or clearing it on the next miss", async () => {
+    for (const name of [undefined, filename, undefined]) {
+      vi.mocked(printerAdapters.moonraker.status).mockResolvedValueOnce({ state: "printing", jobId: "42", filename: name });
+      await due();
+      await pollPrinterObservations();
+    }
+    const names = await withOrgTx(orgId, tx => tx.execute(sql`
+      SELECT filename FROM printer_jobs WHERE org_id = ${orgId}::uuid AND printer_id = ${printerId}::uuid`));
+    expect(names.rows).toEqual([{ filename }]);
+  });
+
+  it("records only the native result if a first sighting finishes between status and history", async () => {
+    reading = "printing";
+    vi.mocked(printerAdapters.moonraker.history!).mockImplementationOnce(async () => {
+      history = [{ jobId: "finished", filename, state: "complete",
+        startedAt: new Date(Date.now() - 120_000).toISOString(), endedAt: new Date().toISOString() }];
+      return history;
+    });
+    await pollPrinterObservations();
+    expect((await rows()).observation.activeJobId).toBeNull();
+    reading = "idle";
+    await due(); await pollPrinterObservations();
+    expect((await rows()).jobs).toMatchObject([{ state: "complete", outcome: null }]);
+  });
+
+  it("does not hide a new print of the same file as an earlier completion", async () => {
+    reading = "printing";
+    history = [{ jobId: "earlier", filename, state: "complete",
+      startedAt: new Date(Date.now() - 120_000).toISOString(), endedAt: new Date(Date.now() - 60_000).toISOString() }];
+    await pollPrinterObservations();
+    expect((await rows()).jobs.map(job => job.state)).toEqual(["complete", "printing"]);
+  });
+
   it("keeps same-name jobs with distinct device IDs separate", async () => {
     history = [
       { jobId: "printer-job-100", filename: "plate-ten.gcode", state: "interrupted",
