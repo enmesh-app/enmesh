@@ -150,7 +150,18 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("print history and 
     });
     const surviving = (await call<Journal>(journal)).items;
     expect(surviving).toHaveLength(3);
-    expect(surviving.find(r => r.key === "job:" + job!.id)).toMatchObject({ seconds: 900, printerId });
+    const key = "job:" + job!.id;
+    expect(surviving.find(r => r.key === key)).toMatchObject({ seconds: 900, printerId });
+    const path = journal + "/" + encodeURIComponent(key);
+    await call(path, "PUT", { version: null, note: { tags: [], failure: "", fix: "", notes: "Kept",
+      energyKwh: null, energySource: "measured" } });
+    const body = new FormData();
+    const png = await sharp({ create: { width: 6, height: 6, channels: 3, background: "red" } }).png().toBuffer();
+    body.set("photo", new Blob([new Uint8Array(png)], { type: "image/png" }), "kept.png");
+    await call(path + "/photos", "POST", body);
+    const saved = (await call<Journal>(journal)).items.find(r => r.key === key);
+    expect(saved?.note.notes).toBe("Kept");
+    expect(saved?.photos).toHaveLength(1);
   });
 
   it("corrects a manual run and preserves the material after removing the spool", async () => {

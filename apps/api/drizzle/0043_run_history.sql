@@ -19,6 +19,13 @@ CREATE TABLE queue_runs (
   outcome text CHECK (outcome IN ('done', 'failed', 'cancelled', 'unknown')),
   snapshot jsonb NOT NULL
 );
+-- A controller review outlives a deleted build. Release its annotation key
+-- when the linked row goes away, without clearing its workspace.
+ALTER TABLE printer_jobs ADD FOREIGN KEY (org_id, attempt_id)
+  REFERENCES build_attempts(org_id, id) ON DELETE SET NULL (attempt_id);
+ALTER TABLE queue_runs ADD UNIQUE (org_id, id);
+ALTER TABLE printer_jobs ADD FOREIGN KEY (org_id, queue_run_id)
+  REFERENCES queue_runs(org_id, id) ON DELETE SET NULL (queue_run_id);
 CREATE INDEX queue_runs_by_queue ON queue_runs (org_id, queue_id, started_at DESC);
 ALTER TABLE queue_runs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE queue_runs FORCE ROW LEVEL SECURITY;
