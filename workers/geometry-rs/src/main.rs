@@ -27,8 +27,68 @@ use crate::config::WorkerConfig;
 use crate::handlers::dispatch_job;
 use crate::queue::{claim_next_job, complete_job, fail_job};
 
+fn has_foreground(image: &image::RgbImage) -> bool {
+    // Each row of the studio gradient has one color. Compare within a row
+    // so a perfectly valid WebP with only the backdrop fails the smoke test.
+    image.rows().any(|mut row| {
+        let first = row.next();
+        row.any(|pixel| Some(pixel) != first)
+    })
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("self-test")) {
+        let stl = b"solid triangle\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 0\n   vertex 10 0 0\n   vertex 0 10 0\n  endloop\n endfacet\nendsolid triangle\n";
+        let mesh = match std::env::args().nth(2).as_deref() {
+            Some("--cad") => {
+                // Exercise the same STEP reader as a library scan. The fixture
+                // comes from the installed CLI, so no sample model is shipped.
+                let dir =
+                    std::env::temp_dir().join(format!("enmesh-check-{}", uuid::Uuid::new_v4()));
+                std::fs::create_dir(&dir)?;
+                let fixture = async {
+                    std::fs::write(dir.join("box.json"), br#"{"commands":[{"command":"solid.box","params":{"length":20,"width":10,"height":3,"operation":"new_body"}}]}"#)?;
+                    let output = tokio::time::timeout(Duration::from_secs(30),
+                        tokio::process::Command::new("solidcraft-cli")
+                            .args(["run", "box.json", "--out", "box.step", "--quiet"])
+                            .current_dir(&dir).kill_on_drop(true).output()).await??;
+                    anyhow::ensure!(output.status.success(), "STEP fixture creation failed");
+                    Ok::<_, anyhow::Error>(std::fs::read(dir.join("box.step"))?)
+                }.await;
+                let _ = std::fs::remove_dir_all(&dir);
+                let mesh =
+                    geometry::cad::parse_cad_with_solidcraft("solidcraft-cli", "step", &fixture?)
+                        .await?;
+                let size = mesh
+                    .dimensions_mm
+                    .as_ref()
+                    .ok_or_else(|| anyhow::anyhow!("missing dimensions"))?;
+                anyhow::ensure!(
+                    (size.x - 20.).abs() < 0.01
+                        && (size.y - 10.).abs() < 0.01
+                        && (size.z - 3.).abs() < 0.01,
+                    "unexpected STEP dimensions"
+                );
+                mesh
+            }
+            None => {
+                let mesh = geometry::parse_format_bytes("stl", stl)?;
+                anyhow::ensure!(mesh.triangle_count == 1, "mesh self-test failed");
+                mesh
+            }
+            Some(_) => anyhow::bail!("usage: enmesh-geometry-worker self-test [--cad]"),
+        };
+        let webp = geometry::render::render_mesh_thumbnail_webp(&mesh.triangles, 128)?;
+        anyhow::ensure!(
+            webp.starts_with(b"RIFF") && webp.get(8..12) == Some(b"WEBP"),
+            "render self-test failed"
+        );
+        let image = image::load_from_memory(&webp)?.to_rgb8();
+        anyhow::ensure!(has_foreground(&image), "empty render self-test");
+        println!("geometry and WebP render ok");
+        return Ok(());
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("convert-3mf")) {
         return geometry::convert::run(std::env::args_os().skip(2).collect());
     }

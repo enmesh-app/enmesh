@@ -1,0 +1,7 @@
+# RAR test archive
+
+`libarchive-rar5-compressed.rar.uu` is copied from `libarchive/test/test_read_format_rar5_compressed.rar.uu` at libarchive commit `2d3a853910193791ca11e71784542603e17f4924`. The decoded RAR5 archive is 436 bytes with SHA-256 `68f9d7e2662cd5bc5607ba9c6bf1edbf121cf3b08011a7d8643091791750a7c8`. Its compressed `test.bin` entry expands to 1,200 bytes. A decoded copy is `libarchive-rar5-compressed.rar`. Decode the source with `uudecode -o /tmp/enmesh-rar.rar tests/fixtures/libarchive-rar5-compressed.rar.uu`.
+
+The upstream distribution's `COPYING` grants redistribution with its copyright notice and conditions. The corresponding notice is in `LIBARCHIVE-COPYING`. Source links are https://github.com/libarchive/libarchive/blob/2d3a853910193791ca11e71784542603e17f4924/libarchive/test/test_read_format_rar5_compressed.rar.uu and https://github.com/libarchive/libarchive/blob/2d3a853910193791ca11e71784542603e17f4924/COPYING.
+
+`libarchive-rar5-compressed-model.rar` is a test-only derivative. Its sole file header renames `test.bin` to `test.stl` and recomputes the RAR5 header CRC32. Compressed payload bytes are unchanged. The SHA-256 is `70296dd805540b78316cff7d2cc80526fe12b837be2f431225dc920ca4167873`. `bsdtar -tf` lists `test.stl` and `bsdtar -xOf` extracts 1,200 bytes. These bytes are **not valid printable geometry**. The fixture tests compressed archive extraction only. The original and derivative retain the same libarchive license notice in `LIBARCHIVE-COPYING`.

@@ -12,17 +12,18 @@ RUN cargo build --locked --release --manifest-path workers/geometry-rs/Cargo.tom
 # The Bookworm-built Rust binary runs on the newer glibc in this image.
 FROM debian:trixie-slim AS runtime
 ARG TARGETARCH
+ARG ENMESH_EXTERNAL_ARCHIVE_HELPERS=0
 ARG SOLIDCRAFT_VERSION=0.57.0
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     libssl3t64 \
-    libarchive13t64 \
-    libarchive-tools \
-    p7zip-full \
-    libgl1-mesa-dri \
-    libosmesa6 \
+    && case "$ENMESH_EXTERNAL_ARCHIVE_HELPERS" in \
+         0) ;; \
+         1) apt-get install -y --no-install-recommends libarchive-tools p7zip-full ;; \
+         *) echo "ENMESH_EXTERNAL_ARCHIVE_HELPERS must be 0 or 1" >&2; exit 1 ;; \
+       esac \
     && case "${TARGETARCH:-amd64}" in \
          amd64) SC_ARCH="x86_64"; SC_SHA="4550745e78cf9b00a900ab34af0cf15d080a86d4bec911172d19a7765cb6887d" ;; \
          arm64) SC_ARCH="aarch64"; SC_SHA="d985ad05bc4d8427711a8ba5355514a78bbb25bf0fc8eb77700abe759ce4452b" ;; \
@@ -41,7 +42,10 @@ WORKDIR /app
 COPY --from=builder /app/target/release/enmesh-geometry-worker /usr/local/bin/enmesh-geometry-worker
 COPY workers/geometry-rs/nas-service.sh /usr/local/bin/enmesh-nas-service
 
-RUN mkdir -p /data/inbox /data/derivatives /library
+# The worker rasterizes triangles in Rust. Prove the STEP-to-WebP path on
+# every target architecture without installing a separate graphics stack.
+RUN --network=none enmesh-geometry-worker self-test --cad \
+    && mkdir -p /data/inbox /data/derivatives /library
 
 ENV RUST_LOG=info,enmesh_geometry_worker=debug
 CMD ["enmesh-geometry-worker"]

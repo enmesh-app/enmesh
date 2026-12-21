@@ -19,15 +19,13 @@ export ENMESH_NAS_UID ENMESH_NAS_GID
 export ENMESH_NAS_HUB_ORIGIN=http://127.0.0.1:3000 ENMESH_HOST_LIBRARY_DIR="$work/library"
 docker compose -f nas.compose.yaml config -q
 if [[ "$mode" == enmesh-app || "$mode" == enmesh-geometry-worker ]]; then
-  # Exercise the archive tools in the final image with no network or host files.
+  # The standard image has no external archive helper. Keep PDF and native
+  # mesh paths available and exercise them through their production commands.
   docker run --rm -i --network none --entrypoint sh "ghcr.io/enmesh-app/$mode:0.0.0" -eu <<'CHECK'
-cd /tmp
-printf 'sample mesh' > part.stl
-bsdtar -cf sample.tar part.stl
-test "$(bsdtar -xOf sample.tar part.stl)" = "sample mesh"
-7z a -bd sample.7z part.stl >/dev/null
-test "$(7z x -so sample.7z part.stl)" = "sample mesh"
-enmesh-geometry-worker convert-3mf 2>&1 | grep -q 'Usage: enmesh-geometry-worker'
+for tool in bsdtar 7z 7zz; do
+  if command -v "$tool" >/dev/null; then exit 1; fi
+done
+enmesh-geometry-worker self-test
 if command -v node >/dev/null; then
   cd /app/apps/api
   test -f dist/index.js
@@ -37,8 +35,10 @@ if command -v node >/dev/null; then
     if command -v "$tool" >/dev/null; then exit 1; fi
   done
   pdftotext -v
+  node scripts/verify-runtime.mjs
 else
   solidcraft-cli --version
+  enmesh-geometry-worker self-test --cad
 fi
 CHECK
 fi
