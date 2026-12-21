@@ -97,6 +97,25 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("read-only printer 
     expect((await rows()).jobs.map(job => job.state)).toEqual(["uncertain", "printing"]);
   });
 
+  it.each(["progress", "layer"] as const)("splits an ID-less reprint after a %s reset between live readings", async field => {
+    for (const [index, value] of [98, 2].entries()) {
+      await withOrgTx(orgId, tx => tx.update(workspacePrinters)
+        .set({ workshop: { nozzle: index ? "0.4 mm" : "0.6 mm" } }).where(eq(workspacePrinters.id, printerId)));
+      vi.mocked(printerAdapters.moonraker.status).mockResolvedValueOnce({
+        state: "printing", filename, [field]: field === "progress" ? value / 100 : value,
+      });
+      await due();
+      await pollPrinterObservations();
+    }
+    const result = await withOrgTx(orgId, tx => tx.execute(sql`
+      SELECT state, setup FROM printer_jobs WHERE org_id = ${orgId}::uuid
+        AND printer_id = ${printerId}::uuid ORDER BY state DESC`));
+    expect(result.rows).toEqual([
+      { state: "uncertain", setup: { nozzle: "0.6 mm" } },
+      { state: "printing", setup: { nozzle: "0.4 mm" } },
+    ]);
+  });
+
   it("captures setup only on the first confirmed reading of a job found in history", async () => {
     history = [{ jobId: "already-running", filename, state: "printing", startedAt: new Date().toISOString() }];
     const setup = async () => withOrgTx(orgId, async tx => (await tx.execute(sql`

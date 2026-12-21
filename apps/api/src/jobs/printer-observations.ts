@@ -28,14 +28,18 @@ function safeHistory(entry: PrinterHistoryEntry): boolean {
     (!entry.endedAt || Number.isFinite(Date.parse(entry.endedAt))));
 }
 
+function progressReset(last: PrinterStatus, current: PrinterStatus) {
+  return (last.progress != null && current.progress != null && current.progress < last.progress) ||
+    (last.layer != null && current.layer != null && current.layer < last.layer);
+}
+
 // A brief gap can interrupt one job on a device with no job IDs. Never link
 // this evidence to a queue item, and split the observations if progress reset.
 function continuousProgress(prior: Observation, current: PrinterStatus, at: Date) {
   const last = prior.lastGood;
   return prior.lastGoodAt && at.getTime() - new Date(prior.lastGoodAt).getTime() <= 3 * intervalMs &&
     last?.filename && last.filename === current.filename && last.progress != null && last.progress > 0 &&
-    current.progress != null && current.progress >= last.progress &&
-    (last.layer == null || current.layer == null || current.layer >= last.layer);
+    current.progress != null && !progressReset(last, current);
 }
 
 async function claim(orgId: string, limit: number): Promise<DuePrinter[]> {
@@ -170,7 +174,10 @@ async function pollOne(row: DuePrinter) {
         const changedNative = currentNativeKey && existing[0]?.deviceKey.startsWith("native:") &&
           existing[0].deviceKey !== currentNativeKey;
         const reviewedDuringGap = existing[0]?.reviewed && !status.jobId && prior.status && !trustworthy(prior.status);
-        if (changedName || changedId || changedNative || reviewedDuringGap) {
+        const restarted = !status.jobId && !currentNativeKey && prior.status &&
+          (prior.status.state === "printing" || prior.status.state === "paused") &&
+          progressReset(prior.status, status);
+        if (changedName || changedId || changedNative || reviewedDuringGap || restarted) {
           await tx.execute(sql`UPDATE printer_jobs SET state = 'uncertain'
             WHERE org_id = ${row.orgId}::uuid AND id = ${activeJobId}::uuid
               AND state IN ('printing', 'paused')`);
