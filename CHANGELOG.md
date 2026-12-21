@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.1.15](https://github.com/enmesh-app/enmesh/compare/v0.1.14...v0.1.15) (2026-12-21)
+
+
+### Features
+
+* **capture:** prepare verified Chrome, Firefox and Edge store releases ([#219](https://github.com/enmesh-app/enmesh/issues/219)) ([a5ee0ff](https://github.com/enmesh-app/enmesh/commit/a5ee0ff65895193fba793241d7c2d319c2ab3945))
+* **queue:** prepare plates and review printer setups before printing ([#234](https://github.com/enmesh-app/enmesh/issues/234)) ([85edee4](https://github.com/enmesh-app/enmesh/commit/85edee4c874a2e7b0d52530aa0c812a09af0a990)), refs [#225](https://github.com/enmesh-app/enmesh/issues/225)
+* **workshop:** resume interrupted builds across printers ([#232](https://github.com/enmesh-app/enmesh/issues/232)) ([6219713](https://github.com/enmesh-app/enmesh/commit/6219713b32735a258061961e049a532053034ba1)), refs [#223](https://github.com/enmesh-app/enmesh/issues/223)
+* **workshop:** review print alerts and private camera timelines ([#233](https://github.com/enmesh-app/enmesh/issues/233)) ([8df8b82](https://github.com/enmesh-app/enmesh/commit/8df8b82f054832d6d7cf25608e3d1801219ad35e)), refs [#224](https://github.com/enmesh-app/enmesh/issues/224)
+
+
+### Bug Fixes
+
+* **deploy:** ship production dependencies and refresh Hub and worker runtimes ([#235](https://github.com/enmesh-app/enmesh/issues/235)) ([28c3d7a](https://github.com/enmesh-app/enmesh/commit/28c3d7ab1c732581ed1065ab88ccf03b4541ec48))
+
+
+### Documentation
+
+* **capture:** mark v0.1.14 on the roadmap and in the Patreon guide ([#214](https://github.com/enmesh-app/enmesh/issues/214)) ([31701c8](https://github.com/enmesh-app/enmesh/commit/31701c87d2bbb522b5130682728f5d20ac76180e))
+* **roadmap:** focus on tinkerers with many different printers ([#231](https://github.com/enmesh-app/enmesh/issues/231)) ([ead70a6](https://github.com/enmesh-app/enmesh/commit/ead70a622e1725da2bb7b7d36de697ee54c6e591))
+
 ## [0.1.14](https://github.com/enmesh-app/enmesh/compare/v0.1.13...v0.1.14) (2026-12-17)
 
 
