@@ -32,6 +32,7 @@ export function MachineRow({ row, wall, pinned, selected, pin, edit, select, his
       <div className="min-w-0 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h3 className="font-semibold">{name}</h3>
+          {printer.servicePaused && <span className="text-xs font-medium text-amber-700 dark:text-amber-300">Assignments paused</span>}
           {pin ? <Button size="icon" variant="ghost" aria-label={`Pin ${name}`} aria-pressed={pinned} className="size-7" onClick={pin}>
             <Star aria-hidden className={pinned ? "size-4 fill-amber-400 text-amber-500" : "size-4"} />
           </Button> : pinned && <Star aria-label="Pinned" className="size-3.5 fill-amber-400 text-amber-500" />}

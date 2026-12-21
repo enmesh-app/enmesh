@@ -249,11 +249,11 @@ async function pollOne(row: DuePrinter) {
   });
 }
 
-export async function pollPrinterObservations() {
+export async function pollPrinterObservations(orgId?: string) {
   if (running) return;
   running = true;
   try {
-    const orgs = await db.select({ id: organizations.id }).from(organizations);
+    const orgs = orgId ? [{ id: orgId }] : await db.select({ id: organizations.id }).from(organizations);
     for (const org of orgs) {
       if (stopping) break;
       for (let page = 0; page < 10 && !stopping; page++) {

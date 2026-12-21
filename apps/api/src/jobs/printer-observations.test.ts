@@ -5,9 +5,11 @@ import { config } from "../config.js";
 import { db, organizations, pool, withOrgTx, workspacePrinters } from "../db/index.js";
 import { runMigrations } from "../db/migrate.js";
 import { printerAdapters } from "../integrations/printers.js";
-import { pollPrinterObservations } from "./printer-observations.js";
+import { pollPrinterObservations as poll } from "./printer-observations.js";
 
 const orgId = randomUUID();
+// Do not claim another test workspace’s readings during a parallel suite.
+const pollPrinterObservations = () => poll(orgId);
 const origin = "http://192.168.19.23";
 const savedOrigins = config.printerOrigins;
 const printerId = randomUUID();

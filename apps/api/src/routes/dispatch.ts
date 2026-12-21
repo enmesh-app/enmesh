@@ -90,7 +90,7 @@ async function claim(printer: Printer, input: DispatchPrint, attempt: string, pr
     const [connection] = await tx.select().from(printers)
       .where(and(eq(printers.orgId, orgId), eq(printers.id, printer.id))).for("update");
     if (!connection || connection.origin !== printer.origin || connection.kind !== printer.kind ||
-      connection.connectionVersion !== input.printerVersion || connection.disconnected ||
+      connection.connectionVersion !== input.printerVersion || connection.disconnected || connection.servicePaused ||
       !canAct(connection, principal, input.confirmStart ? "start" : "upload")) return;
     const [active] = await tx.select({ id: queue.id }).from(queue)
       .where(and(eq(queue.orgId, orgId), eq(queue.dispatchPrinterId, printer.id), isNotNull(queue.dispatchState)));
@@ -180,7 +180,7 @@ export async function dispatchPrint(printer: Printer, apiKey: string | undefined
     if (!valid || signal.aborted || !dispatchAllowed(orgId, origin)) return "not_started";
     const [stillAllowed] = await withOrgTx(orgId, tx => tx.select().from(printers).where(and(
       eq(printers.orgId, orgId), eq(printers.id, printer.id), eq(printers.connectionVersion, input.printerVersion))));
-    if (!stillAllowed || !canAct(stillAllowed, principal, "start")) return "not_started";
+    if (!stillAllowed || stillAllowed.servicePaused || !canAct(stillAllowed, principal, "start")) return "not_started";
 
     // From this point, transport failure can mean that the printer started.
     startRequested = true;

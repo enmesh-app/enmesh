@@ -38,7 +38,7 @@ plateRoutes.use("*", requireAuth, bodyLimit({ maxSize: 384_000 }), async (c, nex
 
 // Compare only the assigned machine and spools. A rename or a change to an
 // unrelated printer must not invalidate every plate in a large workshop.
-export async function inspectPlateInputs(tx: Tx, orgId: string, rows: Candidate[]) {
+export async function inspectPlateInputs(tx: Tx, orgId: string, rows: Candidate[], reviewingResult = false) {
   const ids = [...new Set(rows.flatMap(r => [r.plan.sourceId, r.plan.sliceId].filter((id): id is string => !!id)))];
   const sources = await tx.select({
     id: files.id, sha256: files.sha256, filename: files.filename, category: files.category, format: files.format,
@@ -55,7 +55,7 @@ export async function inspectPlateInputs(tx: Tx, orgId: string, rows: Candidate[
     .from(modelSetItems).innerJoin(modelSets, and(eq(modelSets.id, modelSetItems.modelSetId), eq(modelSets.orgId, orgId)))
     .where(and(inArray(modelSetItems.modelSetId, sets), inArray(modelSetItems.fileEntryId, ids))) : [];
   const pairs = new Set(members.map(m => m.set + m.file));
-  const machines = await tx.select({ id: printers.id, profile: printers.workshop }).from(printers)
+  const machines = await tx.select({ id: printers.id, profile: printers.workshop, paused: printers.servicePaused }).from(printers)
     .where(and(eq(printers.orgId, orgId), eq(printers.disconnected, false), notInArray(printers.kind, [...inventoryKinds]),
       inArray(printers.id, rows.flatMap(r => r.plan.printerId ? [r.plan.printerId] : []))));
   const reservations = await getReservations(tx, orgId);
@@ -92,6 +92,9 @@ export async function inspectPlateInputs(tx: Tx, orgId: string, rows: Candidate[
         else if (evidence && !isDeepStrictEqual(fallback, evidence.spools[0])) reasons.push("Queue spool changed.");
       }
       if (plan.printerId && !current.profile) reasons.push("Printer unavailable.");
+      if (!reviewingResult && machines.some(p => p.id === plan.printerId && p.paused)) {
+        reasons.push("New assignments are paused for maintenance.");
+      }
       if (["repair", "off", "stored"].includes(current.profile?.mode ?? "")) reasons.push("Choose an available printer.");
       for (const slot of plan.slots) {
         const spool = current.spools.find(s => s.id === slot.filamentId);
@@ -162,6 +165,10 @@ plateRoutes.put("/", async c => {
     const rows = await lockBoard(tx, orgId);
     const existing = rows.find(row => row.queueId === queueId && row.sourceId === plan.sourceId && row.plateIndex === plan.plateIndex);
     if ((existing?.version ?? null) !== version) return "This plan changed. Reopen the current plate.";
+    if (plan.printerId) {
+      await tx.select({ id: printers.id }).from(printers)
+        .where(and(eq(printers.orgId, orgId), eq(printers.id, plan.printerId))).for("share");
+    }
     const [item] = await tx.select({ id: queue.id }).from(queue)
       .where(and(eq(queue.orgId, orgId), eq(queue.id, queueId))).for("key share");
     if (!item) return "Queue item unavailable.";

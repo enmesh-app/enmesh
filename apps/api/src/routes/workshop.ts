@@ -10,7 +10,8 @@ import {
 } from "@enmesh/shared";
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
 import {
-  buildAttempts, fileEntries, filaments, modelSets, plateFilaments, printBatches, printQueueItems, withOrgTx,
+  buildAttempts, fileEntries, filaments, modelSets, plateFilaments, platePlans, printBatches, printQueueItems,
+  withOrgTx, workspacePrinters,
 } from "../db/index.js";
 import { dispatchDigest, clearDispatch } from "./dispatch.js";
 import { printTargetsExist } from "./print-history.js";
@@ -134,8 +135,22 @@ workshopRoutes.patch("/print-queue/:id", async (c) => {
       !(await printTargetsExist(tx, orgId, input))) {
       return { message: "Batch or filament not found.", status: 404 } as const;
     }
+    // Take the same board lock as a plate edit before looking up its assignments.
+    // Lock printers before the queue row, as dispatch does.
+    let paused = false;
+    if (input.status === "printing") {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${orgId}, 225))`);
+      const machines = await tx.select({ paused: workspacePrinters.servicePaused }).from(workspacePrinters)
+        .innerJoin(platePlans, and(eq(platePlans.orgId, orgId), eq(platePlans.queueId, id.data),
+          sql`${platePlans.plan}->>'printerId' = ${workspacePrinters.id}::text`))
+        .where(eq(workspacePrinters.orgId, orgId)).orderBy(workspacePrinters.id).for("share", { of: workspacePrinters });
+      paused = machines.some(p => p.paused);
+    }
     const [item] = await tx.select().from(printQueueItems).where(where).for("update");
     if (!item) return { message: "Queue item not found.", status: 404 } as const;
+    if (paused && item.status !== "printing") {
+      return { message: "New assignments are paused for maintenance.", status: 409 } as const;
+    }
     if (item.dispatchState === "sending" || item.dispatchState === "unknown") {
       return { message: "Resolve the printer request before editing this item.", status: 409 } as const;
     }

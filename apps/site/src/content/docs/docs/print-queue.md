@@ -80,6 +80,52 @@ A lighting change can trigger a warning. Inspect the print before you act.
 These checks cannot establish a print failure or control a printer.
 Alerts and print history work without a camera or AI.
 
+## Compare prints and reuse a setup
+
+Open **Workshop** and choose **Print history**.
+Search for a file, revision, printer, material, setting, tag or note.
+Use the dates and outcome to narrow the list. Dates include both days in UTC.
+
+1. Open a print. Hub compares it with the last successful print on that printer.
+2. Choose another print to compare two setups. Check the nozzle, firmware and slicer profile.
+3. Record the failure, what fixed it and any tags. Add up to four photos.
+4. Enter the energy in kWh. Choose a reading or an estimate and save the notes.
+5. On a successful print, name the setup and choose **Save as plate setup**.
+   Check the printer and spools before you use the preset. Saving it sends no printer command.
+
+Hub saves the setup at the start of each print. The record stays after a rebuild or disconnect.
+If several plates match, Hub leaves the plate unknown.
+Older prints can lack a saved setup. A matching printer name alone does not link a print.
+
+### Read the totals
+
+Hub counts each print once. Each retry counts as a separate print.
+The success rate counts full successes out of full, partial and failed prints.
+Hub leaves cancelled and unknown results out of the totals.
+Reported time and weight appear separately from estimates. A blank reading means unknown.
+Material cost includes waste and failed prints. Hub divides that cost by the number of usable parts.
+You need prices in one currency and a part count for each print.
+
+Choose **Export visible history** to save the filtered records and setups as a CSV file.
+The file includes the number of photos. The images stay in Hub.
+
+## Schedule printer service
+
+Open **Workshop**, choose **Service** and select a printer.
+Owners and admins can record a change to a nozzle, firmware or tuning.
+Add the date and notes for a modification or calibration print.
+
+1. Name the reminder. Choose an interval in days, print hours or grams, or select a device warning.
+2. Add a checklist, parts and supplies. Choose **Add reminder**.
+3. Choose **Pause new assignments** before service. This leaves the current print alone.
+   If a start request is pending, check its result first.
+4. Choose **Log service**, complete the checklist, add notes and choose **Save entry**.
+5. When the printer is ready, choose **Resume assignments**.
+
+Each schedule groups all the reasons into one reminder.
+After a print finishes, Hub counts reported hours and grams. It skips missing readings and estimates.
+Removing a reminder keeps the dated entries in the machine log.
+
 ## Plan a batch
 
 1. In Hub, open Print Queue.

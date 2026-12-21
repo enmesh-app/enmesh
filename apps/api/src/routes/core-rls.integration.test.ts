@@ -1638,6 +1638,12 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect(grant.status).toBe(200);
       const granted = await grant.json() as { version: string };
       request.printerVersion = granted.version;
+      const maintenance = "/workshop/maintenance/printers/" + printer.id + "/pause";
+      expect((await call(maintenance, "PUT", { paused: true })).status).toBe(200);
+      expect((await send()).status).toBe(409);
+      expect(status).not.toHaveBeenCalled();
+      expect(upload).not.toHaveBeenCalled();
+      expect((await call(maintenance, "PUT", { paused: false })).status).toBe(200);
       expect((await call(dispatchPath, "POST", { ...request, confirmStart: false })).status).toBe(400);
       expect((await call(dispatchPath, "POST", { ...request, filename: "untrusted.gcode" })).status).toBe(400);
       for (const key of [orgAReadKey, orgAFullKey, orgBFullKey]) {
@@ -1671,6 +1677,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       const version = (await read()).dispatchVersion;
       const pending = call(dispatchPath, "POST", { ...request, version });
       await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+      expect((await call(maintenance, "PUT", { paused: true })).status).toBe(409);
       expect((await call(dispatchPath, "POST", { ...request, version })).status).toBe(409);
       expect((await call(dispatchPath, "POST", { ...request, queueItemId: second.id, version: second.dispatchVersion })).status).toBe(409);
       expect((await call(itemPath, "PATCH", { status: "printing" })).status).toBe(409);
