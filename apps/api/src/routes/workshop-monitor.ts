@@ -16,6 +16,7 @@ import {
 import { clearDispatch } from "./dispatch.js";
 import { canManage } from "./printers.js";
 import { workshopAlerts } from "./workshop-alerts.js";
+import { maintenanceRoutes } from "./maintenance.js";
 
 // A requeue creates another attempt with the same build and plate. Read the latest
 // attempt rather than multiplying the rows on the queue or matching by filename.
@@ -63,6 +64,7 @@ workshopMonitor.use("*", requireAuth, bodyLimit({ maxSize: 64_000 }), async (c, 
 });
 
 workshopMonitor.route("/", workshopAlerts);
+workshopMonitor.route("/maintenance", maintenanceRoutes);
 
 workshopMonitor.get("/", async c => {
   const principal = c.get("principal");
@@ -70,7 +72,7 @@ workshopMonitor.get("/", async c => {
   const snapshot = await withOrgTx(orgId, async tx => {
     const [saved] = await tx.select().from(views).where(and(eq(views.orgId, orgId), eq(views.userId, userId)));
     const machines = await tx.select({
-      id: printers.id, name: printers.name, kind: printers.kind, profile: printers.workshop,
+      id: printers.id, name: printers.name, kind: printers.kind, profile: printers.workshop, servicePaused: printers.servicePaused,
       status: readings.status, polledAt: readings.polledAt, lastGood: readings.lastGood, lastGoodAt: readings.lastGoodAt,
       openJobs: sql<number>`(SELECT count(*)::int FROM printer_jobs j WHERE j.org_id = ${printers.orgId}
         AND j.printer_id = ${printers.id} AND j.reviewed_at IS NULL
@@ -171,7 +173,8 @@ workshopMonitor.post("/jobs/:id/review", async c => {
       const [plate] = await tx.select().from(platePlans).where(and(eq(platePlans.orgId, orgId),
         eq(platePlans.queueId, queueId), eq(platePlans.version, input.data.plateVersion))).for("share");
       if (!plate?.evidence || plate.plan.printerId !== job.printerId) return "stale";
-      const check = await inspectPlateInputs(tx, orgId, [plate]);
+      // A service pause only prevents new work. This job is already over.
+      const check = await inspectPlateInputs(tx, orgId, [plate], true);
       if (check(plate).reasons.length) return "stale";
       confirmedPlan = plate.plan;
     }

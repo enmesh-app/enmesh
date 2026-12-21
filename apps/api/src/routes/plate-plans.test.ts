@@ -99,6 +99,24 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("plate plan isolati
     await pool.end();
   });
 
+  it("blocks new assignments and keeps a reviewed plate available during and after service", async () => {
+    const pause = (paused: boolean) => app.request("/api/v1/workshop/maintenance/printers/" + printerA + "/pause", {
+      method: "PUT", headers: { "Remote-Email": ownerEmail, "X-Enmesh-Org-Id": org, "Content-Type": "application/json" },
+      body: JSON.stringify({ paused }),
+    });
+    expect((await pause(true)).status).toBe(200);
+    const [a, b] = (await board()).items;
+    expect(a!.reasons).toContain("New assignments are paused for maintenance.");
+    expect(a!.reviewed).toBe(true);
+    expect(b!.reviewed).toBe(true);
+    const next = plan(printerA, 2, spoolA);
+    const assign = () => request("", { queueId: queueB, version: b!.version, plan: next, review: evidence(next) }, "PUT");
+    expect((await assign()).status).toBe(409);
+    expect((await pause(false)).status).toBe(200);
+    expect((await board()).items[0]!.reviewed).toBe(true);
+    expect((await assign()).status).toBe(200);
+  });
+
   it("reviews two plates and invalidates only affected evidence", async () => {
     expect((await board()).items.map(r => r.reviewed)).toEqual([true,true]);
     await withOrgTx(org, tx => tx.execute(sql`UPDATE workspace_printers SET workshop=jsonb_set(workshop,'{nozzle}','"0.8 mm"')

@@ -8,6 +8,8 @@ import { PrintSelect } from "./PrintControls.js";
 import { PrinterJobReview } from "./PrinterJobReview.js";
 import { WorkshopAlerts } from "./WorkshopAlerts.js";
 import { WorkshopEditor } from "./WorkshopEditor.js";
+import { Maintenance, useMaintenance } from "./Maintenance.js";
+import { RunJournal } from "./RunJournal.js";
 import { MachineRow } from "./WorkshopRow.js";
 import { matchesView, modes, workshopRows } from "./workshop-status.js";
 import { queueItemName } from "./checklist.js";
@@ -28,6 +30,9 @@ export function Workshop({ orgId, canWrite, onQueue, onBack, onBuild, wall, setW
   const workshop = useQuery({ queryKey: ["workshop", orgId], queryFn: api.workshop, refetchInterval: 15_000, refetchOnMount: "always" });
   const queue = useQuery({ queryKey: ["print-queue", orgId], queryFn: api.listPrintQueue, refetchInterval: 15_000, refetchOnMount: "always" });
   const [filter, setFilter] = useState(empty);
+  const [section, setSection] = useState("Printers");
+  const maintenance = useMaintenance(orgId, !wall);
+  const due = maintenance.data?.dueCount ?? 0;
   const [saving, setSaving] = useState(false);
   const [viewName, setViewName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -86,7 +91,7 @@ export function Workshop({ orgId, canWrite, onQueue, onBack, onBuild, wall, setW
           {data && <p className="mt-1 text-muted-foreground">{attention} {attention === 1 ? "needs" : "need"} attention · {active} active · {rows.length} {rows.length === 1 ? "printer" : "printers"}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => { setWall(!wall); setSelected([]); setSaving(false); }}>
+          <Button size="sm" variant="outline" onClick={() => { setWall(!wall); setSection("Printers"); setSelected([]); setSaving(false); }}>
             <Monitor className="size-4" aria-hidden />{wall ? "Exit wall display" : "Wall display"}
           </Button>
           {!wall && <Button size="sm" onClick={onQueue}><Printer className="size-4" aria-hidden />Print Queue</Button>}
@@ -94,7 +99,16 @@ export function Workshop({ orgId, canWrite, onQueue, onBack, onBuild, wall, setW
       </header>
       {(workshop.isError || queue.isError) && <p role="alert" className="text-destructive">Workshop updates stopped. Check your connection. Earlier readings can be stale.</p>}
       {workshop.isPending && <p role="status">Loading workshop…</p>}
-      {data && <>
+      {!wall && <nav aria-label="Workshop views" className="flex flex-wrap gap-1 border-b border-border">
+        {["Printers", "Print history", "Service"].map(name => <button key={name} type="button"
+          className="flex items-center gap-1.5 border-b-2 border-transparent px-2 py-2 text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:text-foreground sm:px-4"
+          aria-pressed={section === name} onClick={() => setSection(name)}>
+          {name}{name === "Service" && due > 0 && <span className="rounded bg-amber-500/15 px-1 text-xs text-amber-800 dark:text-amber-300">{due} due</span>}
+        </button>)}
+      </nav>}
+      {data && !wall && section === "Print history" && <RunJournal orgId={orgId} canWrite={canWrite} />}
+      {data && !wall && section === "Service" && <Maintenance orgId={orgId} canManage={Boolean(canEdit)} />}
+      {data && (wall || section === "Printers") && <>
         <WorkshopAlerts orgId={orgId} printers={data.printers} canAct={canWrite && !wall} canManage={Boolean(canEdit)} wall={wall}
           initialIncidentId={initialIncidentId} onOpenEvent={openEvent} />
         {!!(unassigned.length || data.unresolved.length) && <section aria-label="Unconfirmed plates" className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">

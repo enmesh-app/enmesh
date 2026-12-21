@@ -175,7 +175,7 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("printer identity a
     expect(saved).toMatchObject({ id, name: "New name", kind: "octoprint", control: { supported: [], allowed: [] } });
     const updated = saved!.control!.version;
     expect((await device("grants", { version: updated, grants: { owner: ["cancel"], admin: [] } })).status).toBe(409);
-    await pollPrinterObservations();
+    await pollPrinterObservations(org);
     const read = await withOrgTx(org, tx => tx.execute(sql`SELECT p.workshop->>'notes' AS notes, j.state, o.status->>'state' AS reading
       FROM workspace_printers p JOIN printer_jobs j ON p.id=j.printer_id AND p.org_id=j.org_id
       JOIN printer_observations o ON o.printer_id=p.id AND o.org_id=p.org_id WHERE p.org_id=${org} AND p.id=${id}`));

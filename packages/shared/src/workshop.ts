@@ -56,6 +56,7 @@ export type ReviewPrinterJob = z.infer<typeof ReviewPrinterJobSchema>;
 
 export type WorkshopPrinter = Pick<PrinterSummary, "id" | "name" | "kind"> & {
   profile: WorkshopProfile;
+  servicePaused?: boolean;
   status?: PrinterStatus | null;
   polledAt?: string | null;
   lastGoodAt?: string | null;

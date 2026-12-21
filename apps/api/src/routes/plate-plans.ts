@@ -38,7 +38,7 @@ plateRoutes.use("*", requireAuth, bodyLimit({ maxSize: 384_000 }), async (c, nex
 
 // Compare only the assigned machine and spools. A rename or a change to an
 // unrelated printer must not invalidate every plate in a large workshop.
-export async function inspectPlateInputs(tx: Tx, orgId: string, rows: Candidate[]) {
+export async function inspectPlateInputs(tx: Tx, orgId: string, rows: Candidate[], reviewingResult = false) {
   const ids = [...new Set(rows.flatMap(r => [r.plan.sourceId, r.plan.sliceId].filter((id): id is string => !!id)))];
   const sources = await tx.select({
     id: files.id, sha256: files.sha256, filename: files.filename, category: files.category, format: files.format,
@@ -55,7 +55,7 @@ export async function inspectPlateInputs(tx: Tx, orgId: string, rows: Candidate[
     .from(modelSetItems).innerJoin(modelSets, and(eq(modelSets.id, modelSetItems.modelSetId), eq(modelSets.orgId, orgId)))
     .where(and(inArray(modelSetItems.modelSetId, sets), inArray(modelSetItems.fileEntryId, ids))) : [];
   const pairs = new Set(members.map(m => m.set + m.file));
-  const machines = await tx.select({ id: printers.id, profile: printers.workshop }).from(printers)
+  const machines = await tx.select({ id: printers.id, profile: printers.workshop, paused: printers.servicePaused }).from(printers)
     .where(and(eq(printers.orgId, orgId), eq(printers.disconnected, false), notInArray(printers.kind, [...inventoryKinds]),
       inArray(printers.id, rows.flatMap(r => r.plan.printerId ? [r.plan.printerId] : []))));
   const reservations = await getReservations(tx, orgId);
@@ -111,7 +111,13 @@ export async function inspectPlateInputs(tx: Tx, orgId: string, rows: Candidate[
       }
     }
     const plateName = source && plateChoices(source).find(p => p.index === plan.plateIndex)?.name;
-    return { current, reasons, filename: source?.filename ?? null, plateName: plateName ?? "Unknown plate" };
+    // A service pause blocks a new assignment without invalidating the
+    // evidence needed to review a print that has already finished.
+    const reviewed = !!evidence && !reasons.length;
+    if (!reviewingResult && machines.some(p => p.id === plan.printerId && p.paused)) {
+      reasons.push("New assignments are paused for maintenance.");
+    }
+    return { current, reasons, reviewed, filename: source?.filename ?? null, plateName: plateName ?? "Unknown plate" };
   };
 }
 
@@ -124,9 +130,9 @@ plateRoutes.get("/", async c => {
     if (!rows.length) return { items: [], presets: saved };
     const check = await inspectPlateInputs(tx, orgId, rows);
     const items: PlateRecord[] = rows.map(row => {
-      const { reasons, filename, plateName } = check(row);
+      const { reasons, reviewed, filename, plateName } = check(row);
       const { id, version, queueId, plan } = row;
-      return { id, version, queueId, plan, filename, plateName, reasons, reviewed: !!row.evidence && !reasons.length };
+      return { id, version, queueId, plan, filename, plateName, reasons, reviewed };
     });
     return { items, presets: saved };
   });
@@ -162,6 +168,10 @@ plateRoutes.put("/", async c => {
     const rows = await lockBoard(tx, orgId);
     const existing = rows.find(row => row.queueId === queueId && row.sourceId === plan.sourceId && row.plateIndex === plan.plateIndex);
     if ((existing?.version ?? null) !== version) return "This plan changed. Reopen the current plate.";
+    if (plan.printerId) {
+      await tx.select({ id: printers.id }).from(printers)
+        .where(and(eq(printers.orgId, orgId), eq(printers.id, plan.printerId))).for("share");
+    }
     const [item] = await tx.select({ id: queue.id }).from(queue)
       .where(and(eq(queue.orgId, orgId), eq(queue.id, queueId))).for("key share");
     if (!item) return "Queue item unavailable.";

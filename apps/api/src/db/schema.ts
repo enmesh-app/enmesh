@@ -95,6 +95,7 @@ export const workspacePrinters = pgTable("workspace_printers", {
   name: text("name").notNull(),
   kind: text("kind").$type<PrinterInput["kind"]>().notNull(),
   disconnected: boolean("disconnected").notNull().default(false),
+  servicePaused: boolean("service_paused").notNull().default(false),
   connectionVersion: uuid("connection_version").notNull().defaultRandom(),
   controlGrants: jsonb("control_grants").$type<PrinterGrants>().notNull().default({ owner: [], admin: [] }),
   inspection: jsonb("inspection").$type<{ userId: string; checkedAt: string; status: PrinterStatus; requestId?: string }>(),
@@ -898,6 +899,21 @@ export const platePresets = pgTable("plate_presets", {
   name: text("name").notNull(),
   setup: jsonb("setup").$type<PlateSetup>().notNull(),
 }, t => [primaryKey({ columns: [t.orgId, t.name] })]);
+
+export const runNotes = pgTable("run_notes", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  runKey: text("run_key").notNull(),
+  version: uuid("version").defaultRandom().notNull(),
+  note: jsonb("note").$type<import("@enmesh/shared").JournalNote>().notNull(),
+}, t => [primaryKey({ columns: [t.orgId, t.runKey] })]);
+
+export const runPhotos = pgTable("run_photos", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  runKey: text("run_key").notNull(),
+  id: uuid("id").primaryKey().defaultRandom(),
+  bytes: pgBytes("bytes").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [index("run_photos_source").on(t.orgId, t.runKey)]);
 
 export const printRuns = pgTable(
   "print_runs",
