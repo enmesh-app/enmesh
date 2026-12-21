@@ -28,7 +28,7 @@ export function describePrinter(printer: WorkshopPrinter, item?: QueueItemDto, n
   const attention = openJobs > 0 || needsResult || pendingStart ||
     (lost ? !intentional && (!!status || old) : faults.has(status.state));
   const next = pendingStart ? "Check the start request in Print Queue" :
-    openJobs ? `Review ${openJobs} uncertain ${openJobs === 1 ? "job" : "jobs"}` :
+    openJobs ? `Review ${openJobs} ${openJobs === 1 ? "job" : "jobs"}` :
     needsResult ? "Check the part before recording a result" :
     stale && !intentional ? "Check the connection" :
     status?.state === "paused" ? "Check why the job paused" :

@@ -12,7 +12,7 @@ type DuePrinter = {
   lease: string; setup: Record<string, unknown>;
 };
 type Observation = {
-  activeJobId: string | null; polledAt: Date | null; status: PrinterStatus | null;
+  activeJobId: string | null; lastGoodAt: Date | null; lastGood: PrinterStatus | null; status: PrinterStatus | null;
 };
 
 const intervalMs = 30_000;
@@ -26,6 +26,16 @@ function trustworthy(status: PrinterStatus): boolean {
 function safeHistory(entry: PrinterHistoryEntry): boolean {
   return Boolean(entry.jobId && Number.isFinite(Date.parse(entry.startedAt)) &&
     (!entry.endedAt || Number.isFinite(Date.parse(entry.endedAt))));
+}
+
+// A brief gap can interrupt one job on a device with no job IDs. Never link
+// this evidence to a queue item, and split the observations if progress reset.
+function continuousProgress(prior: Observation, current: PrinterStatus, at: Date) {
+  const last = prior.lastGood;
+  return prior.lastGoodAt && at.getTime() - new Date(prior.lastGoodAt).getTime() <= 3 * intervalMs &&
+    last?.filename && last.filename === current.filename && last.progress != null && last.progress > 0 &&
+    current.progress != null && current.progress >= last.progress &&
+    (last.layer == null || current.layer == null || current.layer >= last.layer);
 }
 
 async function claim(orgId: string, limit: number): Promise<DuePrinter[]> {
@@ -71,7 +81,7 @@ async function pollOne(row: DuePrinter) {
   const observedAt = new Date();
   await withOrgTx(row.orgId, async tx => {
     const { rows } = await tx.execute<Observation>(sql`
-      SELECT active_job_id AS "activeJobId", polled_at AS "polledAt", status
+      SELECT active_job_id AS "activeJobId", last_good_at AS "lastGoodAt", last_good AS "lastGood", status
       FROM printer_observations WHERE org_id = ${row.orgId}::uuid
         AND printer_id = ${row.id}::uuid AND lease = ${row.lease}::uuid
       FOR UPDATE
@@ -119,19 +129,23 @@ async function pollOne(row: DuePrinter) {
         ? "uncertain" : live ? status.state : entry.state;
       const { rows: matched } = await tx.execute<{ id: string }>(sql`
         INSERT INTO printer_jobs (org_id, printer_id, device_key, filename, state,
-          started_at, last_seen_at, ended_at, setup)
+          started_at, last_seen_at, ended_at, setup, observed_live)
         VALUES (${row.orgId}::uuid, ${row.id}::uuid, ${deviceKey}, ${entry.filename},
           ${state}, ${new Date(entry.startedAt)}, ${observedAt},
           ${entry.endedAt ? new Date(entry.endedAt) : null},
-          ${deviceKey === currentNativeKey ? JSON.stringify(row.setup) : "{}"}::jsonb)
+          ${deviceKey === currentNativeKey ? JSON.stringify(row.setup) : "{}"}::jsonb,
+          ${deviceKey === currentNativeKey})
         ON CONFLICT (org_id, printer_id, device_key) DO UPDATE SET
+          setup = CASE WHEN EXCLUDED.observed_live AND NOT printer_jobs.observed_live
+            THEN EXCLUDED.setup ELSE printer_jobs.setup END,
+          observed_live = printer_jobs.observed_live OR EXCLUDED.observed_live,
           state = CASE WHEN printer_jobs.state = 'uncertain' AND EXCLUDED.state IN
             ('complete','cancelled','error') THEN EXCLUDED.state
             WHEN printer_jobs.state IN ('complete','cancelled','error') THEN printer_jobs.state
             ELSE EXCLUDED.state END,
           last_seen_at = EXCLUDED.last_seen_at,
           ended_at = COALESCE(printer_jobs.ended_at, EXCLUDED.ended_at)
-        WHERE (printer_jobs.state = 'uncertain' AND EXCLUDED.state IN ('complete','cancelled','error'))
+        WHERE (EXCLUDED.observed_live AND NOT printer_jobs.observed_live)
           OR (printer_jobs.state NOT IN ('complete','cancelled','error')
             AND printer_jobs.state IS DISTINCT FROM EXCLUDED.state)
           OR (printer_jobs.ended_at IS NULL AND EXCLUDED.ended_at IS NOT NULL)
@@ -140,13 +154,13 @@ async function pollOne(row: DuePrinter) {
       if (activeJobId === matched[0]?.id && ["complete", "cancelled", "error"].includes(state)) activeJobId = null;
     }
     if (status.state === "printing" || status.state === "paused") {
-      if (activeJobId && prior.status && !["printing", "paused"].includes(prior.status.state) && !status.jobId) {
-        // A new reading after an outage may describe a different print.
+      if (activeJobId && prior.status && !["printing", "paused"].includes(prior.status.state) && !status.jobId &&
+        (currentNativeKey || !continuousProgress(prior, status, observedAt))) {
         activeJobId = null;
       }
       if (activeJobId) {
-        const { rows: existing } = await tx.execute<{ deviceKey: string; filename: string | null }>(sql`
-          SELECT device_key AS "deviceKey", filename FROM printer_jobs
+        const { rows: existing } = await tx.execute<{ deviceKey: string; filename: string | null; reviewed: boolean }>(sql`
+          SELECT device_key AS "deviceKey", filename, reviewed_at IS NOT NULL AS reviewed FROM printer_jobs
           WHERE org_id = ${row.orgId}::uuid AND id = ${activeJobId}::uuid
         `);
         const changedName = existing[0]?.filename && status.filename && existing[0].filename !== status.filename;
@@ -155,7 +169,8 @@ async function pollOne(row: DuePrinter) {
           !existing[0].deviceKey.startsWith("native:" + status.jobId + ":");
         const changedNative = currentNativeKey && existing[0]?.deviceKey.startsWith("native:") &&
           existing[0].deviceKey !== currentNativeKey;
-        if (changedName || changedId || changedNative) {
+        const reviewedDuringGap = existing[0]?.reviewed && !status.jobId && prior.status && !trustworthy(prior.status);
+        if (changedName || changedId || changedNative || reviewedDuringGap) {
           await tx.execute(sql`UPDATE printer_jobs SET state = 'uncertain'
             WHERE org_id = ${row.orgId}::uuid AND id = ${activeJobId}::uuid
               AND state IN ('printing', 'paused')`);

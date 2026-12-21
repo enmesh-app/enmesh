@@ -36,7 +36,7 @@ const jobFields = {
   outcome: jobs.outcome, reviewedAt: jobs.reviewedAt, build: queueBuild(jobs),
 };
 
-function serialize(job: Omit<typeof jobs.$inferSelect, "orgId" | "deviceKey"> & { build: WorkshopBuild | null }): WorkshopJob {
+function serialize(job: Omit<typeof jobs.$inferSelect, "orgId" | "deviceKey" | "observedLive"> & { build: WorkshopBuild | null }): WorkshopJob {
   return {
     ...job, startedAt: job.startedAt.toISOString(), lastSeenAt: job.lastSeenAt.toISOString(),
     endedAt: job.endedAt?.toISOString() ?? null, reviewedAt: job.reviewedAt?.toISOString() ?? null,
@@ -69,7 +69,8 @@ workshopMonitor.get("/", async c => {
       id: printers.id, name: printers.name, kind: printers.kind, profile: printers.workshop,
       status: readings.status, polledAt: readings.polledAt, lastGood: readings.lastGood, lastGoodAt: readings.lastGoodAt,
       openJobs: sql<number>`(SELECT count(*)::int FROM printer_jobs j WHERE j.org_id = ${printers.orgId}
-        AND j.printer_id = ${printers.id} AND j.reviewed_at IS NULL AND j.state = 'uncertain')`,
+        AND j.printer_id = ${printers.id} AND j.reviewed_at IS NULL
+        AND (j.state = 'uncertain' OR (j.observed_live AND j.state IN ('complete', 'cancelled', 'error'))))`,
     }).from(printers).leftJoin(readings, and(eq(readings.orgId, orgId), eq(readings.printerId, printers.id)))
       .where(and(eq(printers.orgId, orgId), notInArray(printers.kind, [...inventoryKinds])))
       .orderBy(asc(printers.name), asc(printers.id));
@@ -132,7 +133,8 @@ workshopMonitor.get("/printers/:id/jobs", async c => {
   if (!id.success || !input.success) return c.json({ error: "Invalid history request." }, 400);
   const rows = await withOrgTx(orgId, tx => tx.select(jobFields).from(jobs)
     .where(and(eq(jobs.orgId, orgId), eq(jobs.printerId, id.data)))
-    .orderBy(sql`(${jobs.state} = 'uncertain' AND ${jobs.reviewedAt} IS NULL) DESC`, desc(jobs.startedAt), desc(jobs.id))
+    .orderBy(sql`(${jobs.reviewedAt} IS NULL AND (${jobs.state} = 'uncertain' OR
+      (${jobs.observedLive} AND ${jobs.state} IN ('complete','cancelled','error')))) DESC`, desc(jobs.startedAt), desc(jobs.id))
     .limit(31).offset(input.data.offset));
   return c.json({ items: rows.slice(0, 30).map(serialize), hasMore: rows.length > 30 });
 });

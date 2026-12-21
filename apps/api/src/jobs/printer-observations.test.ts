@@ -86,6 +86,35 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("read-only printer 
     expect(result.observation.activeJobId).toBeNull();
   });
 
+  it("keeps one job across a brief gap in progress but separates a restarted file", async () => {
+    for (const progress of [0.57, null, 0.59, null, 0.02]) {
+      vi.mocked(printerAdapters.moonraker.status).mockResolvedValueOnce(progress === null
+        ? { state: "offline" } : { state: "printing", progress, filename });
+      await due();
+      await pollPrinterObservations();
+      if (progress === 0.59) expect((await rows()).jobs).toMatchObject([{ state: "printing" }]);
+    }
+    expect((await rows()).jobs.map(job => job.state)).toEqual(["uncertain", "printing"]);
+  });
+
+  it("captures setup only on the first confirmed reading of a job found in history", async () => {
+    history = [{ jobId: "already-running", filename, state: "printing", startedAt: new Date().toISOString() }];
+    const setup = async () => withOrgTx(orgId, async tx => (await tx.execute(sql`
+      SELECT setup, observed_live FROM printer_jobs WHERE org_id = ${orgId}::uuid
+        AND printer_id = ${printerId}::uuid`)).rows);
+    reading = "offline";
+    await pollPrinterObservations();
+    expect(await setup()).toEqual([{ setup: {}, observed_live: false }]);
+    reading = "printing";
+    for (const nozzle of ["0.6 mm", "0.4 mm"]) {
+      await withOrgTx(orgId, tx => tx.update(workspacePrinters).set({ workshop: { nozzle } })
+        .where(eq(workspacePrinters.id, printerId)));
+      await due();
+      await pollPrinterObservations();
+      expect(await setup()).toEqual([{ setup: { nozzle: "0.6 mm" }, observed_live: true }]);
+    }
+  });
+
   it("replays native history without duplicate jobs or queue outcomes", async () => {
     history = [{
       jobId: "printer-job-100", filename: "plate-ten.gcode", state: "interrupted",

@@ -21,6 +21,7 @@ CREATE TABLE printer_jobs (
   org_id uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   printer_id uuid NOT NULL REFERENCES workspace_printers(id) ON DELETE CASCADE,
   device_key text NOT NULL,
+  observed_live boolean NOT NULL DEFAULT true,
   filename text,
   state text NOT NULL CHECK (state IN ('printing', 'paused', 'complete', 'cancelled', 'error', 'uncertain')),
   started_at timestamptz NOT NULL,

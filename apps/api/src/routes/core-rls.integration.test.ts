@@ -343,6 +343,10 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         orgId, printerId, filename: "plate10.gcode", deviceKey, startedAt: now, lastSeenAt: now,
         state: "uncertain" as const, setup: { nozzle: "0.6 mm" },
       }))).returning();
+      await tx.insert(printerJobs).values([true, false].map(observedLive => ({
+        orgId, printerId: fleet[1]!.id, filename: "external.gcode", deviceKey: String(observedLive),
+        startedAt: now, lastSeenAt: now, state: "complete" as const, observedLive,
+      })));
       return { fleet, printerId, item: item!, jobs, now, modelSetId, buildId };
     });
     const { fleet, printerId, item, jobs, now } = seeded;
@@ -356,6 +360,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect((await call("/views", "PUT", prefs)).status).toBe(200);
       const snapshot = await (await call("")).json() as import("@enmesh/shared").WorkshopSnapshot;
       expect(snapshot.preferences).toEqual(prefs);
+      expect(snapshot.printers.find(p => p.id === fleet[1]!.id)?.openJobs).toBe(1);
       expect(snapshot.printers.find(p => p.id === printerId)).toMatchObject({ openJobs: 2,
         profile: { group: "Garage", nozzle: "0.6 mm" }, status: { state: "idle" } });
       expect(JSON.stringify(snapshot)).not.toContain("test-0.example.org");

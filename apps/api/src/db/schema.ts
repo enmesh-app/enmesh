@@ -123,6 +123,7 @@ export const printerJobs = pgTable("printer_jobs", {
   orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   printerId: uuid("printer_id").notNull().references(() => workspacePrinters.id, { onDelete: "cascade" }),
   deviceKey: text("device_key").notNull(),
+  observedLive: boolean("observed_live").notNull().default(true),
   filename: text("filename"),
   state: text("state").$type<WorkshopJob["state"]>().notNull(),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
