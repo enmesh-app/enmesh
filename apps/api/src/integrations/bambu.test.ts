@@ -11,7 +11,9 @@ const origin = "mqtts://192.168.7.6:8883";
 const trusted = new X509Certificate(tls.rootCertificates[0]!);
 const connection = { origin, orgId: "workshop", serial: "ABC123", apiKey: "fixture-code" };
 
-function broker(fingerprint256 = trusted.fingerprint256, returnCode = 0, textResponse = false) {
+function broker(fingerprint256 = trusted.fingerprint256, returnCode = 0, textResponse = false,
+  finalReport: Record<string, unknown> = { gcode_state: "PAUSE", mc_percent: 64, subtask_name: "arm",
+    layer_num: 8, total_layer_num: 20, nozzle_temper: 211.5, bed_temper: 59, mc_remaining_time: 12 }) {
   config.bambuOrigins = "workshop=" + origin + "#" + trusted.raw.toString("base64");
   const sent: Packet[] = [];
   const parser = mqtt.parser();
@@ -31,8 +33,7 @@ function broker(fingerprint256 = trusted.fingerprint256, returnCode = 0, textRes
           payload: JSON.stringify({ print: { gcode_state: "IDLE" } }) } as const;
         send({ ...report, topic: "device/OTHER/report" });
         send({ ...report, retain: true });
-        send({ ...report, payload: JSON.stringify({ print: { gcode_state: "PAUSE", mc_percent: 64, subtask_name: "arm",
-          layer_num: 8, total_layer_num: 20, nozzle_temper: 211.5, bed_temper: 59, mc_remaining_time: 12 } }) });
+        send({ ...report, payload: JSON.stringify({ print: finalReport }) });
       }
     });
   });
@@ -53,6 +54,13 @@ afterEach(() => {
 });
 
 describe("Bambu LAN", () => {
+  it("keeps a valid idle bed reading and omits a missing one", async () => {
+    broker(undefined, 0, false, { gcode_state: "IDLE", bed_temper: 34 });
+    expect(await bambu.status(connection)).toEqual({ state: "idle", bedC: 34 });
+    vi.restoreAllMocks();
+    broker(undefined, 0, false, { gcode_state: "IDLE", bed_temper: null });
+    expect(await bambu.status(connection)).toEqual({ state: "idle" });
+  });
   it("blocks other workspaces and sends no credentials on certificate mismatch", async () => {
     const sent = broker("cd".repeat(32));
     expect(await bambu.status({ ...connection, orgId: "different" })).toEqual({ state: "blocked" });

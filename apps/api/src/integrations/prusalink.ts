@@ -83,7 +83,8 @@ export const prusalink: PrinterAdapter = {
     const raw = status.data.printer.state;
     if (!Object.hasOwn(states, raw)) return { state: "unavailable" };
     const state = states[raw as keyof typeof states];
-    if (state !== "printing" && state !== "paused") return { state };
+    const bedReading = status.data.printer.temp_bed != null ? { bedC: status.data.printer.temp_bed } : {};
+    if (state !== "printing" && state !== "paused") return { state, ...bedReading };
     const current = status.data.job;
     let details = current;
     if (!current?.file) {
@@ -100,7 +101,7 @@ export const prusalink: PrinterAdapter = {
       ...(current?.id != null ? { jobId: String(current.id) } : {}),
       ...(remaining != null ? { remainingSeconds: remaining } : {}),
       ...(status.data.printer.temp_nozzle != null ? { nozzleC: status.data.printer.temp_nozzle } : {}),
-      ...(status.data.printer.temp_bed != null ? { bedC: status.data.printer.temp_bed } : {}),
+      ...bedReading,
     };
   },
 };

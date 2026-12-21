@@ -6,14 +6,17 @@ description: Follow work on Hub, Capture, and Studio. Find the releases and guid
 The [Enmesh Suite Roadmap](https://github.com/orgs/enmesh-app/projects/1) shows planned work, work in progress, and completed issues.
 For a specific feature, open its issue to see the scope and follow the discussion.
 
-## In progress · Run a personal workshop
+## Complete on main · Run a personal workshop
 
-The [next phase, M6](https://github.com/enmesh-app/enmesh/issues/222), focuses on tinkerers with many different printers.
+[M6](https://github.com/enmesh-app/enmesh/issues/222) brings a personal workshop into Hub.
+[Hub v0.1.16](https://github.com/enmesh-app/enmesh/releases/tag/v0.1.16) includes printer controls, filament tracking and print history.
+Workshop recovery, reminder rules and event feeds require a build after v0.1.16.
+
 You own two printers of the same model. One has a larger nozzle. The other is halfway through a rebuild.
 Which one printed your last good part, and what changed since then?
 
-Hub already tracks [print attempts](/docs/print-queue/) and [build progress](/docs/capture/#resume-a-build).
-The first step brings the printer, plate and build together in the [Workshop view](/docs/print-queue/#find-your-place-in-the-workshop).
+Hub tracks [print attempts](/docs/print-queue/) and [build progress](/docs/capture/#resume-a-build).
+Open the [Workshop view](/docs/print-queue/#find-your-place-in-the-workshop) to see the printer, plate and build together.
 After a break, see the last known result, what remains uncertain and the next action.
 If a printer loses contact mid-print, Hub keeps the result open until you review it.
 
@@ -25,16 +28,17 @@ If a printer loses contact mid-print, Hub keeps the result open until you review
 ### Prepare and run the next print
 
 - [Prepare a plate](/docs/print-queue/#prepare-and-review-a-plate) from a file or saved build. Compare printers, review slices, save setups, and check the plate timeline.
-- [Choose printer controls](/docs/integrations/#printer-and-inventory-compatibility) for each machine. [Track #226](https://github.com/enmesh-app/enmesh/issues/226) for supported commands and device tests.
-- [Check loaded spools](https://github.com/enmesh-app/enmesh/issues/227) against the whole plate. Account for color changes, waste and retries.
+- [Choose printer controls](/docs/integrations/#printer-and-inventory-compatibility) for each machine. Check which commands each printer supports before you turn them on.
+- [Check loaded spools](/docs/print-queue/#find-weigh-and-move-filament) against the whole plate. Account for color changes, waste and retries.
 
 ### Keep the workshop ready
 
-- [Track modifications and maintenance](https://github.com/enmesh-app/enmesh/issues/228). Compare test prints before and after a change. Keep tuning notes with each machine.
-- [Bring in records and automate routine tasks](https://github.com/enmesh-app/enmesh/issues/229). Set reminders for a cool bed or low stock.
+- [Schedule service](/docs/print-queue/#schedule-printer-service) and [compare test prints](/docs/print-queue/#compare-prints-and-reuse-a-setup) before and after a change.
+- [Restore workshop records](/docs/print-queue/#move-workshop-records). Check file matches and skipped records before you import.
+- [Test a reminder](/docs/print-queue/#make-workshop-reminders) for a cool bed or low stock. Send selected events to a [home dashboard](/docs/integrations/#workshop-event-feeds-and-webhooks).
 
 One person can manage a large collection without a team account or a production schedule.
-Core tasks must work with AI off. Printer control stays opt-in.
+Core tasks work with AI off. Printer control stays optional. Reminders cannot start a print.
 [Shared facilities, print farms and commercial tools](https://github.com/enmesh-app/enmesh/issues/230) come last, outside M6.
 
 ## Find features in your version

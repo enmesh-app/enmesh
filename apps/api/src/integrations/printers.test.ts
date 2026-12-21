@@ -185,6 +185,25 @@ describe("Moonraker status", () => {
       layer: 10, totalLayers: 20, nozzleC: 214.5, bedC: 60 });
   });
 
+  it("keeps valid bed readings through ready, idle and completed polling states", async () => {
+    let state: "ready" | "standby" | "complete" = "ready";
+    let temperature: number | null = 51;
+    await mockPrinter((_req, res) => res.end(JSON.stringify({ result: { status: {
+      webhooks: { state: "ready" },
+      ...(state === "ready" ? {} : { print_stats: { state } }),
+      heater_bed: { temperature },
+    } } })));
+    expect(await read()).toEqual({ state: "ready", bedC: 51 });
+    state = "standby";
+    temperature = 43;
+    expect(await read()).toEqual({ state: "idle", bedC: 43 });
+    state = "complete";
+    temperature = 35;
+    expect(await read()).toEqual({ state: "complete", bedC: 35 });
+    temperature = null;
+    expect(await read()).toEqual({ state: "complete" });
+  });
+
   it("does not read unapproved history or accept malformed time data", async () => {
     config.printerOrigins = "";
     const get = vi.spyOn(http, "get");
@@ -267,6 +286,16 @@ describe("Moonraker status", () => {
 });
 
 describe("PrusaLink status", () => {
+  it("keeps bed readings while idle and after a print finishes", async () => {
+    let state = "READY", bed: number | null = 54;
+    await mockPrinter((_req, res) => res.end(JSON.stringify({ printer: { state, temp_bed: bed } })));
+    const readStatus = () => printerAdapters.prusalink.status({ orgId, origin, apiKey });
+    expect(await readStatus()).toEqual({ state: "ready", bedC: 54 });
+    state = "FINISHED"; bed = 35;
+    expect(await readStatus()).toEqual({ state: "complete", bedC: 35 });
+    state = "IDLE"; bed = null;
+    expect(await readStatus()).toEqual({ state: "idle" });
+  });
   it("reads progress with an API key and ignores details from a different job", async () => {
     const calls: unknown[] = [];
     let jobId = 7;

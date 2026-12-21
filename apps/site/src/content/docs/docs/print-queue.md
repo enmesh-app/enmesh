@@ -170,6 +170,63 @@ Hub keeps one record for each spool.
 For FilaMan and Spoolman, use **Sync now** to refresh weights.
 Hub keeps your local locations and shopping list. It never writes to either source.
 
+## Move workshop records
+
+Open **Workshop → Move records** as an owner or admin.
+Choose **Export workshop** to save a JSON copy of supported records.
+Keep the copy in your backup store.
+The export includes file names and checksums, printer profile details, individual local spools, idle queue cards, manual prints, and finished print history.
+Bulk inventory stays in the original workspace. Keep a separate record of it.
+It does not include file contents, printer connections, passwords, access grants, active jobs, or start commands.
+The saved history includes known values and results. Missing facts stay unknown.
+Hub can export one archive up to 9 MB. A larger workshop needs another backup method until exports can be split.
+
+To recover records in another workspace, first upload or scan the original files there.
+Hub matches each file by checksum.
+Then choose the JSON file, select **Preview import**, and read each decision.
+The preview lists local file matches, records ready to add, records already present, and blocked records.
+A file with no match or several matches needs your review.
+The preview also names unsupported fields. Remove them from the export before you try again.
+Choose **Import ready records** only after checking the list.
+If the destination changes, Hub asks for a fresh preview.
+Importing the same archive twice adds no duplicate records.
+
+Hub saves imported printer profiles as templates with no connection.
+Read them under **Saved printer profiles** and **Imported print history** on the same page.
+Queued cards return without a printer assignment.
+Imported finished controller and build history stays in the archive list.
+Later exports keep these records and saved printer profiles with their original identifiers.
+Manual print records keep their dates and any saved file names, revisions and materials.
+If the old file is gone, Hub keeps the print record without a file link.
+Check spools and files before you use a restored queue card.
+This import does not restore a full server or database backup.
+
+## Make workshop reminders
+
+Open **Workshop → Rules** as an owner or admin.
+Rules start off.
+Name a rule, choose **Printer bed cools** or **Spool stock is low**, and enter a threshold.
+For a bed rule, choose all available printers or a saved group.
+Hub can use bed temperatures from Moonraker, PrusaLink and Bambu LAN.
+Hub excludes OctoPrint because its job report has no bed temperature.
+Choose **Add rule**, then **Test rule**.
+The test lists affected and excluded printers or spools without saving a result.
+It names machines that are stored, under repair, off, disconnected, or paused for service.
+Check the group and exclusions before you choose **Turn on rules**.
+
+A fresh idle bed reading must cross from above the threshold to that temperature or lower. Hub then adds a reminder.
+A known spool weight must cross from above its threshold to that weight or lower. Hub then adds a task.
+The first reading sets a starting point. It does not make a task.
+Old and repeated readings do not make another result.
+After a lost connection or a gap of more than two minutes, the next bed reading sets a new starting point.
+Choose **Complete** beside a result to mark it done.
+Choose **Turn off all rules** to stop new results for the workspace.
+Turning rules on again starts from current readings.
+The **Recent results** list keeps earlier results.
+Rules do not send printer commands.
+
+For home dashboards and other connections, see [workshop event feeds and webhooks](/docs/integrations/#workshop-event-feeds-and-webhooks).
+
 ## Prepare and review a plate
 
 Open **Print Queue** and choose **Prepare** on a queued item.

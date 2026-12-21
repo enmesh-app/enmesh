@@ -10,6 +10,9 @@ import { WorkshopAlerts } from "./WorkshopAlerts.js";
 import { WorkshopEditor } from "./WorkshopEditor.js";
 import { Maintenance, useMaintenance } from "./Maintenance.js";
 import { RunJournal } from "./RunJournal.js";
+import { WorkshopTransfer } from "./WorkshopTransfer.js";
+import { WorkshopRules } from "./WorkshopRules.js";
+import { WorkshopConnections } from "./WorkshopConnections.js";
 import { MachineRow } from "./WorkshopRow.js";
 import { matchesView, modes, workshopRows } from "./workshop-status.js";
 import { queueItemName } from "./checklist.js";
@@ -100,7 +103,7 @@ export function Workshop({ orgId, canWrite, onQueue, onBack, onBuild, wall, setW
       {(workshop.isError || queue.isError) && <p role="alert" className="text-destructive">Workshop updates stopped. Check your connection. Earlier readings can be stale.</p>}
       {workshop.isPending && <p role="status">Loading workshop…</p>}
       {!wall && <nav aria-label="Workshop views" className="flex flex-wrap gap-1 border-b border-border">
-        {["Printers", "Print history", "Service"].map(name => <button key={name} type="button"
+        {["Printers", "Print history", "Service", "Rules", "Move records", "Connections"].map(name => <button key={name} type="button"
           className="flex items-center gap-1.5 border-b-2 border-transparent px-2 py-2 text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:text-foreground sm:px-4"
           aria-pressed={section === name} onClick={() => setSection(name)}>
           {name}{name === "Service" && due > 0 && <span className="rounded bg-amber-500/15 px-1 text-xs text-amber-800 dark:text-amber-300">{due} due</span>}
@@ -108,6 +111,12 @@ export function Workshop({ orgId, canWrite, onQueue, onBack, onBuild, wall, setW
       </nav>}
       {data && !wall && section === "Print history" && <RunJournal orgId={orgId} canWrite={canWrite} />}
       {data && !wall && section === "Service" && <Maintenance orgId={orgId} canManage={Boolean(canEdit)} />}
+      {data && !wall && section === "Rules" && <WorkshopRules key={orgId} orgId={orgId} canManage={Boolean(canEdit)}
+        groups={[...new Set(data.printers.map(p => p.profile.group).filter((g): g is string => Boolean(g)))].sort()} />}
+      {data && !wall && section === "Move records" && <WorkshopTransfer key={orgId} orgId={orgId} canManage={Boolean(canEdit)} />}
+      {data && !wall && section === "Connections" && (data.canManage
+        ? <WorkshopConnections key={orgId} orgId={orgId} />
+        : <p className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">Ask a workspace administrator to manage connections.</p>)}
       {data && (wall || section === "Printers") && <>
         <WorkshopAlerts orgId={orgId} printers={data.printers} canAct={canWrite && !wall} canManage={Boolean(canEdit)} wall={wall}
           initialIncidentId={initialIncidentId} onOpenEvent={openEvent} />
