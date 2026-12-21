@@ -16,6 +16,9 @@ export function PrinterJobReview({ orgId, printer, queue, canWrite, canManage = 
   const [limit, setLimit] = useState(30);
   const [selected, setSelected] = useState<WorkshopJob | null>(null);
   const [queueId, setQueueId] = useState("none");
+  const [plateVersion, setPlateVersion] = useState("none");
+  const plans = useQuery({ queryKey: ["plate-plans", orgId], queryFn: api.plateBoard, enabled: queueId !== "none" });
+  const matching = plans.data?.items.filter(r => r.queueId === queueId && r.plan.printerId === printer.id && r.reviewed) ?? [];
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<ReviewPrinterJob["outcome"] | null>(null);
   const [activeJobId, setActiveJobId] = useState(focusJobId);
@@ -42,7 +45,8 @@ export function PrinterJobReview({ orgId, printer, queue, canWrite, canManage = 
       const target = queue.find(item => item.id === queueId);
       if (queueId !== "none" && target?.dispatchVersion !== selectedVersion) throw new Error("The queue item changed.");
       const input: ReviewPrinterJob = target && outcome !== "ignored"
-        ? { outcome, queueId: target.id, version: target.dispatchVersion, expectedLastSeenAt: selected.lastSeenAt }
+        ? { outcome, queueId: target.id, version: target.dispatchVersion, expectedLastSeenAt: selected.lastSeenAt,
+            plateVersion: outcome === "done" && plateVersion !== "none" ? plateVersion : undefined }
         : { outcome, expectedLastSeenAt: selected.lastSeenAt };
       return api.reviewPrinterJob(selected.id, input);
     },
@@ -56,6 +60,7 @@ export function PrinterJobReview({ orgId, printer, queue, canWrite, canManage = 
       ]);
       setSelected(null);
       setQueueId("none");
+      setPlateVersion("none");
       setSelectedVersion(null);
       setOutcome(null);
     },
@@ -67,6 +72,7 @@ export function PrinterJobReview({ orgId, printer, queue, canWrite, canManage = 
     review.reset();
     setSelected(job);
     setQueueId("none");
+    setPlateVersion("none");
     setSelectedVersion(null);
     setOutcome(null);
   }
@@ -93,7 +99,7 @@ export function PrinterJobReview({ orgId, printer, queue, canWrite, canManage = 
                 <p className="text-xs text-muted-foreground">Started <time dateTime={job.startedAt}>{new Date(job.startedAt).toLocaleString()}</time></p>
               </div>
               {job.reviewedAt ? <span className="text-xs text-muted-foreground">Operator review · {job.outcome}</span>
-                : canWrite && !selected && <Button size="sm" variant="outline" onClick={() => inspect(job)}>Review result</Button>}
+                : canWrite && !selected && job.state !== "printing" && job.state !== "paused" && <Button size="sm" variant="outline" onClick={() => inspect(job)}>Review result</Button>}
             </div>
             {job.build && <Button size="sm" className="max-w-full" variant="ghost" onClick={() => onBuild(job.build!.modelSetId, job.build!.buildId, job.build!.name)}>
               <span className="truncate">Open build · {job.build.name}</span>
@@ -116,9 +122,15 @@ export function PrinterJobReview({ orgId, printer, queue, canWrite, canManage = 
         <h3 tabIndex={-1} ref={focusReview} className="font-semibold focus:outline-none">Review {selected.filename || "unnamed job"}</h3>
         <p>Choose a queue item only after confirming it is this exact print. Matching names alone is not enough.</p>
         <PrintSelect label="Queue item for this job" value={queueId}
-          onChange={value => { setQueueId(value); setSelectedVersion(queue.find(item => item.id === value)?.dispatchVersion ?? null); review.reset(); }} disabled={review.isPending}
+          onChange={value => { setQueueId(value); setPlateVersion("none"); setSelectedVersion(queue.find(item => item.id === value)?.dispatchVersion ?? null); review.reset(); }} disabled={review.isPending}
           options={[{ value: "none", label: "No queue item" }, ...candidates.map(item =>
             ({ value: item.id, label: (item.build ? item.build.name + " · " + item.build.plate : queueItemName(item)) + " · " + item.id.slice(0, 8) }))]} />
+        {outcome === "done" && matching.length > 0 && <label className="grid gap-1">Which setup did you use?
+          <PrintSelect label="Confirmed plate setup" value={plateVersion} onChange={setPlateVersion} disabled={review.isPending}
+            options={[{ value: "none", label: "No confirmed setup" }, ...matching.map(r => ({
+              value: r.version, label: [r.filename, r.plateName, r.plan.process, r.plan.sliceSha256?.slice(0, 8)].filter(Boolean).join(" · "),
+            }))]} />
+        </label>}
         {queueId === "none" && <p>Recording a standalone result will not complete a build or count usable parts.</p>}
         {queueId !== "none" && <p>This result will update the selected queue item. Review usable parts in the build guide.</p>}
         {queueId !== "none" && queue.find(item => item.id === queueId)?.dispatchVersion !== selectedVersion &&

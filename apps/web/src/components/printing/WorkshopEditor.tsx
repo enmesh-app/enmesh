@@ -8,8 +8,10 @@ import { modes } from "./workshop-status.js";
 
 const fields = {
   nickname: "Nickname", location: "Location", project: "Project", firmware: "Firmware",
-  nozzle: "Installed nozzle", enclosure: "Enclosure", material: "Loaded material", notes: "Notes",
+  nozzle: "Installed nozzle", hotend: "Installed hotend", printerProfile: "Slicer printer profile",
+  enclosure: "Enclosure", material: "Loaded material", notes: "Notes",
 };
+const fileFormats = ["stl", "3mf", "gcode", "bgcode", "step", "obj"] as const;
 
 export function WorkshopEditor({ orgId, selected, close }: {
   orgId: string; selected: WorkshopPrinter[]; close: () => void;
@@ -46,6 +48,29 @@ export function WorkshopEditor({ orgId, selected, close }: {
               <Input defaultValue={single.profile[key as keyof typeof fields] ?? ""} maxLength={key === "notes" ? 500 : 80}
                 onChange={e => setPatch({ ...patch, [key]: e.target.value })} />
             </label>)}
+            <fieldset className="grid grid-cols-3 gap-2 sm:col-span-2">
+              <legend>Bed size in mm</legend>
+              {(["x", "y", "z"] as const).map(axis => <label key={axis}>{axis.toUpperCase()}
+                <Input type="number" min={1} max={10000} step="any" defaultValue={single.profile.bed?.[axis] ?? ""}
+                  onChange={event => {
+                    const text = event.target.value;
+                    const bed = { x: single.profile.bed?.x ?? 0, y: single.profile.bed?.y ?? 0, z: single.profile.bed?.z ?? 0,
+                      ...patch.bed, [axis]: text ? Number(text) : 0 };
+                    setPatch({ ...patch, bed });
+                  }} />
+              </label>)}
+            </fieldset>
+            <fieldset className="sm:col-span-2">
+              <legend>Supported file formats</legend>
+              <div className="flex flex-wrap gap-3">{fileFormats.map(format => <label key={format} className="flex items-center gap-1">
+                <input type="checkbox" checked={(patch.formats ?? single.profile.formats ?? []).includes(format)}
+                  onChange={event => {
+                    const formats = patch.formats ?? single.profile.formats ?? [];
+                    setPatch({ ...patch, formats: event.target.checked
+                      ? [...formats, format] : formats.filter(value => value !== format) });
+                  }} />{format.toUpperCase()}
+              </label>)}</div>
+            </fieldset>
           </>}
           <label>Group<Input defaultValue={single?.profile.group ?? ""} maxLength={80}
             onChange={e => setPatch({ ...patch, group: e.target.value })} /></label>
@@ -53,9 +78,13 @@ export function WorkshopEditor({ orgId, selected, close }: {
             onChange={e => setLabels(e.target.value)} /></label>
         </div>
         {edit.isError && <p role="alert" className="text-destructive">{edit.error.message}</p>}
+        {patch.bed && [patch.bed.x, patch.bed.y, patch.bed.z].some(value => !Number.isFinite(value) || value <= 0 || value > 10000) &&
+          <p role="alert">Enter all three bed sizes in millimeters.</p>}
         <div className="flex justify-end gap-2">
           <Button variant="outline" disabled={edit.isPending} onClick={close}>Cancel</Button>
-          <Button type="submit" disabled={edit.isPending || (!Object.keys(patch).length && labels === undefined)}>Save details</Button>
+          <Button type="submit" disabled={edit.isPending ||
+            Boolean(patch.bed && [patch.bed.x, patch.bed.y, patch.bed.z].some(value => !Number.isFinite(value) || value <= 0 || value > 10000)) ||
+            (!Object.keys(patch).length && labels === undefined)}>Save details</Button>
         </div>
       </form>
     </DialogContent>

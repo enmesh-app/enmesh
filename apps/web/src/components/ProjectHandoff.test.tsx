@@ -47,6 +47,17 @@ it("keeps original access on failure and retries without claiming a conversion f
   prepare.mockRestore();
 });
 
+it("prepares only the selected plate when opened from plate planning", async () => {
+  const prepare = vi.spyOn(api, "prepareProject").mockResolvedValue(fixture);
+  const client = new QueryClient();
+  render(<QueryClientProvider client={client}>
+    <ProjectHandoff id="file" filename="case.3mf" target="prusaslicer" initialPlate={2} close={() => {}} />
+  </QueryClientProvider>);
+  expect(await screen.findByText("Unknown source")).toBeVisible();
+  expect(prepare).toHaveBeenCalledWith("file", "prusaslicer", 2);
+  prepare.mockRestore();
+});
+
 import { ProjectBatch } from "./ProjectBatch.js";
 import { differences } from "./ProjectComparison.js";
 import { presets } from "./ProjectPresets.js";

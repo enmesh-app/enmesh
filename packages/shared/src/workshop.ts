@@ -1,10 +1,14 @@
 import { z } from "zod";
 import type { PrinterStatus, PrinterSummary } from "./printing.js";
+import { DimensionsMmSchema } from "./schemas.js";
 
 const label = z.string().trim().max(80);
 export const WorkshopProfileSchema = z.object({
   nickname: label, group: label, location: label, firmware: label, nozzle: label,
   enclosure: label, material: label, project: label, notes: z.string().trim().max(500),
+  bed: DimensionsMmSchema.refine(size => [size.x, size.y, size.z].every(v => Number.isFinite(v) && v > 0 && v <= 10_000)),
+  hotend: label, printerProfile: label,
+  formats: z.array(z.enum(["stl", "3mf", "gcode", "bgcode", "step", "obj"])).max(6),
   mode: z.enum(["normal", "experimental", "repair", "off", "stored"]),
   labels: z.array(label.min(1)).max(24),
 }).partial().strict();
@@ -45,8 +49,9 @@ export const ReviewPrinterJobSchema = z.object({
   outcome: z.enum(["done", "failed", "ignored"]),
   queueId: z.uuid().optional(),
   version: z.uuid().optional(),
+  plateVersion: z.uuid().optional(),
   expectedLastSeenAt: z.iso.datetime(),
-}).strict().refine(v => Boolean(v.queueId) === Boolean(v.version) && (!v.queueId || v.outcome !== "ignored"));
+}).strict().refine(v => (!v.plateVersion || (v.queueId && v.outcome === "done")) && Boolean(v.queueId) === Boolean(v.version) && (!v.queueId || v.outcome !== "ignored"));
 export type ReviewPrinterJob = z.infer<typeof ReviewPrinterJobSchema>;
 
 export type WorkshopPrinter = Pick<PrinterSummary, "id" | "name" | "kind"> & {

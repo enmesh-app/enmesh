@@ -27,6 +27,7 @@ import { setupRoutes } from "./routes/setup.js";
 import { storageRoutes } from "./routes/storage.js";
 import { hardwareRoutes } from "./routes/hardware.js";
 import { relinkRoutes } from "./routes/relink.js";
+import { plateRoutes } from "./routes/plate-plans.js";
 import { workshopRoutes } from "./routes/workshop.js";
 import { workshopMonitor } from "./routes/workshop-monitor.js";
 import { cameraRoutes } from "./routes/workshop-cameras.js";
@@ -104,6 +105,7 @@ export function createApp(): Hono {
   // Printbuddy -> Enmesh Library browse & print-history callback alias (architecture.md §6.4)
   app.route("/api/v1/models", modelSetRoutes);
   app.route("/api/v1", catalogRoutes);
+  app.route("/api/v1/plate-plans", plateRoutes);
   app.route("/api/v1", workshopRoutes);
   app.route("/api/v1/workshop", workshopMonitor);
   app.route("/api/v1/workshop-cameras", cameraRoutes);

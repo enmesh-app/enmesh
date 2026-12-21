@@ -24,7 +24,7 @@ If a printer loses contact mid-print, Hub keeps the result open until you review
 
 ### Prepare and run the next print
 
-- [Match a plate to a printer](https://github.com/enmesh-app/enmesh/issues/225). Compare the hardware and settings on each machine with the last successful print. Review the slice before you print.
+- [Prepare a plate](/docs/print-queue/#prepare-and-review-a-plate) from a file or saved build. [Follow #225](https://github.com/enmesh-app/enmesh/issues/225) for printer matching, slice review, saved setups, and the plate timeline.
 - [Choose printer controls](https://github.com/enmesh-app/enmesh/issues/226) for each machine. See which actions it supports and whether it received your last request.
 - [Check loaded spools](https://github.com/enmesh-app/enmesh/issues/227) against the whole plate. Account for color changes, waste and retries.
 
