@@ -19,18 +19,24 @@ function difference(a: Buffer, b: Buffer) {
 const insufficient: CameraAdvice = { finding: "insufficient_evidence", method: "local_image_comparison",
   explanation: "There are not enough recent stills with advancing print progress. No print outcome was inferred." };
 
+type Position = Pick<CameraSample, "progress" | "layer">;
+
+export function printAdvanced(first: Position, last: Position): boolean {
+  // PostgreSQL real can round a one-point change just below 0.01.
+  const progressAdvanced = first.progress !== null && last.progress !== null &&
+    first.progress >= 0 && last.progress <= 1 && last.progress - first.progress >= 0.01 - 1e-7;
+  const layersAdvanced = first.layer !== null && last.layer !== null && first.layer >= 0 &&
+    Number.isInteger(first.layer) && Number.isInteger(last.layer) && last.layer >= first.layer + 3;
+  return progressAdvanced || layersAdvanced;
+}
+
 export async function compareCameraSamples(samples: CameraSample[]): Promise<CameraAdvice> {
   if (samples.length < 4) return insufficient;
   const four = samples.slice(-4);
   const span = four[3]!.capturedAt.getTime() - four[0]!.capturedAt.getTime();
   if (span < 90_000 || span > 30 * 60_000) return insufficient;
   const first = four[0]!; const last = four[3]!;
-  const progressAdvanced = first.progress !== null && last.progress !== null &&
-    Number.isFinite(first.progress) && Number.isFinite(last.progress) &&
-    last.progress >= first.progress + 0.1;
-  const layersAdvanced = first.layer !== null && last.layer !== null &&
-    Number.isInteger(first.layer) && Number.isInteger(last.layer) && last.layer >= first.layer + 3;
-  if (!progressAdvanced && !layersAdvanced) return insufficient;
+  if (!printAdvanced(first, last)) return insufficient;
   let images: Buffer[];
   try { images = await Promise.all(four.map(sample => pixels(sample.bytes))); }
   catch { return insufficient; }

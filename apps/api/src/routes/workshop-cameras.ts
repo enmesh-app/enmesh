@@ -6,7 +6,7 @@ import type { AppVariables } from "../auth/middleware.js";
 import { requireAuth } from "../auth/middleware.js";
 import { withOrgTx } from "../db/index.js";
 import { cameraSources, readCamera } from "../integrations/workshop-cameras.js";
-import { compareCameraSamples, type CameraSample } from "../integrations/workshop-camera-advice.js";
+import { compareCameraSamples, printAdvanced, type CameraSample } from "../integrations/workshop-camera-advice.js";
 
 const id = z.uuid();
 const settings = z.object({
@@ -122,28 +122,34 @@ cameraRoutes.post("/:printerId/check", async c => {
     return c.json({ error: "Turn on viewing, saved stills, and advisory checks first." }, 409);
   }
   const previous = await withOrgTx(found.orgId, async tx => {
-    // The newest three frames can span only 60 seconds. Keep the newest
-    // two and reach back to a distinct baseline at least 90 seconds old.
+    // Read timestamps and telemetry first. A slow print can need a much older
+    // baseline than the most recent three frames. Fetch only three images.
+    type Candidate = Omit<CameraSample, "bytes"> & { id: string; progressNow: number | null; layerNow: number | null };
+    const { rows } = await tx.execute<Candidate>(sql`
+      SELECT f.id, f.captured_at AS "capturedAt", f.progress, f.layer,
+        CASE WHEN jsonb_typeof(o.status->'progress') = 'number' THEN (o.status->>'progress')::real END AS "progressNow",
+        CASE WHEN jsonb_typeof(o.status->'layer') = 'number' THEN (o.status->>'layer')::integer END AS "layerNow"
+      FROM workshop_camera_frames f
+      JOIN printer_observations o ON o.org_id = f.org_id AND o.printer_id = f.printer_id AND o.active_job_id = f.job_id
+      WHERE f.org_id = ${found.orgId}::uuid AND f.printer_id = ${found.printerId}::uuid
+        AND o.status->>'state' = 'printing' AND o.polled_at > now() - interval '90 seconds'
+        AND f.captured_at > now() - interval '30 minutes'
+      ORDER BY f.captured_at DESC, f.id LIMIT 64`);
+    const [latest, prior, ...older] = rows;
+    if (!latest || !prior) return null;
+    const observation = { progress: latest.progressNow, layer: latest.layerNow };
+    const cutoff = Date.now() - 90_000;
+    const baseline = older.find(row => new Date(row.capturedAt).getTime() <= cutoff && printAdvanced(row, observation));
+    if (!baseline) return null;
     const images = await tx.execute<CameraSample>(sql`
-      WITH recent AS (
-        SELECT f.id, f.captured_at, row_number() OVER (ORDER BY f.captured_at DESC, f.id) AS position
-        FROM workshop_camera_frames f
-        JOIN printer_observations o ON o.org_id = f.org_id AND o.printer_id = f.printer_id AND o.active_job_id = f.job_id
-        WHERE f.org_id = ${found.orgId}::uuid AND f.printer_id = ${found.printerId}::uuid
-          AND f.captured_at > now() - interval '30 minutes'
-      )
-      SELECT f.bytes, f.captured_at AS "capturedAt", f.progress, f.layer
-      FROM recent r JOIN workshop_camera_frames f ON f.id = r.id AND f.org_id = ${found.orgId}::uuid
-      WHERE r.position <= 2 OR r.captured_at <= now() - interval '90 seconds'
-      ORDER BY r.position LIMIT 3`);
-    const observation = await tx.execute<{ progress: number | null; layer: number | null }>(sql`
-      SELECT CASE WHEN jsonb_typeof(status->'progress') = 'number' THEN (status->>'progress')::real END AS progress,
-        CASE WHEN jsonb_typeof(status->'layer') = 'number' THEN (status->>'layer')::integer END AS layer
-      FROM printer_observations WHERE org_id = ${found.orgId}::uuid AND printer_id = ${found.printerId}::uuid
-        AND status->>'state' = 'printing' AND polled_at > now() - interval '90 seconds'`);
-    return { images: images.rows.reverse().map(row => ({ ...row, capturedAt: new Date(row.capturedAt) })), observation: observation.rows[0] };
+      SELECT bytes, captured_at AS "capturedAt", progress, layer
+      FROM workshop_camera_frames
+      WHERE org_id = ${found.orgId}::uuid AND printer_id = ${found.printerId}::uuid
+        AND id IN (${latest.id}::uuid, ${prior.id}::uuid, ${baseline.id}::uuid)
+      ORDER BY captured_at, id DESC`);
+    return { images: images.rows.map(row => ({ ...row, capturedAt: new Date(row.capturedAt) })), observation };
   });
-  if (previous.images.length < 3 || !previous.observation) return c.json(await compareCameraSamples([]));
+  if (!previous || previous.images.length < 3) return c.json(await compareCameraSamples([]));
   try {
     const current = await readCamera(found.source.url);
     return c.json(await compareCameraSamples([...previous.images, {

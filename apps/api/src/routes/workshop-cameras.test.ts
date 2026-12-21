@@ -96,6 +96,21 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("camera viewer revo
       expect(await check()).toMatchObject({ finding: "insufficient_evidence" });
       await add(105);
       expect(await check()).toMatchObject({ finding: "scene_changed" });
+      // A one-hour job moves about three percentage points in 105 seconds.
+      await withOrgTx(orgId, async tx => {
+        await tx.execute(sql`UPDATE workshop_camera_frames SET layer = NULL, progress = 0.41
+          WHERE org_id = ${orgId} AND printer_id = ${printerId} AND job_id = ${job}`);
+        await tx.execute(sql`UPDATE printer_observations SET status = '{"state":"printing","progress":0.44}'::jsonb
+          WHERE org_id = ${orgId} AND printer_id = ${printerId}`);
+      });
+      expect(await check()).toMatchObject({ finding: "scene_changed" });
+      await withOrgTx(orgId, tx => tx.execute(sql`UPDATE workshop_camera_frames SET progress = 0.44
+        WHERE org_id = ${orgId} AND printer_id = ${printerId} AND job_id = ${job}`));
+      expect(await check()).toMatchObject({ finding: "insufficient_evidence" });
+      await add(600);
+      await withOrgTx(orgId, tx => tx.execute(sql`UPDATE workshop_camera_frames SET progress = 0.43, layer = NULL
+        WHERE org_id = ${orgId} AND job_id = ${job} AND captured_at < now() - interval '5 minutes'`));
+      expect(await check()).toMatchObject({ finding: "scene_changed" });
     } finally { read.mockRestore(); }
   });
 
