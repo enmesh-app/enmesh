@@ -6,7 +6,7 @@ import { BuildPlanSchema, journalTotals, type Journal, type MaintenanceBoard, ty
 import { createApp } from "../app.js";
 import { config } from "../config.js";
 import { buildAttempts, db, memberships, modelSets, namedBuilds, organizations, platePlans, pool, printerJobs,
-  printQueueItems, printRuns, users, withOrgTx, workspacePrinters } from "../db/index.js";
+  filaments, printQueueItems, printRuns, users, withOrgTx, workspacePrinters } from "../db/index.js";
 import { runMigrations } from "../db/migrate.js";
 
 const app = createApp();
@@ -33,12 +33,12 @@ async function call<T = unknown>(path: string, method = "GET", data?: object) {
   return result as T;
 }
 
-async function queuePlate(quantity: number) {
+async function queuePlate(quantity: number, copies = 1) {
   const queueId = randomUUID();
   await withOrgTx(orgId, async tx => {
-    await tx.insert(printQueueItems).values({ id: queueId, orgId, fileEntryId: fileId });
+    await tx.insert(printQueueItems).values({ id: queueId, orgId, fileEntryId: fileId, quantity: copies });
     await tx.insert(buildAttempts).values({ orgId, modelSetId, buildId, queueId, fileId, plate: "Clips",
-      copies: 1, status: "queued", outputs: [{ part, name: "Clip", quantity }] });
+      copies, status: "queued", outputs: [{ part, name: "Clip", quantity }] });
     await tx.insert(platePlans).values({ orgId, queueId, sourceId: fileId, plateIndex: 1, position: 1, plan });
   });
   return queueId;
@@ -78,7 +78,7 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("print history and 
     const { id: scheduleId } = await call<{ id: string }>(service + "/schedules", "POST", schedule);
     await withOrgTx(orgId, tx => tx.execute(sql`UPDATE printer_service_schedules SET created_at=now()-interval '8 days'
       WHERE org_id=${orgId} AND id=${scheduleId}`));
-    const queue = await queuePlate(2);
+    const queue = await queuePlate(1, 2);
     const start = (id: string) => call<{ dispatchVersion: string }>("/print-queue/" + id, "PATCH", { status: "printing" });
     const pause = service + "/printers/" + printerId + "/pause";
     const record = async (id: string, grams: number, wasteGrams: number) => {
@@ -130,6 +130,7 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("print history and 
     const history = await call<Journal>(journal);
     expect(history.items.map(item => item.outcome)).toEqual(["done", "partial", "failed"]);
     expect(history.items[0]).toMatchObject({ revision: plan.sourceSha256, setup: { firmware: "v2" }, plan, seconds: 900 });
+    expect(history.items[2]).toMatchObject({ estimatedGrams: 42, estimatedSeconds: 6600, grams: 10 });
     expect(history.items[1]?.setup?.firmware).toBe("v1");
     expect(journalTotals(history.items)).toMatchObject({ count: 3, successes: 1, parts: { value: 2 }, grams: { value: 40 },
       seconds: { value: 8100 }, waste: { value: 20 }, perPart: 0.4 });
@@ -143,6 +144,27 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("print history and 
     const retained = await call<MaintenanceBoard>(service);
     expect(retained.schedules).toHaveLength(0);
     expect(retained.logs[0]).toMatchObject({ completed: ["Check flow"], notes: "Cleaned" });
+    await withOrgTx(orgId, async tx => {
+      await tx.execute(sql`UPDATE printer_jobs SET attempt_id=${attempt!.id} WHERE org_id=${orgId} AND id=${job!.id}`);
+      await tx.delete(buildAttempts).where(eq(buildAttempts.id, attempt!.id));
+    });
+    const surviving = (await call<Journal>(journal)).items;
+    expect(surviving).toHaveLength(3);
+    expect(surviving.find(r => r.key === "job:" + job!.id)).toMatchObject({ seconds: 900, printerId });
+  });
+
+  it("corrects a manual run and preserves the material after removing the spool", async () => {
+    const [spool] = await withOrgTx(orgId, tx => tx.insert(filaments).values({
+      orgId, brand: "Sample", material: "PETG", colorName: "Blue", colorHex: "#0000ff",
+    }).returning());
+    const { id } = await call<{ id: string }>("/print-runs", "POST", { fileEntryId: fileId, printerName: "A", status: "failed" });
+    const read = async () => (await call<Journal>(journal)).items.find(r => r.key === "run:" + id);
+    const original = await read();
+    await call("/print-runs/" + id, "PATCH", { printerName: "B", filamentId: spool!.id });
+    await withOrgTx(orgId, tx => tx.delete(filaments).where(eq(filaments.id, spool!.id)));
+    expect(await read()).toMatchObject({ printerName: "B", material: "PETG", revision: original!.revision });
+    await call("/print-runs/" + id, "PATCH", { printerName: null, filamentId: null });
+    expect(await read()).toMatchObject({ printerName: null, material: null });
   });
 
   it("keeps standalone retries after queue removal and merges a review only into its own run", async () => {

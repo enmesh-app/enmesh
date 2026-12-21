@@ -45,7 +45,7 @@ BEGIN
   SELECT * INTO machine FROM workspace_printers p WHERE p.org_id = item.org_id
     AND p.id = coalesce(item.dispatch_printer_id, (plate->>'printerId')::uuid);
   RETURN jsonb_build_object('filename', file_fact.filename, 'revision', file_fact.sha256,
-    'printerId', machine.id, 'printerName', machine.name, 'notes', item.notes,
+    'printerId', machine.id, 'printerName', machine.name, 'notes', item.notes, 'copies', item.quantity,
     'setup', CASE WHEN machine.id IS NULL THEN NULL ELSE machine.workshop END, 'plan', plate);
 END $$;
 
@@ -104,7 +104,7 @@ CREATE TRIGGER snapshot_printer_job_before
 CREATE FUNCTION snapshot_manual_run() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   SELECT jsonb_build_object('filename', f.filename, 'revision', f.sha256,
-    'material', s.material, 'printerName', NEW.printer_name)
+    'material', s.material)
     INTO NEW.run_snapshot
     FROM (SELECT 1) origin
     LEFT JOIN file_entries f ON f.org_id = NEW.org_id AND f.id = NEW.file_entry_id

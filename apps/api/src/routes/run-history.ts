@@ -4,7 +4,7 @@ import type { withOrgTx } from "../db/index.js";
 
 type OrgTx = Parameters<Parameters<typeof withOrgTx>[1]>[0];
 type Snapshot = Partial<Pick<RunBase, "filename" | "revision" | "printerId" | "printerName" | "material" | "plan" | "setup">> & {
-  notes?: string | null;
+  notes?: string | null; copies?: number;
 };
 type Timing = { startedAt: Date | null; endedAt: Date | null };
 type AttemptRow = Pick<Attempt, "id" | "status" | "copies" | "outputs" | "usable" | "materials" | "plate"> &
@@ -21,7 +21,7 @@ type ManualRow = {
 
 // Preserve the elapsed time from one source. Do not pair a controller start
 // with a queue completion that may have been entered days later.
-function facts(snapshot: Snapshot | null, timing: Timing, job?: JobRow) {
+function facts(snapshot: Snapshot | null, timing: Timing, job?: JobRow, copies = snapshot?.copies ?? 1) {
   const plan = job?.plan ?? (job && job.printerId !== snapshot?.printerId ? null : snapshot?.plan ?? null);
   const setup = job?.setup ?? snapshot?.setup ?? null;
   const { startedAt, endedAt } = job ?? timing;
@@ -34,13 +34,13 @@ function facts(snapshot: Snapshot | null, timing: Timing, job?: JobRow) {
     filename: snapshot?.filename ?? job?.filename ?? null,
     revision: snapshot?.revision ?? job?.plan?.sourceSha256 ?? null,
     setup, plan, material: plan?.material || setup?.material || null,
-    estimatedSeconds: plan?.minutes ? Math.round(plan.minutes * 60) : null,
-    estimatedGrams: plan?.grams ?? null, usable: null, grams: null, wasteGrams: null, cost: null, currency: null,
+    estimatedSeconds: plan?.minutes ? Math.round(plan.minutes * 60 * copies) : null,
+    estimatedGrams: plan?.grams == null ? null : plan.grams * copies, usable: null, grams: null, wasteGrams: null, cost: null, currency: null,
   };
 }
 
 // Explicit links keep a controller review from counting the same attempt twice.
-// Only unlinked controller results get a separate journal entry.
+// A reviewed job survives when its linked attempt has been removed.
 export async function readRuns(tx: OrgTx, orgId: string): Promise<RunBase[]> {
   const attempts = (await tx.execute<AttemptRow>(sql`
     SELECT id, created_at AS "createdAt", run_started_at AS "startedAt", run_ended_at AS "endedAt",
@@ -72,9 +72,15 @@ export async function readRuns(tx: OrgTx, orgId: string): Promise<RunBase[]> {
     if (job.attemptId) linked.set("attempt:" + job.attemptId, job);
     if (job.queueRunId) linked.set("queue:" + job.queueRunId, job);
   }
+  const consumed = new Set<string>();
+  function linkedJob(key: string) {
+    const job = linked.get(key);
+    if (job) consumed.add(job.id);
+    return job;
+  }
   const result: RunBase[] = attempts.map(a => {
     const key = "attempt:" + a.id;
-    const saved = facts(a.snapshot, a, linked.get(key));
+    const saved = facts(a.snapshot, a, linkedJob(key), a.copies);
     const totals = materialTotals([a]);
     const names = a.materials?.spools.map(s => s.name);
     return {
@@ -88,14 +94,14 @@ export async function readRuns(tx: OrgTx, orgId: string): Promise<RunBase[]> {
   });
   for (const r of queue) {
     const key = "queue:" + r.id;
-    result.push({ ...facts(r.snapshot, r, linked.get(key)), key, outcome: r.outcome, originalNotes: r.snapshot.notes ?? null });
+    result.push({ ...facts(r.snapshot, r, linkedJob(key)), key, outcome: r.outcome, originalNotes: r.snapshot.notes ?? null });
   }
   for (const job of jobs) {
-    if (job.attemptId || job.queueRunId) continue;
+    if (consumed.has(job.id)) continue;
     result.push({ ...facts(null, job, job), key: "job:" + job.id, outcome: job.outcome, originalNotes: null });
   }
   for (const r of manual) result.push({
-    key: "run:" + r.id, printerId: null, printerName: r.snapshot?.printerName ?? r.printerName,
+    key: "run:" + r.id, printerId: null, printerName: r.printerName,
     date: new Date(r.createdAt).toISOString(), filename: r.snapshot?.filename ?? null, revision: r.snapshot?.revision ?? null,
     material: r.snapshot?.material ?? null, outcome: r.status === "succeeded" ? "done" :
       r.status === "failed" ? "failed" : "cancelled",
