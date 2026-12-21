@@ -43,7 +43,8 @@ export function AttemptMaterials({ model, orgId, row, disabled, currency }: {
   const [lines, setLines] = useState<ReturnType<typeof blank>[]>([]);
   const [code, setCode] = useState(currency ?? "");
   const [deduct, setDeduct] = useState(false);
-  const [editing, setEditing] = useState(false);
+  // Undefined creates a record. Null corrects a record saved before revisions.
+  const [expectedRevision, setExpectedRevision] = useState<string | null>();
   const client = useQueryClient();
   const stock = useQuery({ queryKey: ["filaments", orgId], queryFn: api.listFilaments, enabled: !!lines.length });
   const save = useMutation({
@@ -51,9 +52,9 @@ export function AttemptMaterials({ model, orgId, row, disabled, currency }: {
     onSuccess: async () => {
       await Promise.all([["guide", orgId, model], ["filaments", orgId], ["plate-plans", orgId]].map(queryKey =>
         client.invalidateQueries({ queryKey })));
-      setEditing(false); setLines([]); },
+      setExpectedRevision(undefined); setLines([]); },
   });
-  if (row.materials && !editing) {
+  if (row.materials && !lines.length) {
     const totals = materialTotals([row]);
     return <div className="grid gap-1 border-t border-border pt-2 text-xs">
       {row.materials.spools.map((s, i) => <p key={i}>{s.name} · {s.grams === null ? "Unknown weight" : s.grams + " g"}
@@ -66,7 +67,8 @@ export function AttemptMaterials({ model, orgId, row, disabled, currency }: {
         setLines(row.materials!.spools.map(s => ({ key: crypto.randomUUID(), filamentId: s.filamentId ?? "",
           name: s.filamentId ? "" : s.name, grams: s.grams?.toString() ?? "", wasteGrams: s.wasteGrams?.toString() ?? "",
           source: s.source ?? "manual", pricePerKg: s.pricePerKg?.toString() ?? "" })));
-        setCode(row.materials!.currency ?? ""); setDeduct(!!row.materials!.deductStock); setEditing(true);
+        setCode(row.materials!.currency ?? ""); setDeduct(!!row.materials!.deductStock);
+        setExpectedRevision(row.materials!.revision ?? null);
       }}>Correct material record</Button>}
     </div>;
   }
@@ -80,7 +82,7 @@ export function AttemptMaterials({ model, orgId, row, disabled, currency }: {
     return selected && selected.spoolmanId == null && selected.remainingGrams != null && line.grams !== "";
   });
   const input = RecordMaterialsSchema.safeParse({ attemptId: row.id, currency: priced ? code : null,
-    deductStock: deduct, expectedRevision: editing ? row.materials?.revision ?? null : undefined,
+    deductStock: deduct, expectedRevision,
     spools: lines.map(line => ({
       filamentId: line.filamentId || null, name: line.filamentId ? undefined : line.name,
       grams: numberOrNull(line.grams), wasteGrams: numberOrNull(line.wasteGrams), source: line.source,
@@ -134,7 +136,7 @@ export function AttemptMaterials({ model, orgId, row, disabled, currency }: {
     {save.error && <p role="alert">{save.error.message}</p>}
     <div className="flex flex-wrap gap-2">
       <Button size="sm" type="submit" disabled={disabled || !input.success || (deduct && !canDeduct) || save.isPending}>Save material</Button>
-      <Button size="sm" type="button" variant="ghost" disabled={save.isPending} onClick={() => { setLines([]); setEditing(false); save.reset(); }}>Cancel</Button>
+      <Button size="sm" type="button" variant="ghost" disabled={save.isPending} onClick={() => { setLines([]); setExpectedRevision(undefined); save.reset(); }}>Cancel</Button>
     </div>
   </form>;
 }
