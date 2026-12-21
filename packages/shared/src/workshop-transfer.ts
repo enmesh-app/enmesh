@@ -3,7 +3,7 @@ import { WorkshopProfileSchema } from "./workshop.js";
 
 const id = z.uuid().transform((value) => value.toLowerCase());
 const file = z.strictObject({ id, name: z.string().max(255), sha256: z.string().regex(/^[a-f0-9]{64}$/) });
-const profile = z.strictObject({ id, name: z.string().max(120), workshop: WorkshopProfileSchema });
+const profile = z.strictObject({ id, source: id.optional(), name: z.string().max(120), workshop: WorkshopProfileSchema });
 const spool = z.strictObject({
   id,
   brand: z.string().max(120),
@@ -32,6 +32,7 @@ const run = z.strictObject({
 });
 const history = z.strictObject({
   id,
+  source: id.optional(),
   kind: z.enum(["attempt", "job", "queue"]),
   date: z.iso.datetime(),
   outcome: z.enum(["done", "partial", "failed", "cancelled", "unknown"]),
@@ -61,6 +62,7 @@ export type WorkshopTransferPreview = {
   items: {
     kind: "file" | "profile" | "spool" | "queue" | "run" | "history";
     sourceId: string;
+    source?: string;
     status: "ready" | "already" | "blocked";
     reason: string;
     matchId?: string;

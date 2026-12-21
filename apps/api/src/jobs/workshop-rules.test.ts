@@ -80,5 +80,37 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("workshop rules", (
     await call("/" + low.id, "DELETE");
     expect((await call("/")).results).toHaveLength(2);
     expect((await request("/" + low.id + "/preview", "POST", undefined)).status).toBe(404);
+    await call("/" + bed.id, "DELETE");
+    await call("/" + all.id, "DELETE");
+    await call("/settings", "PUT", { enabled: false });
+  });
+
+  it("starts fresh after an outage, even if the evaluator missed the gap", async () => {
+    const rule = await call("/", "POST", { name: "Desk bed", kind: "bed-cooled", group: "Personal", threshold: 40 });
+    await call("/settings", "PUT", { enabled: true });
+    async function read(state: string, bedC: number, ageSeconds = 0) {
+      await withOrgTx(org, tx => tx.execute(sql`
+        INSERT INTO printer_observations(printer_id,org_id,status,polled_at)
+        VALUES (${printer}::uuid,${org}::uuid,${JSON.stringify({ state, bedC })}::jsonb,
+          clock_timestamp() - ${ageSeconds} * interval '1 second')
+        ON CONFLICT (printer_id) DO UPDATE SET status=excluded.status, polled_at=excluded.polled_at`));
+      return runWorkshopRulesOnce(org);
+    }
+    expect(await read("printing", 60)).toBe(0);
+    expect(await read("printing", 60, 180)).toBe(0);
+    expect(await read("idle", 30)).toBe(0);
+    expect(await read("printing", 60)).toBe(0);
+    expect(await read("offline", 60)).toBe(0);
+    expect(await read("idle", 30)).toBe(0);
+    expect(await read("printing", 60)).toBe(0);
+    await withOrgTx(org, tx => tx.execute(sql`UPDATE workshop_rule_samples SET sample_at=now()-interval '1 day'
+      WHERE org_id=${org}::uuid AND rule_id=${rule.id}::uuid`));
+    expect(await read("idle", 30)).toBe(0);
+    expect(await read("printing", 60)).toBe(0);
+    expect(await read("printing", 30)).toBe(0);
+    expect(await read("idle", 30)).toBe(1);
+    expect(await runWorkshopRulesOnce(org)).toBe(0);
+    await call("/" + rule.id, "DELETE");
+    await call("/settings", "PUT", { enabled: false });
   });
 });

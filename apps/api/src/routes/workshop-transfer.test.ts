@@ -12,9 +12,10 @@ const app = new Hono();
 app.route("/api/v1/workshop-transfer", transferRoutes);
 const source = randomUUID(),
   destination = randomUUID(),
+  next = randomUUID(),
   owner = randomUUID(),
   file = randomUUID(),
-  destFile = randomUUID();
+  destFile = randomUUID(), nextFile = randomUUID();
 const spool = randomUUID(),
   queue = randomUUID(),
   run = randomUUID(),
@@ -75,11 +76,12 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("workshop transfer"
     config.trustedProxyHeaders = true;
     await db
       .insert(organizations)
-      .values([source, destination].map((id) => ({ id, name: "Workshop", slug: "transfer-" + id })));
+      .values([source, destination, next].map((id) => ({ id, name: "Workshop", slug: "transfer-" + id })));
     await db.insert(users).values({ id: owner, email, name: "Maker" });
     await db.insert(memberships).values([
       { orgId: source, userId: owner, role: "owner" },
       { orgId: destination, userId: owner, role: "owner" },
+      { orgId: next, userId: owner, role: "owner" },
     ]);
     await withOrgTx(destination, (tx) =>
       tx.execute(sql`WITH store AS
@@ -88,10 +90,15 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("workshop transfer"
    INSERT INTO file_entries(id,org_id,storage_source_id,relative_path,filename,format,category,sha256,plate_count)
    SELECT ${destFile},${destination},id,'part.3mf','part.3mf','3mf','mesh',${hash},1 FROM store`),
     );
+    await withOrgTx(next, (tx) => tx.execute(sql`WITH store AS
+      (INSERT INTO storage_sources(org_id,name,kind,is_managed_inbox) VALUES
+        (${next},'managed','local_rw',true) RETURNING id)
+      INSERT INTO file_entries(id,org_id,storage_source_id,relative_path,filename,format,category,sha256,plate_count)
+      SELECT ${nextFile},${next},id,'part.3mf','part.3mf','3mf','mesh',${hash},1 FROM store`));
   });
   afterAll(async () => {
     config.trustedProxyHeaders = false;
-    for (const id of [source, destination]) await db.delete(organizations).where(eq(organizations.id, id));
+    for (const id of [source, destination, next]) await db.delete(organizations).where(eq(organizations.id, id));
     await db.delete(users).where(eq(users.id, owner));
     await pool.end();
   });
@@ -105,9 +112,9 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("workshop transfer"
     expect(attempts.map((response) => response.status).sort()).toEqual([200, 409]);
     const applied = attempts.find((response) => response.ok)!;
     expect(await applied.json()).toMatchObject({ added: 5, blocked: 0 });
-    const next = (await (await call(destination, "/preview", "POST", { archive })).json()) as Preview;
-    expect(next.counts).toEqual({ ready: 1, already: 5, blocked: 0 });
-    const repeat = await call(destination, "/apply", "POST", { archive, previewId: next.previewId });
+    const repeatPreview = (await (await call(destination, "/preview", "POST", { archive })).json()) as Preview;
+    expect(repeatPreview.counts).toEqual({ ready: 1, already: 5, blocked: 0 });
+    const repeat = await call(destination, "/apply", "POST", { archive, previewId: repeatPreview.previewId });
     expect(await repeat.json()).toMatchObject({ added: 0, skipped: 5 });
     const imported = (await (await call(destination, "/history")).json()) as {
       items: { record: { filename: string } }[];
@@ -116,7 +123,8 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("workshop transfer"
     expect(imported.items[0]?.record.filename).toBe("old.gcode");
     const exported = (await (await call(destination, "/export")).json()) as WorkshopTransfer;
     expect(exported).toMatchObject({ format: "enmesh-workshop", version: 1, source: destination });
-    expect(exported.profiles).toEqual([]);
+    expect(exported.profiles).toEqual([{ ...archive.profiles[0], source }]);
+    expect(exported.history).toEqual([{ ...archive.history[0], source }]);
     expect(exported.files).toHaveLength(1);
     expect(exported.spools).toHaveLength(1);
     expect(exported.queue).toHaveLength(1);
@@ -124,7 +132,24 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("workshop transfer"
     const local = (await (await call(destination, "/preview", "POST", { archive: exported })).json()) as Preview;
     expect(local).toEqual(expect.objectContaining({ counts: expect.anything() }));
     expect(local.counts.ready).toBe(1);
-    expect(local.counts.already).toBe(3);
+    expect(local.counts.already).toBe(5);
+    const chain = (await (await call(next, "/preview", "POST", { archive: exported })).json()) as Preview;
+    expect(chain.counts.ready).toBe(6);
+    expect((await call(next, "/apply", "POST", { archive: exported, previewId: chain.previewId })).status).toBe(200);
+    const original = (await (await call(next, "/preview", "POST", { archive })).json()) as Preview;
+    expect(original.counts.already).toBe(2);
+    const onceMore = (await (await call(next, "/preview", "POST", { archive: exported })).json()) as Preview;
+    expect(onceMore.counts.already).toBe(5);
+    const chained = (await (await call(next, "/export")).json()) as WorkshopTransfer;
+    expect(chained.profiles).toEqual([{ ...archive.profiles[0], source }]);
+    expect(chained.history).toEqual([{ ...archive.history[0], source }]);
+    await withOrgTx(source, (tx) => tx.execute(sql`INSERT INTO workspace_printers
+      (id,org_id,kind,name,origin,workshop) VALUES
+      (${profile},${source},'moonraker','Core','https://core.example.test',
+        '{"nozzle":"0.4 mm","group":"Bench"}'::jsonb)`));
+    const backHome = (await (await call(source, "/preview", "POST", { archive: exported })).json()) as Preview;
+    expect(backHome.items.filter((item) => item.kind === "profile" || item.kind === "history")
+      .map((item) => item.status)).toEqual(["already", "ready"]);
     expect(JSON.stringify(exported)).not.toMatch(/encryptedKey|controlGrants|dispatchState|confirmStart|apiKey/);
     const data = await withOrgTx(destination, async (tx) => ({
       spool: (await tx.execute(sql`SELECT count(*)::int AS n FROM filaments WHERE org_id=${destination}`)).rows,
@@ -159,6 +184,14 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("workshop transfer"
     const restoredSpool = await withOrgTx(destination, tx => tx.execute<{ filament_id: string }>(sql`
       SELECT filament_id FROM print_queue_items WHERE org_id=${destination}`));
     expect(restoredSpool.rows[0]?.filament_id).toBe(exported.spools[0]!.id);
+  });
+  it("omits bulk stock instead of converting it to a spool", async () => {
+    const bulk = randomUUID();
+    await withOrgTx(source, (tx) => tx.execute(sql`INSERT INTO filaments
+      (id,org_id,kind,brand,material,color_name,color_hex,remaining_grams)
+      VALUES (${bulk},${source},'bulk','Sample','PLA','Red','#aa0000',500)`));
+    const exported = (await (await call(source, "/export")).json()) as WorkshopTransfer;
+    expect(exported.spools.some((item) => item.id === bulk)).toBe(false);
   });
   it("reports ambiguous files and rejects a changed preview", async () => {
     const changed = { ...archive, source: randomUUID(), files: [{ ...archive.files[0]!, sha256: "e".repeat(64) }] };

@@ -6,6 +6,12 @@ type Sample = { disconnected: boolean; id: string; name: string; mode: string | 
   key: string | null; sample_at: Date | null; state: string | null };
 
 type Tx = Parameters<Parameters<typeof withOrgTx>[1]>[0];
+const bedReadingMaxAge = 120_000;
+
+function currentBedReading(item: Sample, now: number) {
+  return item.sample_at !== null && now - new Date(item.sample_at).getTime() <= bedReadingMaxAge &&
+    ["ready", "idle", "complete", "printing", "busy"].includes(item.state ?? "");
+}
 
 export async function getRuleTargets(tx: Tx, orgId: string, kind: Rule["kind"]) {
   return kind === "bed-cooled" ? (await tx.execute<Sample>(sql`
@@ -53,8 +59,10 @@ export async function runWorkshopRulesOnce(onlyOrgId?: string): Promise<number> 
           WHERE org_id=${orgId}::uuid AND rule_id=${rule.id}::uuid`)).rows;
         const prior = new Map(history.map(row => [row.target_id, row]));
         const samples = await getRuleTargets(tx, orgId, rule.kind);
-        const eligible = samples.filter(item => !exclusion(rule, item));
-        // Leaving the group discards the baseline. Rejoining cannot fire an old reminder.
+        const now = Date.now();
+        const eligible = samples.filter(item => !exclusion(rule, item) &&
+          (rule.kind !== "bed-cooled" || currentBedReading(item, now)));
+        // Leaving a group or losing contact discards the previous temperature.
         const ids = new Set(eligible.map(item => item.id));
         const removed = [...prior.keys()].filter(id => !ids.has(id));
         if (removed.length) await tx.execute(sql`DELETE FROM workshop_rule_samples
@@ -62,20 +70,23 @@ export async function runWorkshopRulesOnce(onlyOrgId?: string): Promise<number> 
           AND target_id IN (${sql.join(removed.map(id => sql`${id}::uuid`), sql`,`)})`);
         for (const item of eligible) {
           const threshold = Number(rule.threshold);
-          if (rule.kind === "bed-cooled" && (!item.sample_at ||
-            Date.now() - new Date(item.sample_at).getTime() > 120_000 ||
-            !["ready","idle","complete","printing","busy"].includes(item.state ?? ""))) continue;
           if (item.value === null || item.key === null) continue;
           const previous = prior.get(item.id);
-          if (previous && (previous.source_key === item.key ||
-            (rule.kind === "bed-cooled" && item.sample_at && new Date(item.sample_at) <= new Date(previous.sample_at)))) continue;
-          // Wait for an idle observation before consuming a cool reading.
-          if (rule.kind === "bed-cooled" && item.value <= threshold &&
-              !["ready","idle","complete"].includes(item.state ?? "")) continue;
-          const crossed = previous && Number(previous.value) > threshold && item.value <= threshold;
+          if (previous?.source_key === item.key) continue;
+          const bed = rule.kind === "bed-cooled";
+          // An outage of Hub itself can leave a hot sample with no intervening offline poll.
+          const gap = bed && item.sample_at && previous
+            ? new Date(item.sample_at).getTime() - new Date(previous.sample_at).getTime() : null;
+          if (gap !== null && gap <= 0) continue;
+          const wasAbove = previous && (gap === null || gap <= bedReadingMaxAge) && Number(previous.value) > threshold;
+          // A cool bed while printing is not ready. Keep the reminder armed while polls continue.
+          const waiting = bed && wasAbove && item.value <= threshold &&
+            !["ready", "idle", "complete"].includes(item.state ?? "");
+          const value = waiting ? previous.value : item.value;
+          const crossed = wasAbove && item.value <= threshold && !waiting;
           await tx.execute(sql`
             INSERT INTO workshop_rule_samples(org_id,rule_id,target_id,value,source_key,sample_at)
-            VALUES (${orgId}::uuid,${rule.id}::uuid,${item.id}::uuid,${item.value},${item.key},
+            VALUES (${orgId}::uuid,${rule.id}::uuid,${item.id}::uuid,${value},${item.key},
               ${rule.kind === "bed-cooled" ? item.sample_at : new Date()}::timestamptz)
             ON CONFLICT (org_id,rule_id,target_id) DO UPDATE SET value=excluded.value,
               source_key=excluded.source_key,sample_at=excluded.sample_at`);

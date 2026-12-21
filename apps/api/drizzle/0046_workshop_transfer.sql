@@ -20,6 +20,7 @@ CREATE TABLE workshop_transfer_previews (
  plan jsonb NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX workshop_transfer_previews_org ON workshop_transfer_previews(org_id,created_at);
 ALTER TABLE workshop_transfer_previews ENABLE ROW LEVEL SECURITY;
 ALTER TABLE workshop_transfer_previews FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON workshop_transfer_previews USING (org_id = enmesh_current_org_id())

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@enmesh/ui";
 import type { WorkshopTransfer, WorkshopTransferPreview } from "@enmesh/shared";
@@ -131,27 +131,24 @@ export function WorkshopTransfer({ orgId, canManage }: { orgId: string; canManag
       setBusy(false);
     }
   }
-  const label = (kind: WorkshopTransferPreview["items"][number]["kind"], id: string) => {
-    const row =
-      archive &&
-      (kind === "file"
-        ? archive.files
-        : kind === "profile"
-          ? archive.profiles
-          : kind === "spool"
-            ? archive.spools
-            : kind === "queue"
-              ? archive.queue
-              : kind === "run"
-                ? archive.runs
-                : archive.history
-      )?.find((entry) => entry.id === id);
-    if (!row) return id;
-    if ("name" in row) return row.name;
-    if ("colorName" in row) return [row.brand, row.material, row.colorName].filter(Boolean).join(" ");
-    if ("filename" in row) return row.filename || row.printerName || "Finished print";
-    if ("fileId" in row) return archive?.files.find((f) => f.id === row.fileId)?.name || "Print record";
-    return id;
+  const labels = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!archive) return map;
+    for (const file of archive.files) map.set("file:" + file.id, file.name);
+    for (const p of archive.profiles) map.set(`profile:${p.source ?? archive.source}:${p.id}`, p.name);
+    for (const h of archive.history) {
+      map.set(`history:${h.source ?? archive.source}:${h.id}`, h.filename || h.printerName || "Finished print");
+    }
+    for (const s of archive.spools) map.set("spool:" + s.id, [s.brand, s.material, s.colorName].filter(Boolean).join(" "));
+    for (const q of archive.queue) map.set("queue:" + q.id, map.get("file:" + q.fileId) || "Print record");
+    for (const r of archive.runs) map.set("run:" + r.id, map.get("file:" + r.fileId) || "Print record");
+    return map;
+  }, [archive]);
+  const label = ({ kind, sourceId, source }: WorkshopTransferPreview["items"][number]) => {
+    const key = kind === "profile" || kind === "history"
+      ? `${kind}:${source ?? archive?.source}:${sourceId}`
+      : `${kind}:${sourceId}`;
+    return labels.get(key) ?? sourceId;
   };
   const ready = review?.items.filter((item) => item.kind !== "file" && item.status === "ready").length ?? 0;
   const matched = review?.items.filter((item) => item.kind === "file" && item.status === "ready").length ?? 0;
@@ -162,7 +159,7 @@ export function WorkshopTransfer({ orgId, canManage }: { orgId: string; canManag
       <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
         <h2 className="text-lg font-semibold">Move workshop records</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Save workshop records for recovery. Import after restoring your original files to Hub.
+          Save profiles, individual spools, queue cards and print history. Restore the original files before importing. Bulk inventory stays in this workspace.
         </p>
         {canManage && (
           <div className="mt-4 flex flex-wrap gap-2">
@@ -211,7 +208,7 @@ export function WorkshopTransfer({ orgId, canManage }: { orgId: string; canManag
                 {review.items.map((item, index) => (
                   <li key={item.kind + item.sourceId + index} className="rounded-md border border-border p-3 text-sm">
                     <span className="font-medium">{item.kind}</span> ·{" "}
-                    <span className="break-words">{label(item.kind, item.sourceId)}</span>
+                    <span className="break-words">{label(item)}</span>
                     <p className="text-muted-foreground">
                       {item.status}
                       {item.reason ? " · " + item.reason : ""}

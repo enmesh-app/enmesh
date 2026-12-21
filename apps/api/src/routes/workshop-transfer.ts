@@ -30,7 +30,9 @@ function errors(issues: z.ZodIssue[]) {
   }));
 }
 function hasDuplicateIds(a: WorkshopTransfer) {
-  return [a.files, a.profiles, a.spools, a.queue, a.runs, a.history].some(
+  const derived = [a.profiles, a.history].some((group) =>
+    new Set(group.map((row) => `${row.source ?? a.source}:${row.id}`)).size !== group.length);
+  return derived || [a.files, a.spools, a.queue, a.runs].some(
     (group) => new Set(group.map((row) => row.id)).size !== group.length,
   );
 }
@@ -51,16 +53,25 @@ transferRoutes.get("/export", async (c) => {
       SELECT id, filename AS name, sha256 FROM file_entries
       WHERE org_id=${orgId}::uuid AND sha256 ~ '^[a-f0-9]{64}$' ORDER BY id`),
     );
-    const profiles = rows(
+    const localProfiles = rows(
       await tx.execute<{ id: string; name: string; workshop: Record<string, unknown> }>(sql`
       SELECT id,name,workshop FROM workspace_printers WHERE org_id=${orgId}::uuid
       AND kind NOT IN ('spoolman','filaman') ORDER BY id`),
     );
+    const importedProfiles = rows(await tx.execute<{
+      source: string; source_id: string; payload: { name: string; workshop: Record<string, unknown> };
+    }>(sql`SELECT source,source_id,payload FROM workshop_transfer_records
+      WHERE org_id=${orgId}::uuid AND kind='profile' ORDER BY source,source_id`));
+    const profiles = [
+      ...localProfiles,
+      ...importedProfiles.map((row) => ({ id: row.source_id, source: row.source,
+        name: row.payload.name, workshop: row.payload.workshop })),
+    ];
     const spools = rows(
       await tx.execute<WorkshopTransfer["spools"][number]>(sql`
       SELECT id,brand,material,color_name AS "colorName",color_hex AS "colorHex",
         remaining_grams AS "remainingGrams" FROM filaments
-      WHERE org_id=${orgId}::uuid AND inventory_provider IS NULL ORDER BY id`),
+      WHERE org_id=${orgId}::uuid AND inventory_provider IS NULL AND kind='spool' ORDER BY id`),
     );
     const fileIds = new Set(files.map((f) => f.id)),
       spoolIds = new Set(spools.map((s) => s.id));
@@ -85,7 +96,7 @@ transferRoutes.get("/export", async (c) => {
         createdAt: new Date(r.createdAt).toISOString(),
         spoolId: r.spoolId && spoolIds.has(r.spoolId) ? r.spoolId : null,
       }));
-    const history = (await readRuns(tx, orgId)).flatMap((row) => {
+    const localHistory = (await readRuns(tx, orgId)).flatMap((row) => {
       const [kind, id] = row.key.split(":");
       if ((kind !== "attempt" && kind !== "job" && kind !== "queue") || !id) return [];
       return [
@@ -105,6 +116,12 @@ transferRoutes.get("/export", async (c) => {
         },
       ];
     });
+    const importedHistory = rows(await tx.execute<{
+      source: string; source_id: string; payload: WorkshopTransfer["history"][number];
+    }>(sql`SELECT source,source_id,payload FROM workshop_transfer_records
+      WHERE org_id=${orgId}::uuid AND kind='history' ORDER BY source,source_id`));
+    const history = [...localHistory, ...importedHistory.map((row) => ({ ...row.payload,
+      id: row.source_id, source: row.source }))];
     return {
       format: "enmesh-workshop" as const,
       version: 1 as const,
@@ -178,12 +195,14 @@ transferRoutes.get("/history", async (c) => {
 
 async function plan(tx: Tx, orgId: string, a: WorkshopTransfer): Promise<WorkshopTransferPreview> {
   const prior = rows(
-    await tx.execute<{ kind: string; source_id: string }>(sql`
-    SELECT kind,source_id FROM workshop_transfer_records
-    WHERE org_id=${orgId}::uuid AND source=${a.source}::uuid`),
+    await tx.execute<{ kind: string; source: string; source_id: string }>(sql`
+    SELECT kind,source,source_id FROM workshop_transfer_records
+    WHERE org_id=${orgId}::uuid`),
   );
-  const seen = new Set(prior.map((p) => p.kind + ":" + p.source_id));
-  if (a.source === orgId) {
+  const identity = (kind: string, source: string, id: string) => `${source}:${kind}:${id}`;
+  const seen = new Set(prior.map((p) => identity(p.kind, p.source, p.source_id)));
+  if (a.source === orgId || a.profiles.some((p) => p.source === orgId) ||
+    a.history.some((h) => h.source === orgId)) {
     const present = rows(
       await tx.execute<{ kind: string; id: string }>(sql`
       SELECT 'profile' AS kind,id FROM workspace_printers WHERE org_id=${orgId}::uuid
@@ -194,7 +213,7 @@ async function plan(tx: Tx, orgId: string, a: WorkshopTransfer): Promise<Worksho
       UNION ALL SELECT 'history',id FROM printer_jobs WHERE org_id=${orgId}::uuid
       UNION ALL SELECT 'history',id FROM queue_runs WHERE org_id=${orgId}::uuid`),
     );
-    for (const p of present) seen.add(p.kind + ":" + p.id);
+    for (const p of present) seen.add(identity(p.kind, orgId, p.id));
   }
   const local = rows(
     await tx.execute<{ id: string; sha256: string }>(sql`
@@ -241,18 +260,19 @@ async function plan(tx: Tx, orgId: string, a: WorkshopTransfer): Promise<Worksho
   const spoolAvailable = (id: string | null) =>
     !id ||
     (spoolSet.has(id) &&
-      (!seen.has("spool:" + id) || presentSpools.has(id) || (a.source === orgId && localSpools.has(id))));
-  const add = (kind: Item["kind"], id: string, ok: boolean, reason: string, matchId?: string) => {
-    const already = seen.has(kind + ":" + id);
+      (!seen.has(identity("spool", a.source, id)) || presentSpools.has(id) || (a.source === orgId && localSpools.has(id))));
+  const add = (kind: Item["kind"], id: string, ok: boolean, reason: string, matchId?: string, source = a.source) => {
+    const already = seen.has(identity(kind, source, id));
     result.push({
       kind,
       sourceId: id,
+      ...(source !== a.source ? { source } : {}),
       status: already ? "already" : ok ? "ready" : "blocked",
       reason: already ? "Previously imported." : ok ? "Ready to import." : reason,
       ...(matchId ? { matchId } : {}),
     });
   };
-  for (const p of a.profiles) add("profile", p.id, true, "Save as a disconnected profile template.");
+  for (const p of a.profiles) add("profile", p.id, true, "Save as a disconnected profile template.", undefined, p.source);
   for (const s of a.spools) add("spool", s.id, true, "Import this local spool record.");
   for (const q of a.queue)
     add(
@@ -270,7 +290,7 @@ async function plan(tx: Tx, orgId: string, a: WorkshopTransfer): Promise<Worksho
       "This print record needs an unambiguous local file and spool.",
       fileMap.get(r.fileId),
     );
-  for (const h of a.history) add("history", h.id, true, "Save this finished print as an archive record.");
+  for (const h of a.history) add("history", h.id, true, "Save this finished print as an archive record.", undefined, h.source);
   return {
     items: result,
     counts: {
@@ -316,26 +336,27 @@ transferRoutes.post("/apply", bodyLimit({ maxSize: 10_000_000 }), async (c) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${orgId},229))`);
     const current = await plan(tx, orgId, archive);
     const signature = (p: WorkshopTransferPreview) =>
-      JSON.stringify(p.items.map((i) => [i.kind, i.sourceId, i.status, i.matchId ?? null]));
+      JSON.stringify(p.items.map((i) => [i.kind, i.source ?? archive.source, i.sourceId, i.status, i.matchId ?? null]));
     if (signature(current) !== signature(saved.plan)) return null;
     let added = 0;
     const files = new Map<string, string>();
     const spools = new Map<string, string>();
-    const ready = new Set(current.items.filter((i) => i.status === "ready").map((i) => i.kind + ":" + i.sourceId));
+    const ready = new Set(current.items.filter((i) => i.status === "ready").map((i) => `${i.source ?? archive.source}:${i.kind}:${i.sourceId}`));
     for (const item of current.items.filter((i) => i.kind === "file" && i.matchId))
       files.set(item.sourceId, item.matchId!);
-    const record = async (kind: string, sourceId: string, targetId: string | null, payload: unknown = null) => {
+    const record = async (kind: string, sourceId: string, targetId: string | null, payload: unknown = null,
+      source = archive.source) => {
       const row = rows(
         await tx.execute<{ source_id: string }>(sql`INSERT INTO workshop_transfer_records
         (org_id,source,kind,source_id,target_id,payload)
-        VALUES (${orgId}::uuid,${archive.source}::uuid,${kind},${sourceId}::uuid,${targetId}::uuid,${quote(payload)}::jsonb)
+        VALUES (${orgId}::uuid,${source}::uuid,${kind},${sourceId}::uuid,${targetId}::uuid,${quote(payload)}::jsonb)
         ON CONFLICT DO NOTHING RETURNING source_id`),
       );
       if (row.length) added++;
     };
-    for (const p of archive.profiles.filter((p) => ready.has("profile:" + p.id)))
-      await record("profile", p.id, null, { name: p.name, workshop: p.workshop });
-    for (const s of archive.spools.filter((s) => ready.has("spool:" + s.id))) {
+    for (const p of archive.profiles.filter((p) => ready.has(`${p.source ?? archive.source}:profile:${p.id}`)))
+      await record("profile", p.id, null, { name: p.name, workshop: p.workshop }, p.source);
+    for (const s of archive.spools.filter((s) => ready.has(`${archive.source}:spool:${s.id}`))) {
       const row = rows(
         await tx.execute<{ id: string }>(sql`INSERT INTO filaments
         (org_id,brand,material,color_name,color_hex,remaining_grams)
@@ -358,7 +379,7 @@ transferRoutes.post("/apply", bodyLimit({ maxSize: 10_000_000 }), async (c) => {
           if (present.length) spools.set(spool.id, spool.id);
         }
       }
-    for (const q of archive.queue.filter((q) => ready.has("queue:" + q.id))) {
+    for (const q of archive.queue.filter((q) => ready.has(`${archive.source}:queue:${q.id}`))) {
       const row = rows(
         await tx.execute<{ id: string }>(sql`INSERT INTO print_queue_items
         (org_id,file_entry_id,filament_id,quantity,notes,status)
@@ -366,7 +387,7 @@ transferRoutes.post("/apply", bodyLimit({ maxSize: 10_000_000 }), async (c) => {
       );
       await record("queue", q.id, row[0]!.id);
     }
-    for (const r of archive.runs.filter((r) => ready.has("run:" + r.id))) {
+    for (const r of archive.runs.filter((r) => ready.has(`${archive.source}:run:${r.id}`))) {
       const row = rows(
         await tx.execute<{ id: string }>(sql`INSERT INTO print_runs
         (org_id,file_entry_id,filament_id,status,printer_name,filament_grams,duration_seconds,notes,created_at)
@@ -375,7 +396,8 @@ transferRoutes.post("/apply", bodyLimit({ maxSize: 10_000_000 }), async (c) => {
       );
       await record("run", r.id, row[0]!.id);
     }
-    for (const h of archive.history.filter((h) => ready.has("history:" + h.id))) await record("history", h.id, null, h);
+    for (const h of archive.history.filter((h) => ready.has(`${h.source ?? archive.source}:history:${h.id}`)))
+      await record("history", h.id, null, { ...h, source: undefined }, h.source);
     await tx.execute(sql`DELETE FROM workshop_transfer_previews WHERE org_id=${orgId}::uuid AND id=${previewId}::uuid`);
     return { added, skipped: current.counts.already, blocked: current.counts.blocked };
   });

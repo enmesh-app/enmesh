@@ -175,7 +175,8 @@ Hub keeps your local locations and shopping list. It never writes to either sour
 Open **Workshop → Move records** as an owner or admin.
 Choose **Export workshop** to save a JSON copy of supported records.
 Keep the copy in your backup store.
-The export includes file names and checksums, printer profile details, local spool records, idle queue cards, manual prints, and finished print history.
+The export includes file names and checksums, printer profile details, individual local spools, idle queue cards, manual prints, and finished print history.
+Bulk inventory stays in the original workspace. Keep a separate record of it.
 It does not include file contents, printer connections, passwords, access grants, active jobs, or start commands.
 The saved history includes known values and results. Missing facts stay unknown.
 Hub can export one archive up to 9 MB. A larger workshop needs another backup method until exports can be split.
@@ -194,6 +195,7 @@ Hub saves imported printer profiles as templates with no connection.
 Read them under **Saved printer profiles** and **Imported print history** on the same page.
 Queued cards return without a printer assignment.
 Imported finished controller and build history stays in the archive list.
+Later exports keep these records and saved printer profiles with their original identifiers.
 Manual print records retain their dates.
 Check spools and files before you use a restored queue card.
 This import does not restore a full server or database backup.
@@ -213,6 +215,7 @@ A fresh idle bed reading must cross from above the threshold to that temperature
 A known spool weight must cross from above its threshold to that weight or lower. Hub then adds a task.
 The first reading sets a starting point. It does not make a task.
 Old and repeated readings do not make another result.
+After a lost connection or a gap of more than two minutes, the next bed reading sets a new starting point.
 Choose **Complete** beside a result to mark it done.
 Choose **Turn off all rules** to stop new results for the workspace.
 Turning rules on again starts from current readings.

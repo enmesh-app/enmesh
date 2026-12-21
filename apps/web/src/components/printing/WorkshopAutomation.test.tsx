@@ -66,6 +66,26 @@ it("previews each import decision and applies only after review", async () => {
   expect(screen.getByRole("button", { name: "Import ready records" })).toBeDisabled();
 });
 
+it("previews profiles with the same ID from different workshops by their original names", async () => {
+  const id = "00000000-0000-4000-8000-000000000002";
+  const source = "00000000-0000-4000-8000-000000000003";
+  const profiles = [{ id, workshop: {}, name: "Desk printer" }, { id, source, workshop: {}, name: "Shed printer" }];
+  vi.mocked(apiFetch).mockImplementation(async (path) => {
+    if (!path.endsWith("/preview")) return { items: [] } as never;
+    return {
+      previewId: "recovery",
+      items: profiles.map((p) => ({ kind: "profile", sourceId: p.id, source: p.source, status: "ready" })),
+      counts: { ready: 2, already: 0, blocked: 0 },
+    } as never;
+  });
+  wrap(<WorkshopTransfer orgId="shop" canManage />);
+  const file = new File([JSON.stringify({ ...archive, profiles })], "workshop.json", { type: "application/json" });
+  await userEvent.upload(screen.getByLabelText("Enmesh workshop JSON"), file);
+  await userEvent.click(screen.getByRole("button", { name: "Preview import" }));
+  expect(await screen.findByText("Desk printer")).toBeVisible();
+  expect(screen.getByText("Shed printer")).toBeVisible();
+});
+
 it("applies reviewed records and shows the saved result", async () => {
   vi.mocked(apiFetch).mockImplementation(async (path) => {
     if (path.endsWith("/templates"))
