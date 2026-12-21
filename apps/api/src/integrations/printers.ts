@@ -4,6 +4,7 @@ import { readLan } from "./lan.js";
 import { prusalink } from "./prusalink.js";
 import { moonrakerDispatch, prusaDispatch, type PrintDispatch } from "./dispatch.js";
 import { bambu } from "./bambu.js";
+import { octoprint } from "./octoprint.js";
 export { allowedPrinterOrigins } from "./lan.js";
 
 export interface PrinterConnection {
@@ -114,4 +115,4 @@ const moonraker: PrinterAdapter = {
   },
 };
 
-export const printerAdapters = { moonraker, prusalink: { ...prusalink, dispatch: prusaDispatch }, bambu };
+export const printerAdapters = { moonraker, prusalink: { ...prusalink, dispatch: prusaDispatch }, bambu, octoprint };

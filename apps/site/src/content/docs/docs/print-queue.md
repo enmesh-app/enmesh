@@ -255,8 +255,13 @@ These actions never start a print.
 
 ## Connect a printer
 
-Hub reads status from Moonraker, PrusaLink, and Bambu LAN.
-Bambu LAN supports status only.
+Hub reads status from Moonraker, PrusaLink, Bambu LAN, and OctoPrint.
+Bambu LAN and OctoPrint only report status.
+Select **Test printer connection** before saving a printer.
+Select **Controls and history** to see supported actions and recent requests.
+Only a workspace owner can allow individual actions for owners and administrators.
+Select **Send to printer** to upload a file. Choose **Upload and start print** only after you check the bed.
+For a replacement controller, select **Edit connection** on the original printer to keep its notes and jobs.
 Direct printing requires separate [setup and explicit approval](/docs/integrations/#9-start-a-print-from-print-queue) for Moonraker or PrusaLink.
 Sending G-code to Printbuddy does not start a print.
 

@@ -10,7 +10,7 @@ import type {
   GcodePreview,
   GcodeRevision,
   LinkGcode,
-  DispatchPrint,
+  DispatchPrint, JobCommand, PrinterCheck, PrinterGrants,
   ResolveDispatch,
   PrinterDirectory,
   PrinterInput,
@@ -523,10 +523,22 @@ export const api = {
   },
 
   dispatchPrint: (printerId: string, input: DispatchPrint) =>
-    apiFetch<{ started: true }>(`/api/v1/printers/${printerId}/dispatch`, { method: "POST", body: JSON.stringify(input) }),
+    apiFetch<{ started: true } | { uploaded: true }>(`/api/v1/printers/${printerId}/dispatch`, { method: "POST", body: JSON.stringify(input) }),
   resolveDispatch: (itemId: string, input: ResolveDispatch) =>
     apiFetch<{ id: string }>(`/api/v1/printers/dispatch/${itemId}/resolve`, { method: "POST", body: JSON.stringify(input) }),
   listPrinters: () => apiFetch<PrinterDirectory>("/api/v1/printers"),
+  testPrinter: (input: PrinterInput) => apiFetch<PrinterStatus>("/api/v1/printers/test", {
+    method: "POST", body: JSON.stringify(input),
+  }),
+  reconnectPrinter: (id: string, input: { version: string; confirmSamePrinter: true; connection: PrinterInput }) =>
+    apiFetch<{ version: string }>(`/api/v1/printers/${id}/reconnect`, { method: "POST", body: JSON.stringify(input) }),
+  setPrinterGrants: (id: string, input: { version: string; grants: PrinterGrants }) =>
+    apiFetch<{ version: string }>(`/api/v1/printers/${id}/grants`, { method: "POST", body: JSON.stringify(input) }),
+  checkPrinter: (id: string) => apiFetch<PrinterCheck>(`/api/v1/printers/${id}/check`),
+  controlPrinter: (id: string, input: JobCommand) =>
+    apiFetch<{ id: string }>(`/api/v1/printers/${id}/control`, { method: "POST", body: JSON.stringify(input) }),
+  reconcilePrinter: (id: string, input: { requestId: string; version: string; checkedAt: string; confirm: true }) =>
+    apiFetch<{ id: string }>(`/api/v1/printers/${id}/reconcile`, { method: "POST", body: JSON.stringify(input) }),
   workshop: () => apiFetch<WorkshopSnapshot>("/api/v1/workshop"),
   editPrinters: (input: EditPrinters) => apiFetch<{ updated: number }>("/api/v1/workshop/printers", {
     method: "PATCH", body: JSON.stringify(input),

@@ -9,7 +9,21 @@ Hub does not follow redirects during connection tests, so credentials stay on th
 
 ## Printer and inventory compatibility
 
-Automated tests use simulated Moonraker, PrusaLink, Bambu LAN, and Spoolman services.
+Hub starts each printer in read-only mode.
+Open **Print Queue → Controls and history** on a printer to see the controls for your role.
+
+| Connection | Monitor | Upload only | Upload and start | Pause | Resume | Cancel |
+| --- | --- | --- | --- | --- | --- | --- |
+| Moonraker | Yes | Optional | Optional | No | No | No |
+| PrusaLink | Yes | Optional | Optional | By job ID | By job ID | By job ID |
+| Bambu LAN | Yes | No | No | No | No | No |
+| OctoPrint | Yes | No | No | No | No | No |
+
+Use the printer controls for object exclusion, filament changes, and bed checks.
+Hub cannot set temperatures, fans, lights, or power. It cannot move axes, extrude, level the bed, or run macros.
+A queue change or an alert never sends a command.
+
+Automated tests use simulated Moonraker, PrusaLink, Bambu LAN, OctoPrint, and Spoolman services.
 These tests do not establish compatibility with a specific printer or a live Spoolman installation.
 After you connect a printer, compare its status in Hub with the display on the printer.
 
@@ -176,9 +190,18 @@ For Docker Compose, recreate the `app` service.
 3. If Moonraker requires an API key, enter it.
 4. Select Connect printer.
 
-To replace a key, disconnect the printer and connect it again.
-Disconnect removes the saved key, printer setup notes and observed jobs from Hub.
-It leaves the printer, queue and build records unchanged.
+Select **Test printer connection** to read the status without saving a key.
+If the device rejects access, check its key or account. If Hub blocks the address, check the workspace list on the server.
+If the device is offline, check power and the network from the Hub server.
+
+### Keep a printer through a rebuild
+
+Use **Edit connection** for a new address, key, name, or controller.
+Enter the new details and identify the physical printer before you save.
+Two printers of the same model need separate records.
+A new connection turns off controls and camera access. Set them up again after you check the device.
+**Disconnect** removes the saved credentials. Select **Reconnect** on the same card to keep the printer setup and jobs.
+Hub leaves any interrupted job open for review.
 For a temporary shutdown, mark the printer **Off** in Workshop.
 
 ## 7. Read PrusaLink and Bambu LAN status
@@ -200,6 +223,17 @@ Only workspace owners and administrators can manage connections.
 
 Hub reads the printer state and job progress from `/api/v1/status`.
 If the active filename is absent, Hub requests `/api/v1/job`.
+
+### OctoPrint
+
+1. Add the OctoPrint address to `ENMESH_PRINTER_ORIGINS` as described in section 6.
+2. Open Print Queue and select **Connect printer**.
+3. Select **OctoPrint**, enter a name, and choose the approved address.
+4. Enter a key with permission to read the job. Select **Test printer connection**.
+5. Compare the state with the printer. Select **Connect printer**.
+
+Hub reads the current job through [OctoPrint's job API](https://docs.octoprint.org/en/main/api/job.html).
+Hub does not use a filename as a job ID.
 
 ### Bambu LAN
 
@@ -305,7 +339,7 @@ Reconnect to the same address to refresh the original records.
 ## 9. Start a print from Print Queue
 
 Direct printing starts off. It supports Moonraker and PrusaLink.
-Bambu LAN only reports status.
+Bambu LAN and OctoPrint only report status.
 Manual queue changes and Printbuddy handoffs never start a direct print.
 
 ### Allow a printer
@@ -320,7 +354,12 @@ ENMESH_DISPATCH_ORIGINS=ba759108-e102-4d17-9732-805ab765f9c0=https://printer.lan
 ```
 
 4. Restart the Hub API. For Docker Compose, recreate the `app` service.
-5. In Print Queue, make sure that the printer shows Direct printing enabled.
+5. As the workspace owner, open **Controls and history** on the printer.
+6. Open **Allow controls by role**. Choose each action for owners and administrators separately.
+7. Select **Save controls**. Members and viewers can only read the status.
+
+After an upgrade, previous connections also need these permissions.
+Start requires permission to upload. Upload alone cannot start a print.
 
 Both lists must contain the same workspace and address.
 To disable direct printing, remove the pair from `ENMESH_DISPATCH_ORIGINS` and restart the API.
@@ -339,9 +378,9 @@ PrusaLink needs one writable USB or local volume.
 1. Inspect the G-code and make sure that it matches the printer and material.
 2. Clear the build plate.
 3. Add the file to Print Queue with a quantity of one.
-4. Select Print now.
-5. Select the printer and review the address and file.
-6. To start the physical print, select Start print.
+4. Select **Send to printer**. Check the printer address and file.
+5. To transfer the file without starting, select **Upload file only** and then **Upload file**. The job stays in the queue.
+6. To start the physical print, select **Upload and start print**. Check the bed again and select **Start print**.
 
 Hub compares the file contents with the catalog digest.
 It uploads the file under a unique name and requests a start only after another printer status read.
@@ -350,16 +389,30 @@ Hub moves the item to Printing after the printer accepts the start.
 Mark printing and drag operations only change the queue.
 To release the printer in Hub after the job ends, mark the item done or failed.
 
+### Check a running job
+
+On a PrusaLink printer, open **Controls and history** and select **Check current job**.
+Check the printer name, file, state, and job ID before you select **Pause**, **Resume**, or **Cancel**.
+Hub reads the job again before sending the command. If the job changes or the check expires, check again.
+The [PrusaLink API](https://github.com/prusa3d/Prusa-Link-Web/blob/master/spec/openapi.yaml) accepts a job ID for each command.
+[Moonraker](https://moonraker.readthedocs.io/en/stable/external_api/printer/) uses the current job for these commands. Use its own controls.
+
 ### Resolve a lost response
+
+For an upload or job command, inspect the printer and select **Check current job**.
+Compare the current job with the request. Only clear the request after you know what happened.
+If a different job is active, wait until the printer is idle before you clear the earlier request.
+Hub reads the printer again before it allows another command. It never repeats a command automatically.
 
 If the printer does not acknowledge a start, Hub keeps the request open.
 Hub never retries the start automatically.
 After a Hub interruption, recovery can take two minutes.
 
 1. Inspect the printer and its job history.
-2. Select Resolve request.
-3. If the printer started the job, select Print started.
-4. If the printer did not start the job, select Did not start.
+2. Select **Resolve request**, then **Check current job**.
+3. Compare the job name and ID with the printer. If the job is running or paused, select **Print started**.
+4. If you cancelled the job or the printer did not start it, select **Stopped or did not start**.
 
 Neither answer sends a printer command.
+Hub checks the unique upload name for new requests. For older requests, Hub checks that the job still matches the one you inspected.
 If you cannot determine the outcome, leave the request open.

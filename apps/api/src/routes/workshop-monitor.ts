@@ -76,7 +76,7 @@ workshopMonitor.get("/", async c => {
         AND j.printer_id = ${printers.id} AND j.reviewed_at IS NULL
         AND (j.state = 'uncertain' OR (j.observed_live AND j.state IN ('complete', 'cancelled', 'error'))))`,
     }).from(printers).leftJoin(readings, and(eq(readings.orgId, orgId), eq(readings.printerId, printers.id)))
-      .where(and(eq(printers.orgId, orgId), notInArray(printers.kind, [...inventoryKinds])))
+      .where(and(eq(printers.orgId, orgId), eq(printers.disconnected, false), notInArray(printers.kind, [...inventoryKinds])))
       .orderBy(asc(printers.name), asc(printers.id));
     const results = await tx.selectDistinctOn([jobs.printerId, jobs.outcome], jobFields).from(jobs)
       .where(and(eq(jobs.orgId, orgId), inArray(jobs.outcome, ["done", "failed"])))

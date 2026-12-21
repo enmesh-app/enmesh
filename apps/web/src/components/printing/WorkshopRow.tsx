@@ -3,7 +3,7 @@ import { ArrowUpRight, History, Pencil, Star } from "lucide-react";
 import { modes, type WorkshopRow } from "./workshop-status.js";
 import { queueItemName } from "./checklist.js";
 
-const adapters = { moonraker: "Moonraker", prusalink: "PrusaLink", bambu: "Bambu LAN", spoolman: "", filaman: "" };
+const adapters = { moonraker: "Moonraker", prusalink: "PrusaLink", bambu: "Bambu LAN", octoprint: "OctoPrint", spoolman: "", filaman: "" };
 const date = (time: string) => new Date(time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 export function MachineRow({ row, wall, pinned, selected, pin, edit, select, history, build, showQueue }: {

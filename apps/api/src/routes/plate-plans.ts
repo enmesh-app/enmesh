@@ -53,7 +53,7 @@ export async function inspectPlateInputs(tx: Tx, orgId: string, rows: Candidate[
     .where(and(inArray(modelSetItems.modelSetId, sets), inArray(modelSetItems.fileEntryId, ids))) : [];
   const pairs = new Set(members.map(m => m.set + m.file));
   const machines = await tx.select({ id: printers.id, profile: printers.workshop }).from(printers)
-    .where(and(eq(printers.orgId, orgId), notInArray(printers.kind, [...inventoryKinds]),
+    .where(and(eq(printers.orgId, orgId), eq(printers.disconnected, false), notInArray(printers.kind, [...inventoryKinds]),
       inArray(printers.id, rows.flatMap(r => r.plan.printerId ? [r.plan.printerId] : []))));
   const stock = await tx.select().from(filaments).where(and(eq(filaments.orgId, orgId),
     inArray(filaments.id, [...new Set(rows.flatMap(r => r.plan.slots.map(s => s.filamentId)))])));

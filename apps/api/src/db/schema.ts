@@ -20,7 +20,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import type {
-  AlertChannel, AlertKind, AlertSettings, PrinterStatus, TimelineKind,
+  AlertChannel, AlertKind, AlertSettings, PrinterStatus, TimelineKind, PrinterGrants, PrinterAction, PrinterActionRecord,
   WorkshopJob, WorkshopPreferences, WorkshopProfile, PlatePlan, PlateSetup, PlateEvidence,
 } from "@enmesh/shared";
 import type { DimensionsMm, ExtractedMeta, InventoryKind, PrinterInput, WorkspaceKeyProvider } from "@enmesh/shared";
@@ -94,6 +94,10 @@ export const workspacePrinters = pgTable("workspace_printers", {
   orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   kind: text("kind").$type<PrinterInput["kind"]>().notNull(),
+  disconnected: boolean("disconnected").notNull().default(false),
+  connectionVersion: uuid("connection_version").notNull().defaultRandom(),
+  controlGrants: jsonb("control_grants").$type<PrinterGrants>().notNull().default({ owner: [], admin: [] }),
+  inspection: jsonb("inspection").$type<{ userId: string; checkedAt: string; status: PrinterStatus; requestId?: string }>(),
   workshop: jsonb("workshop").$type<WorkshopProfile>().notNull().default({}),
   username: text("username"),
   serial: text("serial"),
@@ -102,9 +106,31 @@ export const workspacePrinters = pgTable("workspace_printers", {
   origin: text("origin").notNull(),
   encryptedKey: text("encrypted_key"),
 }, (t) => [
-  uniqueIndex("workspace_printers_origin").on(t.orgId, t.origin),
+  uniqueIndex("workspace_printers_origin").on(t.orgId, t.origin).where(sql`NOT ${t.disconnected}`),
   uniqueIndex("workspace_printers_org_id_id_key").on(t.orgId, t.id),
-  check("workspace_printers_kind_check", sql`${t.kind} IN ('moonraker', 'prusalink', 'bambu', 'spoolman', 'filaman')`),
+  check("workspace_printers_kind_check", sql`${t.kind} IN ('moonraker', 'prusalink', 'bambu', 'octoprint', 'spoolman', 'filaman')`),
+]);
+
+export const printerActions = pgTable("printer_actions", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  printerId: uuid("printer_id").notNull(),
+  connectionVersion: uuid("connection_version").notNull(),
+  actorId: text("actor_id").notNull(),
+  action: text("action").$type<PrinterAction>().notNull(),
+  filename: text("filename"),
+  jobId: text("job_id"),
+  queueId: uuid("queue_id"),
+  requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  outcome: text("outcome").$type<Exclude<PrinterActionRecord["outcome"], "checked">>().notNull().default("pending"),
+  checkedAt: timestamp("checked_at", { withTimezone: true }),
+  checkedBy: text("checked_by"),
+}, t => [
+  foreignKey({ columns: [t.orgId, t.printerId], foreignColumns: [workspacePrinters.orgId, workspacePrinters.id] }).onDelete("cascade"),
+  index("printer_action_history").on(t.orgId, t.printerId, t.requestedAt.desc()),
+  uniqueIndex("one_unresolved_action").on(t.orgId, t.printerId)
+    .where(sql`${t.checkedAt} IS NULL AND ${t.outcome} IN ('pending','unknown')`),
 ]);
 
 export const workshopPreferences = pgTable("workshop_preferences", {
