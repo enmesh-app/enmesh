@@ -58,16 +58,17 @@ function parseStatus(body: unknown, forDispatch: boolean): PrinterStatus {
   if (forDispatch && (!job || webhooks?.state !== "ready")) return { state: "unavailable" };
   if (webhooks?.state === "startup") return { state: "starting" };
   if (webhooks && webhooks.state !== "ready") return { state: "error" };
-  if (!job) return { state: webhooks ? "ready" : "unavailable" };
-  if (job.state === "standby") return { state: "idle" };
-  if (job.state !== "printing" && job.state !== "paused") return { state: job.state };
+  const bedReading = bed?.temperature != null ? { bedC: bed.temperature } : {};
+  if (!job) return webhooks ? { state: "ready", ...bedReading } : { state: "unavailable" };
+  if (job.state === "standby") return { state: "idle", ...bedReading };
+  if (job.state !== "printing" && job.state !== "paused") return { state: job.state, ...bedReading };
   const filename = job.filename?.split(/[\\/]/).pop()?.slice(0, 160);
   return {
     state: job.state, filename, progress: card?.progress,
     ...(job.info?.current_layer != null ? { layer: job.info.current_layer } : {}),
     ...(job.info?.total_layer != null ? { totalLayers: job.info.total_layer } : {}),
     ...(extruder?.temperature != null ? { nozzleC: extruder.temperature } : {}),
-    ...(bed?.temperature != null ? { bedC: bed.temperature } : {}),
+    ...bedReading,
   };
 }
 

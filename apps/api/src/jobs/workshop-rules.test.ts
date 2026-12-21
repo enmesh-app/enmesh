@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Hono } from "hono";
 import { sql } from "drizzle-orm";
 import { config } from "../config.js";
-import { db, organizations, pool, withOrgTx } from "../db/index.js";
+import { db, pool, withOrgTx, workspacePrinters } from "../db/index.js";
+import { applySpools } from "../integrations/spoolman.js";
 import { runMigrations } from "../db/migrate.js";
 import { ruleRoutes } from "../routes/workshop-rules.js";
 import { runWorkshopRulesOnce } from "./workshop-rules.js";
@@ -82,6 +83,35 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("workshop rules", (
     expect((await request("/" + low.id + "/preview", "POST", undefined)).status).toBe(404);
     await call("/" + bed.id, "DELETE");
     await call("/" + all.id, "DELETE");
+    await call("/settings", "PUT", { enabled: false });
+  });
+
+  it.each(["spoolman", "filaman"] as const)("detects repeated crossings from %s snapshots", async kind => {
+    const [source] = await withOrgTx(org, tx => tx.insert(workspacePrinters).values({
+      orgId: org, name: kind, kind, origin: "https://" + kind + ".test",
+    }).returning());
+    const rule = await call("/", "POST", { name: kind, kind: "low-stock", group: null, threshold: 100 });
+    await call("/settings", "PUT", { enabled: true });
+    let revision = source!.syncRevision;
+    async function sync(grams: number | null) {
+      const spools = grams === null ? [] : [{ id: 7, filament: { material: "PETG" }, remaining_weight: grams }];
+      expect(await applySpools({ ...source!, syncRevision: revision++ }, spools)).toEqual({ synced: spools.length });
+      return runWorkshopRulesOnce(org);
+    }
+    expect(await sync(150)).toBe(0);
+    expect(await sync(80)).toBe(1);
+    const version = () => withOrgTx(org, async tx => (await tx.execute<{ stock_version: string }>(sql`
+      SELECT stock_version FROM filaments WHERE org_id=${org}::uuid AND inventory_provider=${kind} AND spoolman_id=7
+    `)).rows[0]!.stock_version);
+    const beforeRepeat = await version();
+    expect(await sync(80)).toBe(0);
+    expect(await version()).toBe(beforeRepeat);
+    expect(await sync(150)).toBe(0);
+    expect(await sync(80)).toBe(1);
+    expect(await sync(150)).toBe(0);
+    expect(await sync(null)).toBe(0);
+    expect(await sync(80)).toBe(0);
+    await call("/" + rule.id, "DELETE");
     await call("/settings", "PUT", { enabled: false });
   });
 

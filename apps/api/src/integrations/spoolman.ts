@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isInventoryKind, type InventoryKind } from "@enmesh/shared";
 import { filaments, withOrgTx, workspacePrinters } from "../db/index.js";
@@ -90,8 +90,11 @@ export async function applySpools(connection: typeof workspacePrinters.$inferSel
         eq(workspacePrinters.syncRevision, connection.syncRevision),
       )).returning({ id: workspacePrinters.id });
     if (!current) return null;
-    await tx.update(filaments).set({ spoolmanMissing: true, remainingGrams: null })
-      .where(and(eq(filaments.orgId, orgId), eq(filaments.spoolmanSource, source)));
+    // Keep the previous weight for comparison during the upsert. A repeat snapshot
+    // must not invalidate a stock edit or create a new rule sample.
+    await tx.update(filaments).set({ spoolmanMissing: true, remainingGrams: null, stockVersion: sql`gen_random_uuid()` })
+      .where(and(eq(filaments.orgId, orgId), eq(filaments.spoolmanSource, source),
+        eq(filaments.spoolmanMissing, false), notInArray(filaments.spoolmanId, spools.map(s => s.id))));
     for (let i = 0; i < spools.length; i += pageSize) {
       await tx.insert(filaments).values(spools.slice(i, i + pageSize).map(spool =>
         ({ orgId, inventoryProvider: kind, spoolmanSource: source, ...spoolFields(spool) }))).onConflictDoUpdate({
@@ -99,6 +102,9 @@ export async function applySpools(connection: typeof workspacePrinters.$inferSel
         set: {
           inventoryProvider: kind, brand: sql`excluded.brand`, material: sql`excluded.material`,
           colorName: sql`excluded.color_name`, colorHex: sql`excluded.color_hex`,
+          stockVersion: sql`CASE WHEN ${filaments.spoolmanMissing} OR
+            ${filaments.remainingGrams} IS DISTINCT FROM excluded.remaining_grams
+            THEN excluded.stock_version ELSE ${filaments.stockVersion} END`,
           remainingGrams: sql`excluded.remaining_grams`, spoolmanMissing: false,
         },
       });
