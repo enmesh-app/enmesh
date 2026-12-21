@@ -1,5 +1,6 @@
 import type { DimensionsMm } from "./schemas.js";
 import type { WorkshopProfile } from "./workshop.js";
+import type { MaterialReadiness } from "./plate-plan.js";
 
 export type FitVerdict = "fits" | "change" | "unknown" | "excluded";
 export type FitReason = { field: string; verdict: FitVerdict; detail: string };
@@ -9,6 +10,7 @@ export type FitRequest = {
   size: DimensionsMm | null; format: string; nozzle?: string; hotend?: string;
   firmware?: string; printerProfile?: string; material?: string;
   slots?: { slot: number; material: string | null; remainingGrams?: number | null }[];
+  readiness?: MaterialReadiness[];
   grams?: number | null; reservedPrinterId?: string | null;
   last?: { printerId: string; setup: WorkshopProfile } | null;
 };
@@ -50,6 +52,12 @@ export function printerFit(printer: FitPrinter, request: FitRequest): PrinterFit
   for (const slot of request.slots ?? []) {
     if (!slot.material) add(`slot ${slot.slot + 1}`, "unknown", "Material is unknown.");
     else exact(`slot ${slot.slot + 1} material`, slot.material, profile.material);
+    const check = request.readiness?.find(row => row.slot === slot.slot);
+    if (check) {
+      const verdict = check.status === "ready" ? "fits" : ["stale", "unknown"].includes(check.status) ? "unknown" : "change";
+      add(`slot ${slot.slot + 1} stock`, verdict, check.detail);
+      continue;
+    }
     if (request.grams != null && slot.remainingGrams != null && slot.remainingGrams < request.grams)
       add(`slot ${slot.slot + 1} stock`, "change", `${slot.remainingGrams} g recorded, ${request.grams} g estimated. This does not confirm a loaded spool.`);
     add(`slot ${slot.slot + 1} loaded`, "unknown", "Recorded stock does not confirm this spool is loaded.");

@@ -40,3 +40,11 @@ it("rejects duplicates, invalid quantities and prices without currency", () => {
   const linked = { ...spool, name: undefined, filamentId: crypto.randomUUID() };
   expect(parse({ spools: [linked, { ...linked, filamentId: linked.filamentId.toUpperCase() }] })).toBe(false);
 });
+
+it("tracks waste separately and rejects waste above total use", () => {
+  const used = { ...spool, wasteGrams: 12.5, source: "device" as const };
+  const done = { ...failed, status: "done" as const, materials: { ...materials, spools: [used] } };
+  expect(materialTotals([done])).toMatchObject({ grams: 50, wasteGrams: 12.5, cost: 1 });
+  expect(RecordMaterialsSchema.safeParse({ ...materials, attemptId: crypto.randomUUID(),
+    spools: [{ ...used, wasteGrams: 51 }] }).success).toBe(false);
+});

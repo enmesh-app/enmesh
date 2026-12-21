@@ -36,10 +36,12 @@ it("records multiple manual spools, distinguishes zero from blank and refreshes 
   await user.type(second, "Support");
   await user.click(screen.getByText("Save material"));
   await waitFor(() => expect(refresh).toHaveBeenCalledWith({ queryKey: ["guide", "shop", "project"] }));
+  expect(refresh).toHaveBeenCalledWith({ queryKey: ["filaments", "shop"] });
+  expect(refresh).toHaveBeenCalledWith({ queryKey: ["plate-plans", "shop"] });
   expect(api.recordMaterials).toHaveBeenCalledWith("project", row.buildId, {
-    attemptId: row.id, currency: "EUR", spools: [
-      { filamentId: null, name: "Teal", grams: 15.5, pricePerKg: 0 },
-      { filamentId: null, name: "Support", grams: null, pricePerKg: null },
+    attemptId: row.id, currency: "EUR", deductStock: false, spools: [
+      { filamentId: null, name: "Teal", grams: 15.5, pricePerKg: 0, source: "manual", wasteGrams: null },
+      { filamentId: null, name: "Support", grams: null, pricePerKg: null, source: "manual", wasteGrams: null },
     ],
   });
 });

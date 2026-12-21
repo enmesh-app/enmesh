@@ -21,7 +21,7 @@ import {
 import { sql } from "drizzle-orm";
 import type {
   AlertChannel, AlertKind, AlertSettings, PrinterStatus, TimelineKind, PrinterGrants, PrinterAction, PrinterActionRecord,
-  WorkshopJob, WorkshopPreferences, WorkshopProfile, PlatePlan, PlateSetup, PlateEvidence,
+  WorkshopJob, WorkshopPreferences, WorkshopProfile, PlatePlan, PlateSetup, PlateEvidence, SpoolLocation,
 } from "@enmesh/shared";
 import type { DimensionsMm, ExtractedMeta, InventoryKind, PrinterInput, WorkspaceKeyProvider } from "@enmesh/shared";
 
@@ -799,6 +799,19 @@ export const filaments = pgTable(
     colorName: text("color_name").notNull(),
     colorHex: text("color_hex").notNull(),
     remainingGrams: doublePrecision("remaining_grams"),
+    stockEpoch: uuid("stock_epoch").notNull().defaultRandom(),
+    stockVersion: uuid("stock_version").notNull().defaultRandom(),
+    kind: text("kind").$type<"spool" | "bulk">().notNull().default("spool"),
+    storage: text("storage"),
+    tareGrams: doublePrecision("tare_grams"),
+    pricePerKg: doublePrecision("price_per_kg"),
+    currency: text("currency"),
+    preset: text("preset"),
+    lowStockGrams: doublePrecision("low_stock_grams"),
+    shopping: boolean("shopping").notNull().default(false),
+    dried: jsonb("dried").$type<string[]>().notNull().default([]),
+    location: jsonb("location").$type<SpoolLocation>(),
+    locationVersion: uuid("location_version"),
     inventoryProvider: text("inventory_provider").$type<InventoryKind>(),
     spoolmanSource: text("spoolman_source"),
     spoolmanId: integer("spoolman_id"),

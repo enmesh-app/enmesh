@@ -97,13 +97,41 @@ For a paper or PDF checklist, select Print / Save PDF.
 Use Mark printing, Mark done, or Mark failed to record progress.
 Select Requeue to try a job again.
 
+## Find, weigh and move filament
+
+In **Filament Library**, select **Add filament**. Choose **Individual spool** to track one roll.
+Choose **Total by weight** for a supply that you keep in one container.
+Enter the brand, material and color. Leave an unknown weight blank.
+You can add a shelf, a preset, the empty container weight, a drying date and a price per kilogram.
+
+Set **Low stock at** to choose the weight for a reminder.
+Hub counts known reservations against the available stock.
+Use the cart next to a material to add it to **Shopping**. Select the cart again to remove it.
+You can search by material, color, preset, printer, feeder or shelf.
+
+1. Select **Label** to print a QR code and a barcode. You can also write the spool ID to an open NFC tag.
+2. At your bench, select **Scan a spool**. Use the camera, a scanner or a compatible NFC reader.
+   You can also paste the code. Camera and NFC support depend on the browser and device.
+3. Select **Weigh or move**. Enter the total from the scale and the empty weight.
+   Check the net weight and select **Save weight**. For a direct reading, use **Edit** and enter the net weight.
+4. To record a move, choose storage or a printer. For a printer, enter the feeder, slot and tool.
+   You can name a slot that this spool backs up. Check both locations before you select **Swap spools**.
+
+Hub records your move. Change the filament at the printer.
+If you disconnect a machine or change its controller, check the last location before use.
+Hub keeps one record for each spool.
+For FilaMan and Spoolman, use **Sync now** to refresh weights.
+Hub keeps your local locations and shopping list. It never writes to either source.
+
 ## Prepare and review a plate
 
 Open **Print Queue** and choose **Prepare** on a queued item.
 Choose a source version and plate. A Model Set can hold several files and plates.
 In **Setup**, compare the printer facts before you choose a machine.
 Check the bed, nozzle, firmware, material, file format, and spool slots.
-Stock records do not prove which spool is loaded. Check that at the printer.
+Map each slot to a spool. Enter the estimated grams for each slot on a plate with several colors.
+Hub shows the amount you need and the weight left after other reservations.
+An unknown amount stays unknown. Check the actual spools and colors at the printer.
 You can save a named setup or repeat one from a successful print.
 
 For STL and supported 3MF files, use **Layout** to move, rotate, scale, or copy parts.
@@ -304,13 +332,17 @@ For a failed print, include the material that you lost.
 3. Enter the actual grams for all copies, including waste and supports.
 4. If you know the price, enter the price per kilogram and the currency code.
 5. For each additional spool, select Add spool.
-6. Review the amounts before you select Save material.
+6. Record waste as part of the total. Select the source of the reading.
+7. To update manual stock, select **Deduct the actual grams from manual inventory**.
+8. Review the amounts before you select **Save material**.
 
 Leave an unknown amount blank.
 Enter zero only for a known zero.
-You cannot edit the record after you save it.
+Use **Correct material record** to fix a reading. Hub applies only the difference to stock.
+A new weight from the scale sets a new starting point. Hub blocks changes to earlier deductions after that.
 If you remove the spool, Hub keeps its name and price.
-Hub does not deduct material from inventory or send changes to Spoolman or FilaMan.
+Estimates reserve material. To change manual stock, select the deduction option.
+Hub never sends changes to Spoolman or FilaMan.
 
 Hub divides the material cost of all finished attempts in the named build by the total number of usable parts.
 A failed print adds cost and yields no parts.

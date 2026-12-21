@@ -39,14 +39,41 @@ export const UpdatePrintQueueItemSchema = z.object({
 export type CreatePrintQueueItem = z.infer<typeof CreatePrintQueueItemSchema>;
 export type UpdatePrintQueueItem = z.infer<typeof UpdatePrintQueueItemSchema>;
 
-export const FilamentSchema = z.object({
+const slot = z.int().min(0).max(999);
+const label = z.string().trim().min(1).max(100).nullable().optional();
+export const SpoolLocationSchema = z.strictObject({
+  printerId: z.uuid().toLowerCase(), feeder: z.string().trim().min(1).max(50),
+  slot, tool: slot, backupFor: slot.nullable(),
+}).refine(s => s.slot !== s.backupFor);
+export type SpoolLocation = z.infer<typeof SpoolLocationSchema>;
+
+const stock = z.strictObject({
   brand: z.string().trim().min(1).max(100),
   material: z.string().trim().min(1).max(50),
   colorName: z.string().trim().min(1).max(100),
   colorHex: z.string().regex(/^#[0-9a-f]{6}$/i),
   remainingGrams: weight,
-}).strict();
-export const UpdateFilamentSchema = FilamentSchema.partial().refine(input => Object.keys(input).length > 0);
+  kind: z.enum(["spool", "bulk"]).optional(), storage: label, preset: label, tareGrams: weight,
+  pricePerKg: z.number().min(0).max(1_000_000).nullable().optional(),
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).nullable().optional(),
+  lowStockGrams: weight, shopping: z.boolean().optional(),
+  dried: z.array(z.iso.date()).max(500).optional(),
+});
+const hasCurrency = (s: { pricePerKg?: number | null; currency?: string | null }) =>
+  (s.pricePerKg == null) === (s.currency == null);
+export const FilamentSchema = stock.refine(hasCurrency);
+export const UpdateFilamentSchema = stock.partial().extend({
+  expectedVersion: id.optional(),
+  grossGrams: z.number().nonnegative().max(200_000).optional(),
+}).refine(hasCurrency).refine(s => Object.keys(s).some(key => key !== "expectedVersion"))
+  .refine(s => s.grossGrams === undefined || s.remainingGrams === undefined)
+  .refine(s => (s.pricePerKg === undefined) === (s.currency === undefined));
+export const MoveSpoolSchema = z.strictObject({
+  expectedVersion: id, location: SpoolLocationSchema.nullable(), storage: label,
+  swap: z.strictObject({ id, expectedVersion: id }).optional(),
+}).refine(s => s.location ? !s.storage : !s.swap);
+export type MoveSpool = z.infer<typeof MoveSpoolSchema>;
+export type UpdateFilament = z.infer<typeof UpdateFilamentSchema>;
 export type FilamentInput = z.infer<typeof FilamentSchema>;
 export const PlateFilamentSlotSchema = z.object({
   fileEntryId: id,

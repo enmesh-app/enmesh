@@ -1793,7 +1793,9 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       }).returning({ id: fileEntries.id }));
       const item = await add("/print-queue", { fileEntryId: file!.id, filamentId: local.id, quantity: 1 });
       await call(path, "DELETE");
-      expect(await items("/filaments")).toEqual(first);
+      expect(await items("/filaments")).toEqual(first.map(row => row.id === local.id ? {
+        ...row, reservations: [{ queueId: item, sourceId: file!.id, plateIndex: 0, grams: null }],
+      } : row));
       const reconnect = "/printers/" + await add("/printers", input);
       read.mockResolvedValueOnce({ spools: [] });
       expect((await call(reconnect + "/sync", "POST")).status).toBe(200);
@@ -1861,9 +1863,13 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         relativePath: "spool.stl", format: "stl", category: "model",
       }).returning({ id: fileEntries.id }));
       const item = await add("/print-queue", { fileEntryId: file!.id, filamentId: local.id, quantity: 1 });
+      const reserved = await list();
+      expect(reserved).toEqual(first.map(row => row.id === local.id ? {
+        ...row, reservations: [{ queueId: item, sourceId: file!.id, plateIndex: 0, grams: null }],
+      } : row));
       read.mockResolvedValueOnce({ error: "incomplete" });
       expect((await call(path + "/sync", "POST")).status).toBe(502);
-      expect(await list()).toEqual(first);
+      expect(await list()).toEqual(reserved);
       await call(path, "DELETE");
       const reconnect = "/printers/" + await add("/printers", input);
       let release!: () => void;
@@ -2939,6 +2945,119 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     ]);
     expect((await submit(first, "Kitchen", 2, { matches: [] })).status).toBe(200);
     expect((await read()).builds[0]?.plan.matches).toEqual([]);
+  });
+
+  it("swaps spools mid-print and reconciles only actual use across a partial result, retry and two syncs", async () => {
+    const call = (path: string, data?: object, method = "POST", key = orgAFullKey) =>
+      app.request("/api/v1" + path, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: data ? JSON.stringify(data) : undefined });
+    const post = async (path: string, data: object) => {
+      const response = await call(path, data);
+      expect(response.ok).toBe(true);
+      return (await response.json() as { id: string }).id;
+    };
+    const [machine, source] = await withOrgTx(orgAId, tx => tx.insert(workspacePrinters).values([
+      { orgId: orgAId, name: "Bench", kind: "moonraker", origin: "https://slot.invalid" },
+      { orgId: orgAId, name: "Shelf", kind: "filaman", origin: "https://stock.invalid" },
+    ]).returning());
+    const [file] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values({
+      orgId: orgAId, storageSourceId: orgARoSourceId, filename: "clips.stl", relativePath: "stock-clips.stl",
+      format: "stl", category: "model",
+    }).returning());
+    const fileId = file!.id;
+    const base = { material: "PLA", brand: "Test", storage: "Box B", tareGrams: 100, pricePerKg: 20, currency: "USD",
+      remainingGrams: 500, dried: ["2026-01-01"], lowStockGrams: 120, preset: "Fine", colorHex: "#bc4235" };
+    const spools = await Promise.all(["Rust", "Ice"].map(colorName => post("/filaments", { ...base, colorName })));
+    const a = spools.sort()[0]!, b = spools[1]!;
+    type Row = { id: string; stockVersion: string; remainingGrams: number; spoolmanId: number | null };
+    const list = async () => (await (await call("/filaments", undefined, "GET")).json() as { items: Row[] }).items;
+    const get = async (id: string) => (await list()).find(s => s.id === id)!;
+    const where = (slot: number) => ({ printerId: machine!.id, feeder: "Left", slot, tool: 0, backupFor: slot === 1 ? 0 : null });
+    const load = async (id: string, slot: number, key = orgAFullKey) => call("/filaments/" + id + "/move",
+      { expectedVersion: (await get(id)).stockVersion, location: where(slot) }, "POST", key);
+    const captured = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected network call"));
+    const trySync = (syncRevision: number) => inventory.applySpools({ ...source!, syncRevision }, [
+      { id: 9, remaining_weight: 260, filament: { material: "ABS", name: "Brick" } },
+    ]);
+    try {
+      expect((await load(a, 0, orgAReadKey)).status).toBe(403);
+      expect((await load(a, 0, orgBFullKey)).status).toBe(409);
+      expect((await load(a, 0)).status).toBe(200);
+      expect((await load(b, 0)).status).toBe(409);
+      expect((await load(b, 1)).status).toBe(200);
+      const model = await post("/model-sets", { name: "Swap", fileEntryIds: [fileId] });
+      const guide = "/model-sets/" + model + "/guide";
+      const build = crypto.randomUUID(), part = crypto.randomUUID(), root = guide + "/" + build;
+      const plan = { name: "Clips", baseline: 0, requirements: [{ name: "Clip", id: part, kind: "part", quantity: 2, fileId }] };
+      expect((await call(guide + "/builds", { id: build, revision: 0, plan }, "PUT")).status).toBe(201);
+      const start = async (quantity: number) => {
+        const id = crypto.randomUUID();
+        const res = await call(root + "/queue", { id, revision: 1, fileId, copies: 1, plate: "Clips", outputs: [{ part, quantity }] });
+        const { queueId } = await res.json() as { queueId: string };
+        expect((await call("/print-queue/" + queueId, { status: "printing" }, "PATCH")).status).toBe(200);
+        return { id, queueId };
+      };
+      const first = await start(2);
+      const swap = { expectedVersion: (await get(a)).stockVersion, location: where(1),
+        swap: { id: b, expectedVersion: (await get(b)).stockVersion } };
+      const change = () => call("/filaments/" + a + "/move", swap);
+      expect((await Promise.all([change(), change()])).map(r => r.status).sort()).toEqual([200, 409]);
+      expect(await get(a)).toMatchObject({ location: where(1), storage: null, remainingGrams: 500 });
+      expect(await get(b)).toMatchObject({ location: where(0), remainingGrams: 500 });
+      expect((await call(root + "/outcome", { attemptId: first.id, status: "partial", usable: [{ part, quantity: 1 }] })).status).toBe(200);
+      const used = (filamentId: string, grams: number, wasteGrams = 0) =>
+        ({ filamentId, grams, wasteGrams, pricePerKg: 20, source: "device" });
+      const record = (attemptId: string, lines: object[], expectedRevision?: string) =>
+        call(root + "/materials", { attemptId, spools: lines, currency: "USD", deductStock: true, expectedRevision });
+      expect((await record(first.id, [used(a, 10), used(b, 501)])).status).toBe(409);
+      expect((await get(a)).remainingGrams).toBe(500);
+      const save = () => record(first.id, [used(a, 20, 10), used(b, 21, 5)]);
+      const results = await Promise.all([save(), save()]);
+      expect(results.map(r => r.status)).toEqual([200, 200]);
+      const revision = (await results[0]!.json() as { materials: { revision: string } }).materials.revision;
+      const correction = () => record(first.id, [used(a, 20, 10), { ...used(b, 20, 5), source: "manual" }], revision);
+      expect((await correction()).status).toBe(200);
+      expect((await correction()).status).toBe(200);
+      expect((await get(b)).remainingGrams).toBe(480);
+      const retry = await start(1);
+      expect((await call("/print-queue/" + retry.queueId, { status: "done" }, "PATCH")).status).toBe(200);
+      await trySync(0);
+      const remote = (await list()).find(s => s.spoolmanId === 9)!;
+      expect((await record(retry.id, [used(remote.id, 10)])).status).toBe(409);
+      expect((await call("/filaments/" + remote.id, { storage: "Upper shelf", shopping: true }, "PATCH")).status).toBe(200);
+      const saved = await record(retry.id, [used(b, 10)]);
+      expect(saved.status).toBe(200);
+      const retryRevision = (await saved.json() as { materials: { revision: string } }).materials.revision;
+      await trySync(1);
+      expect((await list()).filter(s => s.spoolmanId === 9)).toMatchObject([
+        { id: remote.id, remainingGrams: 260, storage: "Upper shelf", shopping: true },
+      ]);
+      expect((await get(a)).remainingGrams).toBe(480);
+      expect((await get(b)).remainingGrams).toBe(470);
+      const { attempts } = await (await call(guide, undefined, "GET")).json() as import("@enmesh/shared").ProjectData;
+      const { materialTotals } = await import("@enmesh/shared");
+      expect(materialTotals(attempts)).toMatchObject({ usable: 2, grams: 50, wasteGrams: 15, cost: 1, perPart: 0.5 });
+      const old = (await get(b)).stockVersion;
+      const weigh = (grossGrams: number) => call("/filaments/" + b, { grossGrams, expectedVersion: old }, "PATCH");
+      expect((await weigh(99)).status).toBe(400);
+      expect((await weigh(560)).status).toBe(200);
+      expect((await weigh(565)).status).toBe(409);
+      expect((await record(retry.id, [used(b, 9)], retryRevision)).status).toBe(409);
+      expect((await get(b)).remainingGrams).toBe(460);
+      await withOrgTx(orgAId, tx => tx.update(workspacePrinters).set({ disconnected: true }).where(eq(workspacePrinters.id, machine!.id)));
+      expect(await get(b)).toMatchObject({ stale: true });
+      expect((await call("/filaments/" + b + "/move", { location: null, storage: "Drawer", expectedVersion: (await get(b)).stockVersion })).status).toBe(200);
+      expect((await list()).filter(s => s.id === b)).toMatchObject([{ storage: "Drawer", location: null, stale: false }]);
+      expect(captured).not.toHaveBeenCalled();
+      for (const task of [first, retry]) await call("/print-queue/" + task.queueId, undefined, "DELETE");
+      spools.push(remote.id);
+    } finally {
+      captured.mockRestore();
+      await withOrgTx(orgAId, async tx => {
+        await tx.delete(filaments).where(inArray(filaments.id, spools));
+        await tx.delete(workspacePrinters).where(inArray(workspacePrinters.id, [machine!.id, source!.id]));
+      });
+    }
   });
 
   it("keeps spool snapshots across retries and never writes back to inventory", async () => {
