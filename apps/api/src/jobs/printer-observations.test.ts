@@ -134,6 +134,30 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("read-only printer 
     }
   });
 
+  it.each(["printing", "idle"] as const)("reconciles a late native start while %s without a second job", async next => {
+    reading = "printing";
+    await pollPrinterObservations();
+    const first = (await rows()).observation.activeJobId;
+    expect(first).toBeTruthy();
+    reading = next;
+    if (next === "idle") { await due(); await pollPrinterObservations(); }
+    const startedAt = new Date(Date.now() - 7_200_000).toISOString();
+    history = [{ jobId: "late", filename, state: "printing", startedAt }];
+    if (reading === "printing") {
+      await due(); await pollPrinterObservations();
+      expect((await rows()).observation.activeJobId).toBe(first);
+      expect((await rows()).jobs).toHaveLength(1);
+    }
+    history = [{ ...history[0]!, state: "complete", endedAt: new Date().toISOString() }];
+    for (let replay = 0; replay < 2; replay++) {
+      await due(); await pollPrinterObservations();
+      const result = await rows();
+      expect(result.observation.activeJobId).toBeNull();
+      expect(result.jobs).toEqual([{ deviceKey: "native:late:" + startedAt, state: "complete", outcome: null }]);
+      reading = "idle";
+    }
+  });
+
   it("replays native history without duplicate jobs or queue outcomes", async () => {
     history = [{
       jobId: "printer-job-100", filename: "plate-ten.gcode", state: "interrupted",

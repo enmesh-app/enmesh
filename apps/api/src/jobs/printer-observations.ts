@@ -99,32 +99,34 @@ async function pollOne(row: DuePrinter) {
       : [];
     const currentNativeKey = currentHistory.length === 1
       ? "native:" + currentHistory[0]!.jobId + ":" + currentHistory[0]!.startedAt : null;
-    if (activeJobId) {
-      const { rows: local } = await tx.execute<{ id: string; deviceKey: string; filename: string | null; startedAt: Date }>(sql`
-        SELECT id, device_key AS "deviceKey", filename, started_at AS "startedAt"
-        FROM printer_jobs WHERE org_id = ${row.orgId}::uuid AND id = ${activeJobId}::uuid
+    // The native start can predate Hub's first sighting by hours. Upgrade the
+    // provisional identity only when one history interval covers its readings
+    // and has exactly one candidate, including jobs that have since gone idle.
+    const intervals = history.slice(0, 20).filter(safeHistory).filter(entry => entry.endedAt ||
+      "native:" + entry.jobId + ":" + entry.startedAt === currentNativeKey).map(entry => ({
+      key: "native:" + entry.jobId + ":" + entry.startedAt, filename: entry.filename,
+      start_time: entry.startedAt, end_time: entry.endedAt ?? observedAt.toISOString(),
+    }));
+    if (intervals.length) {
+      await tx.execute(sql`
+        WITH candidates AS (
+          SELECT p.id, h.key, h.start_time,
+            count(*) OVER (PARTITION BY p.id) AS histories,
+            count(*) OVER (PARTITION BY h.key) AS sightings
+          FROM printer_jobs p
+          JOIN jsonb_to_recordset(${JSON.stringify(intervals)}::jsonb)
+            AS h(key text, filename text, start_time timestamptz, end_time timestamptz)
+            ON h.filename = p.filename AND h.start_time <= p.started_at AND h.end_time >= p.last_seen_at
+          WHERE p.org_id = ${row.orgId}::uuid AND p.printer_id = ${row.id}::uuid AND p.device_key LIKE 'poll:%'
+        )
+        UPDATE printer_jobs p SET device_key = c.key, started_at = c.start_time
+        FROM candidates c
+        WHERE p.id = c.id AND p.org_id = ${row.orgId}::uuid AND c.histories = 1 AND c.sightings = 1
+          AND NOT EXISTS (SELECT 1 FROM printer_jobs n WHERE n.org_id = p.org_id
+            AND n.printer_id = p.printer_id AND n.device_key = c.key)
       `);
-      const active = local[0];
-      if (active?.deviceKey.startsWith("poll:")) {
-        const matches = history.filter(entry => safeHistory(entry) && entry.filename === active.filename &&
-          Date.parse(entry.startedAt) <= Date.parse(String(active.startedAt)) &&
-          Date.parse(String(active.startedAt)) - Date.parse(entry.startedAt) <= 35_000 &&
-          (!entry.endedAt || Date.parse(entry.endedAt) >= Date.parse(String(active.startedAt))));
-        if (matches.length === 1) {
-          const matchedKey = "native:" + matches[0]!.jobId + ":" + matches[0]!.startedAt;
-          const { rows: priorNative } = await tx.execute<{ id: string }>(sql`
-            SELECT id FROM printer_jobs WHERE org_id = ${row.orgId}::uuid
-              AND printer_id = ${row.id}::uuid AND device_key = ${matchedKey}
-          `);
-          if (!priorNative.length) {
-            await tx.execute(sql`UPDATE printer_jobs SET device_key = ${matchedKey},
-              started_at = ${new Date(matches[0]!.startedAt)}
-              WHERE org_id = ${row.orgId}::uuid AND id = ${activeJobId}::uuid
-                AND device_key = ${active.deviceKey}`);
-          }
-        }
-      }
     }
+    let finishedBetweenReads = false;
     for (const entry of history.slice(0, 20).filter(safeHistory)) {
       const deviceKey = "native:" + entry.jobId + ":" + entry.startedAt;
       // An in-progress history record can outlive the connection or disagree with the device.
@@ -155,9 +157,14 @@ async function pollOne(row: DuePrinter) {
           OR (printer_jobs.ended_at IS NULL AND EXCLUDED.ended_at IS NOT NULL)
         RETURNING id
       `);
-      if (activeJobId === matched[0]?.id && ["complete", "cancelled", "error"].includes(state)) activeJobId = null;
+      if (activeJobId === matched[0]?.id && ["complete", "cancelled", "error"].includes(state)) {
+        // History was read after status. Do not create a new provisional job
+        // from a now-superseded reading of the print that just ended.
+        finishedBetweenReads = !currentNativeKey && status.filename === entry.filename;
+        activeJobId = null;
+      }
     }
-    if (status.state === "printing" || status.state === "paused") {
+    if (!finishedBetweenReads && (status.state === "printing" || status.state === "paused")) {
       if (activeJobId && prior.status && !["printing", "paused"].includes(prior.status.state) && !status.jobId &&
         (currentNativeKey || !continuousProgress(prior, status, observedAt))) {
         activeJobId = null;
@@ -171,8 +178,7 @@ async function pollOne(row: DuePrinter) {
         const changedId = status.jobId && existing[0] &&
           !existing[0].deviceKey.startsWith("current:" + status.jobId + ":") &&
           !existing[0].deviceKey.startsWith("native:" + status.jobId + ":");
-        const changedNative = currentNativeKey && existing[0]?.deviceKey.startsWith("native:") &&
-          existing[0].deviceKey !== currentNativeKey;
+        const changedNative = currentNativeKey && existing[0]?.deviceKey !== currentNativeKey;
         const reviewedDuringGap = existing[0]?.reviewed && !status.jobId && prior.status && !trustworthy(prior.status);
         const restarted = !status.jobId && !currentNativeKey && prior.status &&
           (prior.status.state === "printing" || prior.status.state === "paused") &&
