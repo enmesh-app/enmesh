@@ -868,6 +868,7 @@ export function App() {
           onBuild={(id, buildId, name) => setGuide({ id, buildId, name, orgId: me.activeOrgId })} />
       ) : tab === "print-queue" ? (
         <PrintQueueView key={activeOrg?.id} orgId={activeOrg?.id ?? me.activeOrgId}
+          studio={me.companionUrls.studio ?? null} defaultSlicer={preferences.defaultSlicer}
           onWorkshop={() => setTab("workshop")}
           canWrite={activeOrg?.role !== "viewer"} onBack={() => setTab("files")} onShowFilaments={() => setTab("filaments")} />
       ) : tab === "filaments" ? (

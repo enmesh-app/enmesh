@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { inspectPlateInputs } from "./plate-plans.js";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -10,7 +11,7 @@ import {
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
 import {
   buildAttempts, namedBuilds, printerJobs as jobs, printerObservations as readings,
-  printQueueItems as queue, withOrgTx, workshopPreferences as views, workspacePrinters as printers,
+  platePlans, printQueueItems as queue, withOrgTx, workshopPreferences as views, workspacePrinters as printers,
 } from "../db/index.js";
 import { clearDispatch } from "./dispatch.js";
 import { canManage } from "./printers.js";
@@ -37,7 +38,7 @@ const jobFields = {
   outcome: jobs.outcome, reviewedAt: jobs.reviewedAt, build: queueBuild(jobs),
 };
 
-function serialize(job: Omit<typeof jobs.$inferSelect, "orgId" | "deviceKey" | "observedLive"> & { build: WorkshopBuild | null }): WorkshopJob {
+function serialize(job: Omit<typeof jobs.$inferSelect, "confirmedPlan" | "orgId" | "deviceKey" | "observedLive"> & { build: WorkshopBuild | null }): WorkshopJob {
   return {
     ...job, startedAt: job.startedAt.toISOString(), lastSeenAt: job.lastSeenAt.toISOString(),
     endedAt: job.endedAt?.toISOString() ?? null, reviewedAt: job.reviewedAt?.toISOString() ?? null,
@@ -79,7 +80,7 @@ workshopMonitor.get("/", async c => {
       .orderBy(asc(printers.name), asc(printers.id));
     const results = await tx.selectDistinctOn([jobs.printerId, jobs.outcome], jobFields).from(jobs)
       .where(and(eq(jobs.orgId, orgId), inArray(jobs.outcome, ["done", "failed"])))
-      .orderBy(jobs.printerId, jobs.outcome, desc(jobs.startedAt), desc(jobs.id));
+      .orderBy(jobs.printerId, jobs.outcome, desc(sql`coalesce(${jobs.endedAt}, ${jobs.lastSeenAt})`), desc(jobs.id));
     const last = new Map(results.map(job => [job.printerId + job.outcome, serialize(job)]));
     const unresolved = await tx.select({
       modelSetId: buildAttempts.modelSetId, buildId: buildAttempts.buildId, plate: buildAttempts.plate,
@@ -92,7 +93,7 @@ workshopMonitor.get("/", async c => {
       printers: machines.map(p => {
         const lastSuccess = last.get(p.id + "done");
         const failure = last.get(p.id + "failed");
-        const lastFailure = failure && (!lastSuccess || failure.startedAt > lastSuccess.startedAt) ? failure : undefined;
+        const lastFailure = failure && (!lastSuccess || (failure.endedAt ?? failure.lastSeenAt) > (lastSuccess.endedAt ?? lastSuccess.lastSeenAt)) ? failure : undefined;
         return { ...p, polledAt: p.polledAt?.toISOString(), lastGoodAt: p.lastGoodAt?.toISOString(), lastSuccess, lastFailure };
       }),
       preferences: saved?.preferences ?? { pins: [], views: [] }, unresolved,
@@ -164,6 +165,16 @@ workshopMonitor.post("/jobs/:id/review", async c => {
     const [job] = await tx.select().from(jobs).where(where).for("update");
     if (!job) return "missing";
     if (job.reviewedAt || job.lastSeenAt.toISOString() !== expectedLastSeenAt) return "stale";
+    if (job.state === "printing" || job.state === "paused") return "stale";
+    let confirmedPlan = null;
+    if (input.data.plateVersion && queueId) {
+      const [plate] = await tx.select().from(platePlans).where(and(eq(platePlans.orgId, orgId),
+        eq(platePlans.queueId, queueId), eq(platePlans.version, input.data.plateVersion))).for("share");
+      if (!plate?.evidence || plate.plan.printerId !== job.printerId) return "stale";
+      const check = await inspectPlateInputs(tx, orgId, [plate]);
+      if (check(plate).reasons.length) return "stale";
+      confirmedPlan = plate.plan;
+    }
     if (queueId && version && outcome !== "ignored") {
       const [updated] = await tx.update(queue).set({
         status: outcome, completedCount: outcome === "done" ? 1 : 0, dispatchVersion: randomUUID(), ...clearDispatch,
@@ -173,7 +184,7 @@ workshopMonitor.post("/jobs/:id/review", async c => {
       )).returning({ id: queue.id });
       if (!updated) return "stale";
     }
-    await tx.update(jobs).set({ outcome, queueId: queueId ?? null, reviewedAt: new Date() }).where(where);
+    await tx.update(jobs).set({ outcome, confirmedPlan, queueId: queueId ?? null, reviewedAt: new Date() }).where(where);
     return "saved";
   });
   if (result === "missing") return c.json({ error: "Print not found." }, 404);

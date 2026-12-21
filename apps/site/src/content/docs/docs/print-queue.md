@@ -97,6 +97,46 @@ For a paper or PDF checklist, select Print / Save PDF.
 Use Mark printing, Mark done, or Mark failed to record progress.
 Select Requeue to try a job again.
 
+## Prepare and review a plate
+
+Open **Print Queue** and choose **Prepare** on a queued item.
+Choose a source version and plate. A Model Set can hold several files and plates.
+In **Setup**, compare the printer facts before you choose a machine.
+Check the bed, nozzle, firmware, material, file format, and spool slots.
+Stock records do not prove which spool is loaded. Check that at the printer.
+You can save a named setup or repeat one from a successful print.
+
+For STL and supported 3MF files, use **Layout** to move, rotate, scale, or copy parts.
+Check the bed and overlap warnings.
+You can also arrange the parts automatically.
+To slice the new layout, download a separate STL.
+Or choose **Save copy to Inbox for slicer** and then **Open layout in slicer**.
+The source link in **Slice** still opens the original.
+The copy holds geometry only. Review colors, supports, and slicer presets again.
+Your source file stays in the library. If a project cannot be converted, download the original and open it in its own slicer.
+
+In **Slice**, choose your slicer or open Studio.
+Studio opens separately. To bring the source into Studio, download it.
+You can open a supported project in a desktop slicer or download a copy.
+After slicing, upload the returned G-code and choose the matching plate.
+If you edited the layout, compare the parts and their positions with the preview.
+Check that the G-code matches the edited layout. Hub cannot check that match for an external slicer.
+Review its layers, time, material estimate, cost, and changes from the last successful run.
+Wait for Hub to finish reading the G-code before you save a review.
+To return later, use **Save draft**. After checking the slice, printer, and loaded material, use **Save review**.
+Unknown printer facts still need your judgment.
+
+In **Timing**, choose a start window, a prerequisite, or a hold.
+The **Plate timeline** shows the order and an estimated finish for each printer.
+The estimate uses the remaining quantity and the print time per plate.
+Move a plate up or down to change the order. Use **Review** to reopen its plan.
+If a nozzle, source, quantity, or selected spool changes, Hub asks you to review the affected plan again.
+A plan and start window cannot start a printer. Preparing plates works with AI off.
+
+When you review a successful print in **Workshop**, choose the queue item and the setup you used.
+Hub can then compare that exact setup with the next plan.
+If you are unsure, leave the setup blank.
+
 ## Inspect a slice
 
 [Preview the layers](/docs/storage-and-archives/#preview-a-slice) of a G-code file before you print.

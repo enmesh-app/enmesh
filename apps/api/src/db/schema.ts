@@ -21,7 +21,7 @@ import {
 import { sql } from "drizzle-orm";
 import type {
   AlertChannel, AlertKind, AlertSettings, PrinterStatus, TimelineKind,
-  WorkshopJob, WorkshopPreferences, WorkshopProfile,
+  WorkshopJob, WorkshopPreferences, WorkshopProfile, PlatePlan, PlateSetup, PlateEvidence,
 } from "@enmesh/shared";
 import type { DimensionsMm, ExtractedMeta, InventoryKind, PrinterInput, WorkspaceKeyProvider } from "@enmesh/shared";
 
@@ -138,6 +138,7 @@ export const printerJobs = pgTable("printer_jobs", {
   endedAt: timestamp("ended_at", { withTimezone: true }),
   setup: jsonb("setup").$type<WorkshopProfile>().notNull().default({}),
   queueId: uuid("queue_id"),
+  confirmedPlan: jsonb("confirmed_plan").$type<PlatePlan>(),
   reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
   outcome: text("outcome").$type<NonNullable<WorkshopJob["outcome"]>>(),
 }, t => [
@@ -840,6 +841,24 @@ export const printQueueItems = pgTable(
     check("print_queue_items_dispatch_state_check", sql`${t.dispatchState} IN ('sending', 'unknown', 'started')`),
   ],
 );
+
+export const platePlans = pgTable("plate_plans", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  queueId: uuid("queue_id").notNull().references(() => printQueueItems.id, { onDelete: "cascade" }),
+  sourceId: uuid("source_id").notNull(),
+  plateIndex: integer("plate_index").notNull(),
+  position: integer("position").notNull(),
+  version: uuid("version").notNull().defaultRandom(),
+  plan: jsonb("plan").$type<PlatePlan>().notNull(),
+  evidence: jsonb("evidence").$type<PlateEvidence>(),
+}, t => [uniqueIndex("plate_plans_key").on(t.orgId, t.queueId, t.sourceId, t.plateIndex)]);
+
+export const platePresets = pgTable("plate_presets", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  setup: jsonb("setup").$type<PlateSetup>().notNull(),
+}, t => [primaryKey({ columns: [t.orgId, t.name] })]);
 
 export const printRuns = pgTable(
   "print_runs",
