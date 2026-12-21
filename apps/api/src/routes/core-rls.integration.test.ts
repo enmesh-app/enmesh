@@ -1692,6 +1692,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect((await call(resolve, "POST", started)).status).toBe(409);
       expect((await read()).dispatchVersion).toBe(unknown.dispatchVersion);
       expect((await call(resolve, "POST", answer, { "X-API-Key": orgAFullKey })).status).toBe(403);
+      status.mockResolvedValueOnce({ state: "cancelled" });
       expect((await call(resolve, "POST", answer)).status).toBe(200);
       expect((await call(resolve, "POST", answer)).status).toBe(409);
       expect((await call(dispatchPath, "POST", { ...request, version })).status).toBe(409);
@@ -1701,7 +1702,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect((await send()).status).toBe(409);
       expect(start).toHaveBeenCalledTimes(2);
       expect((await call(itemPath, "PATCH", { status: "done" })).status).toBe(200);
-      // A process crash can leave a committed claim behind before any response.
+      // Pre-upgrade claims have no action row or recoverable upload name.
       await withOrgTx(orgAId, tx => tx.update(printQueueItems).set({
         dispatchState: "sending", dispatchAt: new Date(Date.now() - 180_000), dispatchPrinterId: printer.id,
         status: "queued",
@@ -1710,8 +1711,14 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect(interrupted).toMatchObject({ dispatchRecoverable: true });
       status.mockResolvedValueOnce({ state: "printing", filename: "other.gcode" });
       expect((await call(resolve, "POST", { version: interrupted.dispatchVersion, outcome: "started" })).status).toBe(409);
-      status.mockResolvedValueOnce({ state: "printing", filename: "enmesh-" + interrupted.dispatchVersion + ".gcode" });
-      expect((await call(resolve, "POST", { version: interrupted.dispatchVersion, outcome: "started" })).status).toBe(200);
+      const legacy = { state: "printing" as const, filename: "enmesh-" + crypto.randomUUID() + ".gcode" };
+      status.mockResolvedValueOnce(legacy);
+      const checked = await (await call("/printers/" + printer.id + "/check")).json() as { checkedAt: string };
+      const decision = { version: interrupted.dispatchVersion, outcome: "started", checkedAt: checked.checkedAt };
+      status.mockResolvedValueOnce({ ...legacy, filename: "unrelated.gcode" });
+      expect((await call(resolve, "POST", decision)).status).toBe(409);
+      status.mockResolvedValueOnce(legacy);
+      expect((await call(resolve, "POST", decision)).status).toBe(200);
       expect(start).toHaveBeenCalledTimes(2);
       expect((await call(itemPath, "PATCH", { status: "done" })).status).toBe(200);
       expect((await call("/printers/" + printer.id, "DELETE")).status).toBe(200);

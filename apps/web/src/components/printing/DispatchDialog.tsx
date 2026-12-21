@@ -33,13 +33,20 @@ export function DispatchDialog({ item, orgId, printers, onClose }: {
   const [mode, setMode] = useState<"upload" | "start">("upload");
   const [readyVersion, setReadyVersion] = useState<string>();
   const target = printers.find(printer => printer.id === (resolving ? item.dispatchPrinterId : selected));
+  const inspection = useMutation({
+    mutationFn: (printerId: string) => api.checkPrinter(printerId), retry: false,
+  });
+  const check = inspection.data;
+  const active = check?.status.state === "printing" || check?.status.state === "paused";
   const bedReady = !!readyVersion && readyVersion === target?.control?.version;
   const action = useMutation({
     retry: false,
     networkMode: "always",
     mutationFn: async (decision: "upload" | "start" | ResolveDispatch["outcome"]) => {
       const version = item.dispatchVersion;
-      if (decision !== "start" && decision !== "upload") return api.resolveDispatch(item.id, { version, outcome: decision });
+      if (decision !== "start" && decision !== "upload") {
+        return api.resolveDispatch(item.id, { version, outcome: decision, checkedAt: check?.checkedAt });
+      }
       if (!target || !item.dispatchSha256) throw new Error("Choose an available printer and file.");
       const input = { queueItemId: item.id, sha256: item.dispatchSha256, version,
         printerVersion: target.control!.version };
@@ -64,7 +71,15 @@ export function DispatchDialog({ item, orgId, printers, onClose }: {
       <div className="min-w-0 space-y-3 px-5 py-4 text-sm">
         <p className="break-all font-medium">{queueItemName(item)}</p>
         {!resolving && <p className="break-all font-mono text-xs text-muted-foreground">SHA-256 · {item.dispatchSha256}</p>}
-        {resolving ? <p className="break-words">{item.dispatchPrinterName}</p> :
+        {resolving ? <div className="space-y-2">
+          <p className="break-words">{item.dispatchPrinterName}</p>
+          <Button variant="outline" size="sm" disabled={locked || inspection.isPending || !item.dispatchPrinterId}
+            onClick={() => item.dispatchPrinterId && inspection.mutate(item.dispatchPrinterId)}>Check current job</Button>
+          {inspection.error && <p role="alert">{inspection.error.message}</p>}
+          {check && <p className="break-all" role="status">{check.status.state}
+            {check.status.jobId && " · Job " + check.status.jobId}{check.status.filename && " · " + check.status.filename}</p>}
+          {active && <p>Confirm only if this is the job you sent. If you are unsure, leave the request open.</p>}
+        </div> :
           <PrintSelect label="Choose a printer" value={selected} onChange={value => { setSelected(value); setMode("upload"); setReadyVersion(undefined); }} disabled={locked}
             options={printers.map(p => ({ value: p.id, label: p.name + " · " + p.dispatchOrigin }))} />}
         {target && <p className="break-all text-xs text-muted-foreground">
@@ -84,8 +99,10 @@ export function DispatchDialog({ item, orgId, printers, onClose }: {
       <div className="flex flex-wrap justify-end gap-2 border-t border-border px-5 py-4">
         <Button autoFocus variant="outline" disabled={action.isPending} onClick={onClose}>{action.isError ? "Close" : "Cancel"}</Button>
         {resolving ? <>
-          <Button variant="outline" disabled={locked} onClick={() => action.mutate("not_started")}>Did not start</Button>
-          <Button disabled={locked} onClick={() => action.mutate("started")}>Print started</Button>
+          <Button variant="outline" disabled={locked || !check || !["idle", "ready", "complete", "cancelled"].includes(check.status.state)}
+            onClick={() => action.mutate("not_started")}>Stopped or did not start</Button>
+          <Button disabled={locked || !active || !(check?.status.filename || check?.status.jobId)}
+            onClick={() => action.mutate("started")}>Print started</Button>
         </> : <Button disabled={locked || !target || !target.control?.allowed.includes(mode) || (mode === "start" && !bedReady)}
           onClick={() => action.mutate(mode)}>
           {action.isPending ? "Sending…" : mode === "start" ? "Start print" : "Upload file"}

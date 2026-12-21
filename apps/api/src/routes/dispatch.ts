@@ -52,16 +52,26 @@ export async function resolveDispatch(orgId: string, id: string, input: ResolveD
     latest.encryptedKey !== null && !savedKey(latest)) return;
   const currentStatus = await adapter.status({ orgId, origin: latest.origin, apiKey: savedKey(latest),
     username: latest.username ?? undefined, serial: latest.serial ?? undefined }, true).catch(() => ({ state: "unavailable" as const }));
-  const observedStarted = (currentStatus.state === "printing" || currentStatus.state === "paused") &&
-    currentStatus.filename === dispatchFilename(claimed.dispatchVersion);
-  const observedNotStarted = ["idle", "ready", "complete"].includes(currentStatus.state);
-  if (input.outcome === "started" ? !observedStarted : !observedNotStarted) return;
+  const active = currentStatus.state === "printing" || currentStatus.state === "paused";
+  const stopped = ["idle", "ready", "complete", "cancelled"].includes(currentStatus.state);
+  if (input.outcome === "started" ? !active : !stopped) return;
+  if (active && recorded && currentStatus.filename !== dispatchFilename(claimed.dispatchVersion)) return;
   const [updated] = await withOrgTx(orgId, async tx => {
-    const [sameDevice] = await tx.select({ id: printers.id }).from(printers).where(and(
+    const [sameDevice] = await tx.select({ inspection: printers.inspection }).from(printers).where(and(
       eq(printers.orgId, orgId), eq(printers.id, latest.id),
       eq(printers.connectionVersion, latest.connectionVersion), eq(printers.origin, latest.origin),
       eq(printers.disconnected, false))).for("share");
     if (!sameDevice) return [];
+    // Older uploads used a random name unrelated to the queue version. Require
+    // an operator to identify the active job and compare a second live read.
+    if (active && (!recorded || input.checkedAt)) {
+      const check = sameDevice.inspection;
+      const age = Date.now() - Date.parse(input.checkedAt ?? "");
+      if (!check || !input.checkedAt || check.checkedAt !== input.checkedAt || check.userId !== principal.userId ||
+        age < 0 || age > 30_000 || check.status.state !== currentStatus.state ||
+        (!currentStatus.filename && !currentStatus.jobId) ||
+        check.status.jobId !== currentStatus.jobId || check.status.filename !== currentStatus.filename) return [];
+    }
     const rows = await tx.update(queue).set(resultFields(input.outcome))
       .where(and(eq(queue.orgId, orgId), eq(queue.id, id), eq(queue.dispatchVersion, input.version),
       or(eq(queue.dispatchState, "unknown"), and(eq(queue.dispatchState, "sending"),

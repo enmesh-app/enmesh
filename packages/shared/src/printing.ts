@@ -143,6 +143,7 @@ export type DispatchPrint = z.infer<typeof DispatchPrintSchema>;
 export const ResolveDispatchSchema = z.object({
   version: id,
   outcome: z.enum(["started", "not_started"]),
+  checkedAt: z.iso.datetime().optional(),
 }).strict();
 export type ResolveDispatch = z.infer<typeof ResolveDispatchSchema>;
 

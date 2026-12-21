@@ -5,7 +5,7 @@ import { api, type QueueItemDto } from "../../lib/api.js";
 import { DispatchDialog } from "./DispatchDialog.js";
 
 vi.mock("../../lib/api.js", () => ({
-  api: { dispatchPrint: vi.fn(), resolveDispatch: vi.fn() },
+  api: { dispatchPrint: vi.fn(), resolveDispatch: vi.fn(), checkPrinter: vi.fn() },
 }));
 
 const item: QueueItemDto = {
@@ -67,9 +67,16 @@ it("uploads a verified file without starting the printer", async () => {
 
 it("resolves the previous request without a new start", async () => {
   vi.mocked(api.resolveDispatch).mockResolvedValue({ id: item.id });
-  const close = open({ ...item, dispatchState: "unknown", dispatchPrinterName: "Workshop" });
+  vi.mocked(api.checkPrinter).mockResolvedValueOnce({ checkedAt: "2026-01-01T00:00:00.000Z",
+    status: { state: "paused", filename: "enmesh-previous.gcode" }, history: [], version: "printer-version" });
+  const close = open({ ...item, dispatchState: "unknown", dispatchPrinterName: "Workshop", dispatchPrinterId: "one" });
+  expect(screen.getByRole("button", { name: "Print started" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Check current job" }));
+  expect(await screen.findByText(/enmesh-previous.gcode/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Print started" }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
-  expect(api.resolveDispatch).toHaveBeenCalledWith("job", { version: item.dispatchVersion, outcome: "started" });
+  expect(api.resolveDispatch).toHaveBeenCalledWith("job", {
+    version: item.dispatchVersion, outcome: "started", checkedAt: "2026-01-01T00:00:00.000Z",
+  });
   expect(api.dispatchPrint).not.toHaveBeenCalled();
 });

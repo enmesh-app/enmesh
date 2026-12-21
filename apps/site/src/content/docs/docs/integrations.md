@@ -409,9 +409,10 @@ Hub never retries the start automatically.
 After a Hub interruption, recovery can take two minutes.
 
 1. Inspect the printer and its job history.
-2. Select Resolve request.
-3. If the printer is running or paused on the uploaded file, select Print started. Hub checks the unique name of that upload.
-4. If the printer did not start the job, select Did not start.
+2. Select **Resolve request**, then **Check current job**.
+3. Compare the job name and ID with the printer. If the job is running or paused, select **Print started**.
+4. If you cancelled the job or the printer did not start it, select **Stopped or did not start**.
 
 Neither answer sends a printer command.
+Hub checks the unique upload name for new requests. For older requests, Hub checks that the job still matches the one you inspected.
 If you cannot determine the outcome, leave the request open.
