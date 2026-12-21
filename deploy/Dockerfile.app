@@ -32,24 +32,28 @@ RUN pnpm --filter @enmesh/shared build \
  && pnpm --filter @enmesh/api build \
  && pnpm --filter @enmesh/web build
 
-FROM node:22-bookworm-slim AS runtime
+FROM build AS production
+RUN pnpm --filter @enmesh/api deploy --prod --legacy /runtime \
+ && cd /runtime \
+ && rm -rf src scripts drizzle.config.ts tsconfig.json vitest.config.ts node_modules/@enmesh/shared/src \
+ && find dist node_modules/@enmesh/shared/dist -type f -name '*.test.*' -delete \
+ && node --input-type=module -e "await import('@enmesh/shared'); await import('./dist/app.js')"
+
+FROM node:22-trixie-slim AS runtime
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV SERVE_WEB_DIST=true
 WORKDIR /app
 
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends libarchive-tools p7zip-full poppler-utils util-linux \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+ && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=converter /app/target/release/enmesh-geometry-worker /usr/local/bin/enmesh-geometry-worker
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/package.json ./package.json
-COPY --from=build /app/packages/shared ./packages/shared
-COPY --from=build /app/apps/api/package.json ./apps/api/package.json
-COPY --from=build /app/apps/api/node_modules ./apps/api/node_modules
-COPY --from=build /app/apps/api/dist ./apps/api/dist
-COPY --from=build /app/apps/api/drizzle ./apps/api/drizzle
+COPY --from=production /runtime ./apps/api
 COPY --from=build /app/apps/web/dist ./apps/web/dist
 
 RUN mkdir -p /data/inbox /data/derivatives /library
