@@ -14,6 +14,7 @@ import {
 } from "../db/index.js";
 import { dispatchDigest, clearDispatch } from "./dispatch.js";
 import { printTargetsExist } from "./print-history.js";
+import { queueBuild } from "./workshop-monitor.js";
 
 type OrgTx = Parameters<Parameters<typeof withOrgTx>[1]>[0];
 const uuid = z.string().uuid();
@@ -40,6 +41,7 @@ async function batchExists(tx: OrgTx, orgId: string, batchId?: string | null) {
 async function listQueue(orgId: string, batchId?: string) {
   const rows = await withOrgTx(orgId, (tx) => tx.select({
     item: printQueueItems,
+    build: queueBuild(printQueueItems),
     partial: sql<string | null>`(SELECT string_agg((part->>'name') || ' × ' || (good->>'quantity'), ', ')
       FROM ${buildAttempts} a, jsonb_array_elements(a.outputs) part, jsonb_array_elements(a.usable) good
       WHERE a.org_id = ${printQueueItems.orgId} AND a.queue_id = ${printQueueItems.id} AND a.status = 'partial'
@@ -65,8 +67,8 @@ async function listQueue(orgId: string, batchId?: string) {
       eq(printQueueItems.orgId, orgId),
       batchId === "none" ? isNull(printQueueItems.batchId) : batchId ? eq(printQueueItems.batchId, batchId) : undefined,
     )).orderBy(asc(printQueueItems.createdAt), asc(printQueueItems.id)));
-  return rows.map(({ item, candidate, ...labels }) => ({
-    ...item, ...labels, dispatchSha256: candidate && !candidate.nasSeenIn ? dispatchDigest(candidate) : null,
+  return rows.map(({ item, candidate, build, ...labels }) => ({
+    ...item, ...labels, build: build ?? undefined, dispatchSha256: candidate && !candidate.nasSeenIn ? dispatchDigest(candidate) : null,
     dispatchRecoverable: item.dispatchState === "unknown" || (item.dispatchState === "sending" &&
       item.dispatchAt !== null && item.dispatchAt.getTime() < Date.now() - DISPATCH_RECOVERY_MS),
   }));

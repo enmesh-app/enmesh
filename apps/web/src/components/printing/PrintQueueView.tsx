@@ -55,8 +55,8 @@ function BatchEditor({
 }
 
 export function PrintQueueView({
-  orgId, canWrite, onShowFilaments, onBack,
-}: { orgId: string; canWrite: boolean; onShowFilaments: () => void; onBack: () => void }) {
+  orgId, canWrite, onShowFilaments, onBack, onWorkshop,
+}: { orgId: string; canWrite: boolean; onShowFilaments: () => void; onBack: () => void; onWorkshop?: () => void }) {
   const client = useQueryClient();
   const queue = useQuery({
     queryKey: ["print-queue", orgId], queryFn: api.listPrintQueue, refetchOnMount: "always",
@@ -139,6 +139,7 @@ export function PrintQueueView({
           <h1 className="text-xl font-semibold tracking-tight">Print Queue</h1>
         </div>
         <div className="flex flex-wrap gap-2">
+          {onWorkshop && <Button size="sm" variant="outline" onClick={onWorkshop}>Workshop</Button>}
           <Button size="sm" variant="outline" onClick={onShowFilaments}>Filament Library</Button>
           {canWrite && <Button size="sm" onClick={() => setEditor("new")}><Plus className="size-4" /> Add model</Button>}
         </div>

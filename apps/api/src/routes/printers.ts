@@ -24,7 +24,7 @@ function scope({ orgId, id, kind, origin, username, serial }: Pick<Connection, "
   return JSON.stringify(kind === "moonraker" ? base : [...base, username, serial]);
 }
 
-function savedKey(row: Connection) {
+export function savedKey(row: Pick<Connection, "orgId" | "id" | "kind" | "origin" | "username" | "serial" | "encryptedKey">) {
   if (row.encryptedKey === null) return undefined;
   const key = workspaceEncryptionKey(config.betterAuthSecret, context);
   return key && unsealSecret(key, scope(row), row.encryptedKey);
@@ -34,7 +34,7 @@ function approved(orgId: string, kind: Connection["kind"]) {
   return kind === "bambu" ? [...approvedBambu(orgId).keys()] : allowedPrinterOrigins(orgId, isInventoryKind(kind));
 }
 
-async function canManage(principal: AuthPrincipal) {
+export async function canManage(principal: AuthPrincipal) {
   if (!hasRequiredScopes(principal, ["write"])) return false;
   if (principal.authMethod !== "api_key") return ["owner", "admin"].includes(principal.orgRole);
   // API keys carry a synthetic role. Check the actual membership of the key owner.

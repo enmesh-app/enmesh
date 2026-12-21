@@ -6,6 +6,43 @@ description: Plan a batch, export a checklist, and move 3MF projects between sli
 Print Queue tracks work in Hub.
 Adding a file or changing its status does not start a printer.
 
+## Find your place in the workshop
+
+Open **Workshop** from the Hub sidebar or Print Queue.
+The workshop shows printers, recent work, and items that need your attention.
+Use search to find a printer by name, location, nozzle, material, or project.
+Add a group or label to keep related machines together.
+Pin a printer for quick access, or save a view for a set of machines.
+
+Mark each printer as normal, experimental, under repair, off, or stored.
+The mode helps you tell an expected shutdown from a printer that stopped during a job.
+Open **Wall display** for a read-only view of the workshop.
+It uses your Hub sign-in.
+
+After Hub receives a reading, you can see the last contact and the last good reading.
+A last good reading has a time. If Hub loses contact, that reading becomes stale.
+An idle printer does not prove that a print finished.
+Hub leaves the result open until you review what happened.
+Some printers report an estimate of the time left.
+
+### Review an observed job
+
+Choose **History** or **Review jobs** on a printer.
+Find the job and choose **Review result**.
+Compare the current machine setup with its saved setup.
+You can open a linked build to check its choices and progress.
+If a job belongs to a queue item, choose that item and select **Succeeded** or **Failed**.
+Choose **Save review** to record your result.
+Hub does not match jobs by filename alone.
+If the match is unclear, leave the job open until you know what happened.
+Reviewing a job does not start another print.
+
+Workshop uses the [printer connections](/docs/integrations/#printer-and-inventory-compatibility) already in Hub.
+Moonraker history includes up to 20 recent jobs.
+For other printer types, Hub shows jobs it observed while running.
+The workshop works without AI.
+Printer tests use simulators. Test your physical machine before relying on its readings.
+
 ## Plan a batch
 
 1. In Hub, open Print Queue.

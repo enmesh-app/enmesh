@@ -50,9 +50,11 @@ const job = z.object({
   id: z.number().int().optional(),
   progress: z.number().min(0).max(100).nullish(),
   file: z.object({ name: z.string().optional(), display_name: z.string().optional() }).nullish(),
+  time_remaining: z.number().finite().min(0).nullish(),
 });
 const statusSchema = z.object({
-  printer: z.object({ state: z.string() }),
+  printer: z.object({ state: z.string(), temp_nozzle: z.number().finite().nullish(),
+    temp_bed: z.number().finite().nullish() }),
   job: job.nullish(),
 });
 
@@ -77,6 +79,13 @@ export const prusalink: PrinterAdapter = {
     const name = details?.file?.display_name || details?.file?.name;
     const filename = connection.apiKey && name?.includes(connection.apiKey) ? undefined : name?.split(/[\\/]/).pop()?.slice(0, 160);
     const percent = current?.progress ?? details?.progress;
-    return { state, filename, progress: percent == null ? undefined : percent / 100 };
+    const remaining = current?.time_remaining ?? details?.time_remaining;
+    return {
+      state, filename, progress: percent == null ? undefined : percent / 100,
+      ...(current?.id != null ? { jobId: String(current.id) } : {}),
+      ...(remaining != null ? { remainingSeconds: remaining } : {}),
+      ...(status.data.printer.temp_nozzle != null ? { nozzleC: status.data.printer.temp_nozzle } : {}),
+      ...(status.data.printer.temp_bed != null ? { bedC: status.data.printer.temp_bed } : {}),
+    };
   },
 };

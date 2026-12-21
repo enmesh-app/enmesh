@@ -57,6 +57,47 @@ afterEach(async () => {
 });
 
 describe("Moonraker status", () => {
+  it("reads a bounded native job history without turning interruptions into successes", async () => {
+    const calls: string[] = [];
+    await mockPrinter((req, res) => {
+      calls.push(req.url ?? "");
+      res.end(JSON.stringify({ result: { jobs: [
+        { job_id: "000003", filename: "plates/arm.gcode", status: "interrupted", start_time: 1700000030, end_time: null },
+        { job_id: "000002", filename: "plates/arm.gcode", status: "completed", start_time: 1700000020, end_time: 1700000029 },
+        { job_id: "000001", filename: "plates/arm.gcode", status: "in_progress", start_time: 1700000000, end_time: null },
+      ] } }));
+    });
+    expect(await printerAdapters.moonraker.history!({ orgId, origin, apiKey })).toEqual([
+      { jobId: "000003", filename: "arm.gcode", state: "interrupted", startedAt: "2023-11-14T22:13:50.000Z" },
+      { jobId: "000002", filename: "arm.gcode", state: "complete", startedAt: "2023-11-14T22:13:40.000Z",
+        endedAt: "2023-11-14T22:13:49.000Z" },
+      { jobId: "000001", filename: "arm.gcode", state: "printing", startedAt: "2023-11-14T22:13:20.000Z" },
+    ]);
+    expect(calls).toEqual(["/server/history/list?limit=20&order=desc"]);
+  });
+
+  it("reports available layers and temperatures without inventing a job identity", async () => {
+    await mockPrinter((_req, res) => res.end(JSON.stringify({ result: { status: {
+      webhooks: { state: "ready" }, print_stats: { state: "printing", filename: "gear.gcode",
+        info: { current_layer: 10, total_layer: 20 } },
+      virtual_sdcard: { progress: 0.5 }, extruder: { temperature: 214.5 }, heater_bed: { temperature: 60 },
+    } } })));
+    expect(await read()).toEqual({ state: "printing", filename: "gear.gcode", progress: 0.5,
+      layer: 10, totalLayers: 20, nozzleC: 214.5, bedC: 60 });
+  });
+
+  it("does not read unapproved history or accept malformed time data", async () => {
+    config.printerOrigins = "";
+    const get = vi.spyOn(http, "get");
+    expect(await printerAdapters.moonraker.history!({ orgId, origin, apiKey })).toEqual([]);
+    expect(get).not.toHaveBeenCalled();
+    get.mockRestore();
+    await mockPrinter((_req, res) => res.end(JSON.stringify({ result: { jobs: [{
+      job_id: "123", filename: "part.gcode", status: "completed", start_time: 999999999999999,
+    }] } })));
+    expect(await printerAdapters.moonraker.history!({ orgId, origin, apiKey })).toEqual([]);
+  });
+
   it("limits each workspace to exact LAN origins and rechecks before connecting", async () => {
     const invalid = ["http://127.0.0.1", "http://[::1]", "https://169.254.169.254", "https://8.8.8.8",
       "http://3232235521", "http://printer.lan", origin + "/path", origin + "?query", origin + "#fragment",
@@ -77,12 +118,14 @@ describe("Moonraker status", () => {
     await mockPrinter((req, res) => {
       requests.push([req.method, req.url, req.headers["x-api-key"]]);
       res.end(JSON.stringify({ result: { status: {
-        webhooks: { state: "ready" }, print_stats: { state, filename: "parts/spacer.gcode", message: apiKey },
+        webhooks: { state: "ready" }, print_stats: { state, filename: "parts/spacer.gcode", message: apiKey,
+          info: { current_layer: null, total_layer: null } },
+        heater_bed: { temperature: null },
         virtual_sdcard: { progress: 0.42 },
       } } }));
     });
     expect(await read()).toEqual({ state: "printing", filename: "spacer.gcode", progress: 0.42 });
-    expect(requests).toEqual([["GET", "/printer/objects/query?webhooks=state&print_stats=state,filename&virtual_sdcard=progress", apiKey]]);
+    expect(requests).toEqual([["GET", "/printer/objects/query?webhooks=state&print_stats=state,filename,info&virtual_sdcard=progress&extruder=temperature&heater_bed=temperature", apiKey]]);
     state = "paused";
     expect(await read()).toEqual({ state, filename: "spacer.gcode", progress: 0.42 });
     state = "standby";
@@ -135,10 +178,10 @@ describe("PrusaLink status", () => {
         : { id: jobId, file: { display_name: "parts/bearing.gcode" } }));
     });
     const status = () => printerAdapters.prusalink.status({ orgId, origin, apiKey });
-    expect(await status()).toEqual({ state: "printing", progress: 0.375, filename: "bearing.gcode" });
+    expect(await status()).toEqual({ state: "printing", progress: 0.375, filename: "bearing.gcode", jobId: "7" });
     expect(calls).toEqual([["GET", "/api/v1/status", apiKey], ["GET", "/api/v1/job", apiKey]]);
     jobId++;
-    expect(await status()).toEqual({ state: "printing", progress: 0.375 });
+    expect(await status()).toEqual({ state: "printing", progress: 0.375, jobId: "7" });
   });
 
   it("answers a Digest challenge without sending the password as an API key", async () => {
