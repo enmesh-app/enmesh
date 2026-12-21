@@ -123,6 +123,7 @@ Add the date and notes for a modification or calibration print.
 5. When the printer is ready, choose **Resume assignments**.
 
 Each schedule groups all the reasons into one reminder.
+If you mute an alert, Hub still counts the device warning for service.
 After a print finishes, Hub counts reported hours and grams. It skips missing readings and estimates.
 Removing a reminder keeps the dated entries in the machine log.
 

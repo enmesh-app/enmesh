@@ -61,9 +61,15 @@ export async function readRuns(tx: OrgTx, orgId: string): Promise<RunBase[]> {
       filename, setup, confirmed_plan AS plan, outcome
     FROM printer_jobs j WHERE org_id = ${orgId}::uuid AND reviewed_at IS NOT NULL AND outcome IN ('done','failed')`)).rows;
   const manual = (await tx.execute<ManualRow>(sql`
-    SELECT id, created_at AS "createdAt", status, run_snapshot AS snapshot,
-      printer_name AS "printerName", filament_grams AS "filamentGrams", duration_seconds AS "durationSeconds", notes
-    FROM print_runs WHERE org_id = ${orgId}::uuid`)).rows;
+    SELECT r.id, r.created_at AS "createdAt", r.status,
+      -- Legacy rows can use the linked names, never a current file digest.
+      jsonb_build_object('filename', f.filename, 'material', s.material)
+        || coalesce(r.run_snapshot, '{}'::jsonb) AS snapshot,
+      r.printer_name AS "printerName", r.filament_grams AS "filamentGrams", r.duration_seconds AS "durationSeconds", r.notes
+    FROM print_runs r
+    LEFT JOIN file_entries f ON f.org_id = r.org_id AND f.id = r.file_entry_id
+    LEFT JOIN filaments s ON s.org_id = r.org_id AND s.id = r.filament_id
+    WHERE r.org_id = ${orgId}::uuid`)).rows;
   const queue = (await tx.execute<QueueRow>(sql`
     SELECT id, started_at AS "startedAt", ended_at AS "endedAt", outcome, snapshot
     FROM queue_runs WHERE org_id = ${orgId}::uuid AND outcome IS NOT NULL`)).rows;

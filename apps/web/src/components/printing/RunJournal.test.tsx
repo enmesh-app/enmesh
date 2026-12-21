@@ -33,6 +33,7 @@ it("filters history, shows saved print settings and records a failure note", asy
   expect(await screen.findByText("gear.3mf")).toBeVisible();
   await user.type(screen.getByLabelText("Search print history"), "gear");
   expect(screen.queryByText("bracket.3mf")).toBeNull();
+  expect(screen.getByText(/UTC · 1 record$/)).toBeVisible();
   await user.click(screen.getByText("gear.3mf"));
   expect(screen.getByText(/Setup at print time/)).toBeVisible();
   expect(screen.getByText("Firmware")).toBeVisible();

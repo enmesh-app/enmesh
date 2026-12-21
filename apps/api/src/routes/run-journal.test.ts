@@ -98,9 +98,8 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("print history and 
     await withOrgTx(orgId, async tx => {
       await tx.execute(sql`UPDATE build_attempts SET run_started_at=now()-(4-number)*interval '1 hour',
         run_ended_at=now()-(3-number)*interval '1 hour' WHERE org_id=${orgId}`);
-      await tx.execute(sql`WITH alarm AS (INSERT INTO printer_incidents(org_id,kind) VALUES (${orgId},'error') RETURNING id)
-        INSERT INTO printer_events(org_id,printer_id,incident_id,kind,happened_at,event_key)
-        SELECT ${orgId},${printerId},id,'error',now(),'nozzle' FROM alarm`);
+      await tx.execute(sql`INSERT INTO printer_events(org_id,printer_id,kind,happened_at,event_key)
+        VALUES (${orgId},${printerId},'error',now(),'nozzle')`);
     });
     const due = await call<MaintenanceBoard>(service);
     expect(due.dueCount).toBe(1);
@@ -171,6 +170,11 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("print history and 
     const { id } = await call<{ id: string }>("/print-runs", "POST", { fileEntryId: fileId, printerName: "A", status: "failed" });
     const read = async () => (await call<Journal>(journal)).items.find(r => r.key === "run:" + id);
     const original = await read();
+    expect(original?.revision).toMatch(/^[ab]{64}$/);
+    const legacy = await call<{ id: string }>("/print-runs", "POST", { fileEntryId: fileId, filamentId: spool!.id, status: "succeeded" });
+    await withOrgTx(orgId, tx => tx.execute(sql`UPDATE print_runs SET run_snapshot=NULL WHERE org_id=${orgId} AND id=${legacy.id}`));
+    expect((await call<Journal>(journal)).items.find(r => r.key === "run:" + legacy.id))
+      .toMatchObject({ filename: "clips.3mf", material: "PETG", revision: null, setup: null });
     await call("/print-runs/" + id, "PATCH", { printerName: "B", filamentId: spool!.id });
     await withOrgTx(orgId, tx => tx.delete(filaments).where(eq(filaments.id, spool!.id)));
     expect(await read()).toMatchObject({ printerName: "B", material: "PETG", revision: original!.revision });

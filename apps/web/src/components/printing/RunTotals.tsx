@@ -19,7 +19,7 @@ export function RunTotals({ items }: { items: JournalRun[] }) {
     </>;
   };
   return <section className="grid gap-2" aria-label="Print totals">
-    <p className="text-xs font-medium">{t.first}{t.last !== t.first && " – " + t.last} UTC · {items.length} records</p>
+    <p className="text-xs font-medium">{t.first}{t.last !== t.first && " – " + t.last} UTC · {items.length} {items.length === 1 ? "record" : "records"}</p>
     <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border tabular-nums sm:grid-cols-3 xl:grid-cols-6">
       <div className="bg-card p-3"><dt>Full success</dt><dd className="text-lg font-semibold">{shown(t.rate, "%")}</dd>
         <dd className="text-xs text-muted-foreground">{t.successes} of {t.count} prints</dd></div>

@@ -21,10 +21,9 @@ maintenanceRoutes.get("/", async c => {
           notInArray(workspacePrinters.kind, [...inventoryKinds]))).orderBy(workspacePrinters.name, workspacePrinters.id);
     const rules = await tx.execute(sql`SELECT * FROM printer_service_schedules WHERE org_id = ${orgId}::uuid ORDER BY created_at DESC`);
     const history = await tx.execute(sql`SELECT * FROM printer_service_logs WHERE org_id = ${orgId}::uuid ORDER BY at DESC, id DESC`);
-    const warnings = await tx.execute(sql`SELECT e.printer_id, i.kind, max(e.happened_at) AS at
-        FROM printer_events e JOIN printer_incidents i ON i.org_id=e.org_id AND i.id=e.incident_id
-        WHERE e.org_id=${orgId}::uuid AND i.acknowledged_at IS NULL
-        GROUP BY e.printer_id, i.kind`);
+    const warnings = await tx.execute(sql`SELECT printer_id, kind, max(happened_at) AS at
+        FROM printer_events WHERE org_id=${orgId}::uuid
+        GROUP BY printer_id, kind`);
     const runs = rows(rules).length ? await readRuns(tx, orgId) : [];
     const logs = rows(history).map(r => ({
       id: String(r.id), printerId: String(r.printer_id), scheduleId: r.schedule_id ? String(r.schedule_id) : null,
