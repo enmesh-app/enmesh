@@ -80,17 +80,26 @@ it("keeps a pending upload in the dialog and selects it after indexing", async (
   const upload = vi.spyOn(api, "uploadFile").mockResolvedValue({
     fileEntry: pending, job: { id: "index-job", status: "running" } as never,
   });
-  const getFile = vi.spyOn(api, "getFile").mockResolvedValue({
-    entry: gcode, children: [], licenseDocuments: [],
+  let finish!: () => void;
+  const indexed = new Promise<void>(resolve => { finish = resolve; });
+  const getFile = vi.spyOn(api, "getFile").mockImplementation(async () => {
+    await indexed;
+    return { entry: gcode, children: [], licenseDocuments: [] };
   });
   const listJobs = vi.spyOn(api, "listJobs").mockResolvedValue({ items: [] });
   const link = vi.spyOn(api, "linkGcode").mockResolvedValue({} as never);
   const onSlice = vi.fn();
   const user = userEvent.setup();
-  mount(<PlateSlice {...props} files={[]} modelSetId="set" onSlice={onSlice} />);
+  const renderSlice = (active: boolean) => <PlateSlice {...props} files={[]} active={active} modelSetId="set" onSlice={onSlice} />;
+  const view = mount(renderSlice(true));
   await user.upload(screen.getByLabelText("Import returned G-code"), new File(["G1 X1"], "build.gcode"));
   await user.click(screen.getByRole("button", { name: "Upload and review" }));
+  await waitFor(() => expect(getFile).toHaveBeenCalledWith("slice"));
+  view.remount(renderSlice(false));
+  expect(screen.queryByLabelText("Import returned G-code")).toBeNull();
+  finish();
   await waitFor(() => expect(onSlice).toHaveBeenCalledWith(gcode));
+  view.remount(renderSlice(true));
   expect(onSlice).toHaveBeenCalledWith(pending);
   expect(link).toHaveBeenCalledTimes(1);
   expect(getFile).toHaveBeenCalledWith("slice");

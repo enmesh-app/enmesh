@@ -50,6 +50,8 @@ export function PlateLayoutEditor({ file, plan, bed, onChange }: Props) {
     setBusy(true);
     try {
       const result = exportLayoutStl(current, sources);
+      // Even an untouched preview can have a different placement from the source.
+      if (!layout) onChange({ layout: current, sliceId: null, sliceSha256: null });
       const name = file.filename.replace(/\.(stl|3mf)$/i, "") + "-layout.stl";
       if (toInbox && plan.slicer) {
         const copy = await api.uploadFile(new File([result], name, { type: "model/stl" }));

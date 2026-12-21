@@ -9,6 +9,7 @@ import { selectedPlateId } from "./PlateLayoutGeometry.js";
 import { PrintSelect } from "./PrintControls.js";
 
 type Props = {
+  active?: boolean; onWorking?: (busy: boolean) => void;
   orgId: string; studio: string | null; file: FileEntryDto; slice: FileEntryDto | null;
   files: FileEntryDto[]; modelSetId: string | null; plan: PlatePlan; last: PlateSuccess | null;
   onChange: (patch: Partial<PlatePlan>) => void; onSlice: (file: FileEntryDto | null) => void;
@@ -17,7 +18,7 @@ const money = (value: number) => value.toLocaleString(undefined, { style: "curre
 const number = (value: string, max: number, min = 0) => value === "" ? null :
   Number.isFinite(Number(value)) && Number(value) >= min && Number(value) <= max ? Number(value) : null;
 
-export function PlateSlice({ orgId, studio, file, slice, files, modelSetId, plan, last, onChange, onSlice }: Props) {
+export function PlateSlice({ active = true, onWorking, orgId, studio, file, slice, files, modelSetId, plan, last, onChange, onSlice }: Props) {
   const [handoff, setHandoff] = useState<"orcaslicer" | "bambustudio" | "prusaslicer" | null>(null);
   const [projectPlate, setProjectPlate] = useState<number>();
   const [token, setToken] = useState<{ uri: string | null; download: string; expires: string } | null>(null);
@@ -26,6 +27,7 @@ export function PlateSlice({ orgId, studio, file, slice, files, modelSetId, plan
   const [pending, setPending] = useState<{ id: string; sourceId: string; sourceHash: string | null; modelSetId: string | null; jobId: string } | null>(null);
   const linked = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { onWorking?.(busy || !!pending); }, [busy, pending, onWorking]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const refresh = useQuery({
@@ -57,7 +59,7 @@ export function PlateSlice({ orgId, studio, file, slice, files, modelSetId, plan
     linked.current = pending.id;
     setUploaded(indexed);
     onSlice(indexed);
-    if (pending.modelSetId && pending.sourceHash && pending.sourceId === file.id && pending.sourceHash === file.sha256) {
+    if (pending.modelSetId && pending.modelSetId === modelSetId && pending.sourceHash && pending.sourceId === file.id && pending.sourceHash === file.sha256) {
       void api.linkGcode(pending.modelSetId, {
         fileEntryId: indexed.id, sha256: indexed.sha256!, sourceFileEntryId: pending.sourceId,
         sourceSha256: pending.sourceHash,
@@ -65,7 +67,7 @@ export function PlateSlice({ orgId, studio, file, slice, files, modelSetId, plan
         .catch(cause => setError(cause instanceof Error ? cause.message : "Could not link the slice. Select it again after checking the source."));
     } else setNotice("Slice indexed. Review its source and settings.");
     setPending(null);
-  }, [pending, indexed, file.id, file.sha256, onSlice]);
+  }, [pending, indexed, modelSetId, file.id, file.sha256, onSlice]);
   const slices = [...new Map([file, ...files, ...(slice ? [slice] : []), ...(uploaded ? [uploaded] : []), ...(indexed ? [indexed] : [])]
     .filter(value => isGcodeFile(value) && value.sha256).map(value => [value.id, value])).values()];
   const selected = slices.find(value => value.id === plan.sliceId) ?? slice ?? (isGcodeFile(file) ? file : null);
@@ -134,6 +136,8 @@ export function PlateSlice({ orgId, studio, file, slice, files, modelSetId, plan
     } finally { setBusy(false); }
   }
 
+  // Keep the import and indexing queries alive on the other tabs.
+  if (!active) return null;
   return <section aria-label="Slice and process" className="min-w-0 space-y-3 rounded-lg border border-border p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">Slice and process</h3>
@@ -166,8 +170,8 @@ export function PlateSlice({ orgId, studio, file, slice, files, modelSetId, plan
       <label className="block text-xs">Import returned G-code
         <Input type="file" accept=".gcode,.gco,.bgcode,.gcode.3mf" onChange={event => setUpload(event.target.files?.[0] ?? null)} />
       </label>
-      <Button size="sm" variant="outline" disabled={!upload || busy} onClick={() => void importSlice()}>Upload and review</Button>
-      <PrintSelect label="Selected G-code" value={selected?.id ?? "none"}
+      <Button size="sm" variant="outline" disabled={!upload || busy || !!pending} onClick={() => void importSlice()}>Upload and review</Button>
+      <PrintSelect disabled={busy} label="Selected G-code" value={selected?.id ?? "none"}
         options={[{ value: "none", label: "No G-code selected" }, ...slices.map(value => ({ value: value.id, label: value.filename }))]}
         onChange={id => { setPending(null); setNotice(""); onSlice(slices.find(value => value.id === id) ?? null); }} />
       {selected && <p className="break-all text-xs text-muted-foreground">{selected.filename} · {selected.sha256?.slice(0, 12)} · Review the printer and material before printing.</p>}

@@ -117,6 +117,7 @@ function PlateEditor({ file, files, plateIndex, stock, mapped, record, item, org
   const [returned, setReturned] = useState<FileEntryDto>();
   const [name, setName] = useState("");
   const [tab, setTab] = useState("Setup");
+  const [working, setWorking] = useState(false);
   const [matched, setMatched] = useState(false);
   const [ack, setAck] = useState(false);
   const [presetMessage, setPresetMessage] = useState("");
@@ -181,7 +182,7 @@ function PlateEditor({ file, files, plateIndex, stock, mapped, record, item, org
     <div className="sticky top-0 z-10 bg-card py-1">
       <div className="grid grid-flow-col auto-cols-fr gap-1 rounded-lg bg-muted p-1" aria-label="Plate preparation">
       {tabs.map(label => <Button variant={tab === label ? "outline" : "ghost"} size="sm" key={label} aria-pressed={tab === label}
-        className="min-w-0 px-1" onClick={() => setTab(label)}>{label}</Button>)}
+        disabled={working && label === "Layout"} className="min-w-0 px-1" onClick={() => setTab(label)}>{label}</Button>)}
       </div>
     </div>
     {tab === "Setup" && <>
@@ -214,9 +215,10 @@ function PlateEditor({ file, files, plateIndex, stock, mapped, record, item, org
     {tab === "Slice" && draft.layout && <p className="rounded-md border border-border p-3 text-xs">
       You edited the layout. Use the separate STL from Layout to slice those edits. The source link opens the original.
     </p>}
-    {tab === "Slice" && <PlateSlice orgId={orgId} studio={studio} file={file} slice={slice} files={files}
+    {working && tab !== "Slice" && <p role="status">Slice is busy. You can keep editing the setup and timing.</p>}
+    <PlateSlice active={tab === "Slice"} onWorking={setWorking} orgId={orgId} studio={studio} file={file} slice={slice} files={files}
       modelSetId={draft.layout || isGcodeFile(file) ? null : item.modelSetId ?? item.build?.modelSetId ?? null}
-      plan={draft} last={last} onChange={update} onSlice={chooseSlice} />}
+      plan={draft} last={last} onChange={update} onSlice={chooseSlice} />
     {tab === "Timing" && <div className="space-y-3">
       <p>{item.quantity} planned · A start window only affects estimates. It cannot start the printer.</p>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -246,8 +248,8 @@ function PlateEditor({ file, files, plateIndex, stock, mapped, record, item, org
         : <p className="text-xs">Save a draft now. To finish review, choose a printer and check the indexed G-code in Slice.</p>}
       {save.error && <p role="alert" className="text-destructive">{save.error.message}</p>}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button size="sm" variant="outline" disabled={changed || sourceChanged || sliceChanged || save.isPending} onClick={() => save.mutate(false)}>Save draft</Button>
-        <Button size="sm" disabled={changed || sourceChanged || sliceChanged || !canReview || (!!draft.layout && !matched) || !ack || confirmedAt !== ackKey || save.isPending}
+        <Button size="sm" variant="outline" disabled={working || changed || sourceChanged || sliceChanged || save.isPending} onClick={() => save.mutate(false)}>Save draft</Button>
+        <Button size="sm" disabled={working || changed || sourceChanged || sliceChanged || !canReview || (!!draft.layout && !matched) || !ack || confirmedAt !== ackKey || save.isPending}
           onClick={() => save.mutate(true)}>Save review</Button>
       </div>
     </div>
