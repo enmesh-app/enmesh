@@ -86,6 +86,17 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("workshop rules", (
     await call("/settings", "PUT", { enabled: false });
   });
 
+  it("excludes OctoPrint job status from cooling reminders", async () => {
+    const id = randomUUID();
+    await withOrgTx(org, tx => tx.execute(sql`INSERT INTO workspace_printers(id,org_id,kind,name,origin)
+      VALUES (${id}::uuid,${org}::uuid,'octoprint','Bench','https://bench.test')`));
+    const rule = await call("/", "POST", { name: "All printers", kind: "bed-cooled", group: null, threshold: 35 });
+    const preview = await call("/" + rule.id + "/preview", "POST");
+    expect(preview.excluded).toContainEqual(expect.objectContaining({ id, reason: "No bed temperature in job status" }));
+    await call("/" + rule.id, "DELETE");
+    await withOrgTx(org, tx => tx.execute(sql`DELETE FROM workspace_printers WHERE org_id=${org}::uuid AND id=${id}::uuid`));
+  });
+
   it.each(["spoolman", "filaman"] as const)("detects repeated crossings from %s snapshots", async kind => {
     const [source] = await withOrgTx(org, tx => tx.insert(workspacePrinters).values({
       orgId: org, name: kind, kind, origin: "https://" + kind + ".test",

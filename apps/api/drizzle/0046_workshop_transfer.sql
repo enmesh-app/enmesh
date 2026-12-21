@@ -1,3 +1,9 @@
+-- A restored run already has its original facts. Only new prints need a
+-- snapshot of the current file and spool.
+CREATE OR REPLACE TRIGGER snapshot_manual_run_before
+  BEFORE INSERT ON print_runs FOR EACH ROW
+  WHEN (NEW.run_snapshot IS NULL) EXECUTE FUNCTION snapshot_manual_run();
+
 -- Import identities and inert printer templates are workspace scoped.
 CREATE TABLE workshop_transfer_records (
   org_id uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,

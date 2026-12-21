@@ -286,6 +286,16 @@ describe("Moonraker status", () => {
 });
 
 describe("PrusaLink status", () => {
+  it("keeps bed readings while idle and after a print finishes", async () => {
+    let state = "READY", bed: number | null = 54;
+    await mockPrinter((_req, res) => res.end(JSON.stringify({ printer: { state, temp_bed: bed } })));
+    const readStatus = () => printerAdapters.prusalink.status({ orgId, origin, apiKey });
+    expect(await readStatus()).toEqual({ state: "ready", bedC: 54 });
+    state = "FINISHED"; bed = 35;
+    expect(await readStatus()).toEqual({ state: "complete", bedC: 35 });
+    state = "IDLE"; bed = null;
+    expect(await readStatus()).toEqual({ state: "idle" });
+  });
   it("reads progress with an API key and ignores details from a different job", async () => {
     const calls: unknown[] = [];
     let jobId = 7;

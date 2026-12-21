@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { db, withOrgTx } from "../db/index.js";
 
 type Rule = { id: string; name: string; kind: "bed-cooled" | "low-stock"; group_name: string | null; threshold: string };
-type Sample = { disconnected: boolean; id: string; name: string; mode: string | null; group_name: string | null; paused: boolean; value: number | null;
+type Sample = { adapter: string | null; disconnected: boolean; id: string; name: string; mode: string | null; group_name: string | null; paused: boolean; value: number | null;
   key: string | null; sample_at: Date | null; state: string | null };
 
 type Tx = Parameters<Parameters<typeof withOrgTx>[1]>[0];
@@ -15,14 +15,14 @@ function currentBedReading(item: Sample, now: number) {
 
 export async function getRuleTargets(tx: Tx, orgId: string, kind: Rule["kind"]) {
   return kind === "bed-cooled" ? (await tx.execute<Sample>(sql`
-    SELECT p.id,p.name,p.workshop->>'mode' AS mode,p.workshop->>'group' AS group_name,
+    SELECT p.id,p.name,p.kind AS adapter,p.workshop->>'mode' AS mode,p.workshop->>'group' AS group_name,
       p.service_paused AS paused,p.disconnected,
       CASE WHEN (o.status->>'bedC') ~ '^[0-9]+(\\.[0-9]+)?$' THEN (o.status->>'bedC')::float8 END AS value,
       o.polled_at::text AS key,o.polled_at AS sample_at,o.status->>'state' AS state
     FROM workspace_printers p LEFT JOIN printer_observations o ON o.org_id=p.org_id AND o.printer_id=p.id
     WHERE p.org_id=${orgId}::uuid AND p.kind NOT IN ('spoolman','filaman')`)).rows
     : (await tx.execute<Sample>(sql`
-    SELECT id,coalesce(brand||' ', '')||material||' '||color_name AS name,
+    SELECT id,NULL::text AS adapter,coalesce(brand||' ', '')||material||' '||color_name AS name,
       NULL::text AS mode,NULL::text AS group_name,false AS paused,spoolman_missing AS disconnected,remaining_grams AS value,
       stock_version::text AS key,created_at AS sample_at,NULL::text AS state
     FROM filaments WHERE org_id=${orgId}::uuid AND kind='spool'`)).rows;
@@ -36,6 +36,7 @@ export function exclusion(rule: Pick<Rule, "kind" | "group_name">, row: Sample) 
   if (row.mode === "repair") return "Under repair";
   if (row.mode === "off") return "Turned off";
   if (row.mode === "stored") return "Stored";
+  if (rule.kind === "bed-cooled" && row.adapter === "octoprint") return "No bed temperature in job status";
   if (rule.kind === "low-stock" && row.value === null) return "Stock unknown";
   if (rule.group_name !== null && row.group_name !== rule.group_name) return "Outside this group";
   return null;

@@ -141,7 +141,7 @@ export function WorkshopTransfer({ orgId, canManage }: { orgId: string; canManag
     }
     for (const s of archive.spools) map.set("spool:" + s.id, [s.brand, s.material, s.colorName].filter(Boolean).join(" "));
     for (const q of archive.queue) map.set("queue:" + q.id, map.get("file:" + q.fileId) || "Print record");
-    for (const r of archive.runs) map.set("run:" + r.id, map.get("file:" + r.fileId) || "Print record");
+    for (const r of archive.runs) map.set("run:" + r.id, r.snapshot?.filename || map.get("file:" + r.fileId) || "Print record");
     return map;
   }, [archive]);
   const label = ({ kind, sourceId, source }: WorkshopTransferPreview["items"][number]) => {

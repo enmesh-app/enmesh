@@ -83,6 +83,9 @@ transferRoutes.get("/export", async (c) => {
     )
       .filter((q) => fileIds.has(q.fileId))
       .map((q) => ({ ...q, spoolId: q.spoolId && spoolIds.has(q.spoolId) ? q.spoolId : null }));
+    const historyRows = await readRuns(tx, orgId);
+    const manualSnapshots = new Map(historyRows.filter(row => row.key.startsWith("run:"))
+      .map(({ key, filename, revision, material }) => [key.slice(4), { filename, revision, material }]));
     const runs = rows(
       await tx.execute<WorkshopTransfer["runs"][number]>(sql`
       SELECT id,file_entry_id AS "fileId",filament_id AS "spoolId",status,
@@ -90,13 +93,14 @@ transferRoutes.get("/export", async (c) => {
         duration_seconds AS "durationSeconds",notes,created_at AS "createdAt"
       FROM print_runs WHERE org_id=${orgId}::uuid ORDER BY id`),
     )
-      .filter((r) => fileIds.has(r.fileId))
       .map((r) => ({
         ...r,
+        fileId: r.fileId && fileIds.has(r.fileId) ? r.fileId : null,
+        snapshot: manualSnapshots.get(r.id),
         createdAt: new Date(r.createdAt).toISOString(),
         spoolId: r.spoolId && spoolIds.has(r.spoolId) ? r.spoolId : null,
       }));
-    const localHistory = (await readRuns(tx, orgId)).flatMap((row) => {
+    const localHistory = historyRows.flatMap((row) => {
       const [kind, id] = row.key.split(":");
       if ((kind !== "attempt" && kind !== "job" && kind !== "queue") || !id) return [];
       return [
@@ -286,9 +290,9 @@ async function plan(tx: Tx, orgId: string, a: WorkshopTransfer): Promise<Worksho
     add(
       "run",
       r.id,
-      !!fileMap.get(r.fileId) && spoolAvailable(r.spoolId),
+      (r.fileId === null || fileMap.has(r.fileId)) && spoolAvailable(r.spoolId),
       "This print record needs an unambiguous local file and spool.",
-      fileMap.get(r.fileId),
+      r.fileId ? fileMap.get(r.fileId) : undefined,
     );
   for (const h of a.history) add("history", h.id, true, "Save this finished print as an archive record.", undefined, h.source);
   return {
@@ -390,9 +394,10 @@ transferRoutes.post("/apply", bodyLimit({ maxSize: 10_000_000 }), async (c) => {
     for (const r of archive.runs.filter((r) => ready.has(`${archive.source}:run:${r.id}`))) {
       const row = rows(
         await tx.execute<{ id: string }>(sql`INSERT INTO print_runs
-        (org_id,file_entry_id,filament_id,status,printer_name,filament_grams,duration_seconds,notes,created_at)
-        VALUES (${orgId}::uuid,${files.get(r.fileId)}::uuid,${r.spoolId ? spools.get(r.spoolId) : null}::uuid,
-        ${r.status},${r.printerName},${r.filamentGrams},${r.durationSeconds},${r.notes},${r.createdAt}::timestamptz) RETURNING id`),
+        (org_id,file_entry_id,filament_id,status,printer_name,filament_grams,duration_seconds,notes,created_at,run_snapshot)
+        VALUES (${orgId}::uuid,${r.fileId ? files.get(r.fileId) : null}::uuid,${r.spoolId ? spools.get(r.spoolId) : null}::uuid,
+        ${r.status},${r.printerName},${r.filamentGrams},${r.durationSeconds},${r.notes},${r.createdAt}::timestamptz,
+        ${quote(r.snapshot ?? {})}::jsonb) RETURNING id`),
       );
       await record("run", r.id, row[0]!.id);
     }

@@ -196,7 +196,8 @@ Read them under **Saved printer profiles** and **Imported print history** on the
 Queued cards return without a printer assignment.
 Imported finished controller and build history stays in the archive list.
 Later exports keep these records and saved printer profiles with their original identifiers.
-Manual print records retain their dates.
+Manual print records keep their dates and any saved file names, revisions and materials.
+If the old file is gone, Hub keeps the print record without a file link.
 Check spools and files before you use a restored queue card.
 This import does not restore a full server or database backup.
 
@@ -206,6 +207,8 @@ Open **Workshop → Rules** as an owner or admin.
 Rules start off.
 Name a rule, choose **Printer bed cools** or **Spool stock is low**, and enter a threshold.
 For a bed rule, choose all available printers or a saved group.
+Hub can use bed temperatures from Moonraker, PrusaLink and Bambu LAN.
+Hub excludes OctoPrint because its job report has no bed temperature.
 Choose **Add rule**, then **Test rule**.
 The test lists affected and excluded printers or spools without saving a result.
 It names machines that are stored, under repair, off, disconnected, or paused for service.

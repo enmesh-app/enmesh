@@ -6,6 +6,7 @@ import type { WorkshopTransfer, WorkshopTransferPreview } from "@enmesh/shared";
 import { config } from "../config.js";
 import { db, memberships, organizations, pool, users, withOrgTx } from "../db/index.js";
 import { runMigrations } from "../db/migrate.js";
+import { readRuns } from "./run-history.js";
 import { transferRoutes } from "./workshop-transfer.js";
 
 const app = new Hono();
@@ -192,6 +193,38 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("workshop transfer"
       VALUES (${bulk},${source},'bulk','Sample','PLA','Red','#aa0000',500)`));
     const exported = (await (await call(source, "/export")).json()) as WorkshopTransfer;
     expect(exported.spools.some((item) => item.id === bulk)).toBe(false);
+  });
+  it("keeps the original manual print facts after a file changes or disappears", async () => {
+    const firstHash = "a".repeat(64), oldFile = randomUUID(), remoteSpool = randomUUID(), print = randomUUID();
+    await withOrgTx(source, async tx => {
+      await tx.execute(sql`WITH store AS (
+        INSERT INTO storage_sources(org_id,name,kind,is_managed_inbox)
+        VALUES (${source},'original','local_rw',true) RETURNING id)
+        INSERT INTO file_entries(id,org_id,storage_source_id,relative_path,filename,format,category,sha256)
+        SELECT ${oldFile},${source},id,'original.3mf','original.3mf','3mf','mesh',${firstHash} FROM store`);
+      await tx.execute(sql`INSERT INTO filaments
+        (id,org_id,brand,material,color_name,color_hex,inventory_provider,spoolman_source,spoolman_id)
+        VALUES (${remoteSpool},${source},'Sample','ASA','Grey','#aaaaaa','spoolman','remote',7)`);
+      await tx.execute(sql`INSERT INTO print_runs(id,org_id,file_entry_id,filament_id,status,notes)
+        VALUES (${print},${source},${oldFile},${remoteSpool},'succeeded','Original part')`);
+      await tx.execute(sql`UPDATE file_entries SET sha256=${hash}, filename='changed.3mf'
+        WHERE org_id=${source} AND id=${oldFile}`);
+    });
+    const snapshot = { filename: "original.3mf", revision: firstHash, material: "ASA" };
+    async function recover(org: string, linked: boolean) {
+      const saved = await (await call(source, "/export")).json() as WorkshopTransfer;
+      expect(saved.runs).toMatchObject([{ id: print, fileId: linked ? oldFile : null, spoolId: null, snapshot }]);
+      const preview = await (await call(org, "/preview", "POST", { archive: saved })).json() as Preview;
+      const result = await call(org, "/apply", "POST", { archive: saved, previewId: preview.previewId });
+      expect(result.status).toBe(200);
+      const restored = await withOrgTx(org, tx => readRuns(tx, org));
+      expect(restored.filter(r => r.originalNotes === "Original part")).toMatchObject([snapshot]);
+      const copy = await (await call(org, "/export")).json() as WorkshopTransfer;
+      expect(copy.runs.find(r => r.notes === "Original part")).toMatchObject({ snapshot, spoolId: null });
+    }
+    await recover(destination, true);
+    await withOrgTx(source, tx => tx.execute(sql`DELETE FROM file_entries WHERE org_id=${source} AND id=${oldFile}`));
+    await recover(next, false);
   });
   it("reports ambiguous files and rejects a changed preview", async () => {
     const changed = { ...archive, source: randomUUID(), files: [{ ...archive.files[0]!, sha256: "e".repeat(64) }] };

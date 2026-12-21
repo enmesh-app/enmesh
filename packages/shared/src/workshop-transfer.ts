@@ -21,7 +21,12 @@ const queue = z.strictObject({
 });
 const run = z.strictObject({
   id,
-  fileId: id,
+  fileId: id.nullable(),
+  snapshot: z.strictObject({
+    filename: z.string().max(255).nullable(),
+    revision: z.string().max(128).nullable(),
+    material: z.string().max(200).nullable(),
+  }).optional(),
   spoolId: id.nullable(),
   status: z.enum(["succeeded", "failed", "cancelled"]),
   createdAt: z.iso.datetime(),
