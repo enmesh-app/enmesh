@@ -18,9 +18,10 @@ import { printerAdapters } from "../integrations/printers.js";
 import { createApp } from "../app.js";
 import { generateApiKey } from "../auth/better-auth.js";
 import { config } from "../config.js";
-import { PACK_ROLE_PAGE_SIZE, type PackRolePage } from "@enmesh/shared";
+import { BuildPlanSchema, PACK_ROLE_PAGE_SIZE, type PackRolePage } from "@enmesh/shared";
 import {
   apiKeys,
+  buildAttempts,
   collections,
   creatorLinks,
   creators,
@@ -310,6 +311,81 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       }),
     });
     expect(dupInit.status).toBe(409);
+  });
+
+  it("keeps plate 10 open after a lost reading and counts only one confirmed result across retries", async () => {
+    const { printerJobs, printerObservations } = await import("../db/index.js");
+    const orgId = orgAId;
+    const call = (path: string, method = "GET", body?: object, key = orgAFullKey) =>
+      app.request("/api/v1/workshop" + path, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined });
+    const seeded = await withOrgTx(orgId, async tx => {
+      const fleet = await tx.insert(workspacePrinters).values(Array.from({ length: 12 }, (_, i) => ({
+        orgId, name: i < 2 ? "Core XY" : "Machine " + i, origin: "https://test-" + i + ".example.org",
+        kind: (["moonraker", "bambu", "prusalink"] as const)[i % 3]!,
+        workshop: { nickname: "Bench " + i, nozzle: i ? "0.4 mm" : "0.6 mm" },
+      }))).returning();
+      const printerId = fleet[0]!.id;
+      const [item] = await tx.insert(printQueueItems).values({ orgId, notes: "Plate 10", status: "printing",
+        dispatchPrinterId: printerId, dispatchState: "started" }).returning();
+      const modelSetId = crypto.randomUUID(), buildId = crypto.randomUUID(), part = crypto.randomUUID();
+      await tx.insert(modelSets).values({ orgId, id: modelSetId, name: "Rover" });
+      await tx.insert(namedBuilds).values({ orgId, modelSetId, id: buildId, revision: 1,
+        plan: BuildPlanSchema.parse({ name: "Chassis", baseline: 0,
+          requirements: [{ id: part, name: "Mount", kind: "part", have: 9, quantity: 20 }] }) });
+      await tx.insert(buildAttempts).values({ orgId, modelSetId, buildId, queueId: item!.id,
+        plate: "Plate 10 of 20", copies: 1, fileId: crypto.randomUUID(), status: "printing",
+        outputs: [{ part, name: "Mount", quantity: 1 }] });
+      const now = new Date();
+      await tx.insert(printerObservations).values({ orgId, printerId, status: { state: "idle" }, polledAt: now,
+        lastGood: { state: "idle" }, lastGoodAt: now });
+      const jobs = await tx.insert(printerJobs).values(["first", "second"].map(deviceKey => ({
+        orgId, printerId, filename: "plate10.gcode", deviceKey, startedAt: now, lastSeenAt: now,
+        state: "uncertain" as const, setup: { nozzle: "0.6 mm" },
+      }))).returning();
+      return { fleet, printerId, item: item!, jobs, now, modelSetId, buildId };
+    });
+    const { fleet, printerId, item, jobs, now } = seeded;
+    try {
+      const patch = { ids: fleet.map(p => p.id), patch: { group: "Garage", labels: ["Test"] } };
+      expect((await call("/printers", "PATCH", patch, orgAReadKey)).status).toBe(403);
+      expect((await call("/printers", "PATCH", patch, orgBFullKey)).status).toBe(404);
+      expect((await call("/printers", "PATCH", { ...patch, patch: { origin: "other" } })).status).toBe(400);
+      expect((await call("/printers", "PATCH", patch)).status).toBe(200);
+      const prefs = { pins: [printerId], views: [{ search: "0.6 mm", mode: "all", name: "Large nozzles" }] };
+      expect((await call("/views", "PUT", prefs)).status).toBe(200);
+      const snapshot = await (await call("")).json() as import("@enmesh/shared").WorkshopSnapshot;
+      expect(snapshot.preferences).toEqual(prefs);
+      expect(snapshot.printers.find(p => p.id === printerId)).toMatchObject({ openJobs: 2,
+        profile: { group: "Garage", nozzle: "0.6 mm" }, status: { state: "idle" } });
+      expect(JSON.stringify(snapshot)).not.toContain("test-0.example.org");
+      const history = "/printers/" + printerId + "/jobs";
+      expect(await (await call(history, "GET", undefined, orgBFullKey)).json()).toMatchObject({ items: [] });
+      const review = (index: number) => "/jobs/" + jobs[index]!.id + "/review";
+      const input = { outcome: "done", expectedLastSeenAt: now.toISOString(), queueId: item.id, version: item.dispatchVersion };
+      expect((await call(review(0), "POST", input, orgAReadKey)).status).toBe(403);
+      expect((await call(review(0), "POST", input, orgBFullKey)).status).toBe(404);
+      expect((await call(review(0), "POST", { ...input, version: crypto.randomUUID() })).status).toBe(409);
+      const readItem = () => withOrgTx(orgId, tx => tx.select().from(printQueueItems).where(eq(printQueueItems.id, item.id)));
+      expect((await readItem())[0]).toMatchObject({ status: "printing", completedCount: 0 });
+      const replies = await Promise.all([call(review(0), "POST", input), call(review(0), "POST", input)]);
+      expect(replies.map(r => r.status).sort()).toEqual([200, 409]);
+      expect((await call(review(1), "POST", input)).status).toBe(409);
+      expect((await readItem())[0]).toMatchObject({ status: "done", completedCount: 1, dispatchState: null });
+      const updated = await (await call("")).json() as import("@enmesh/shared").WorkshopSnapshot;
+      expect(updated.printers.find(p => p.id === printerId)).toMatchObject({ openJobs: 1,
+        lastSuccess: { id: jobs[0]!.id, setup: { nozzle: "0.6 mm" },
+          build: { buildId: seeded.buildId, name: "Chassis", plate: "Plate 10 of 20" } } });
+      const attempts = await withOrgTx(orgId, tx => tx.select().from(buildAttempts)
+        .where(eq(buildAttempts.queueId, item.id)));
+      expect(attempts).toMatchObject([{ status: "done", copies: 1, number: 1 }]);
+    } finally {
+      await withOrgTx(orgId, async tx => {
+        await tx.delete(printQueueItems).where(eq(printQueueItems.id, item.id));
+        await tx.delete(modelSets).where(eq(modelSets.id, seeded.modelSetId));
+        await tx.delete(workspacePrinters).where(inArray(workspacePrinters.id, fleet.map(p => p.id)));
+      });
+    }
   });
 
   it("relinks only verified copies across read-only mounts and keeps builds, notes and slice references through undo", async () => {

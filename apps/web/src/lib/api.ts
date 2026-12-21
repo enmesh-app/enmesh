@@ -1,4 +1,5 @@
 import type {
+  EditPrinters, WorkshopJob, WorkshopBuild, WorkshopPreferences, WorkshopSnapshot, ReviewPrinterJob,
   HardwareChange, HardwareDirectory, InventoryKind,
   RelinkChoice, RelinkHistory, RelinkMapping, RelinkPage,
   WorkshopDirectory, WorkshopSelection,
@@ -280,6 +281,7 @@ export interface FilamentDto extends Omit<FilamentInput, "remainingGrams"> {
   remainingGrams: number | null;
 }
 export interface QueueItemDto {
+  build?: WorkshopBuild;
   partial?: string | null;
   dispatchVersion: string;
   dispatchRecoverable: boolean;
@@ -524,6 +526,17 @@ export const api = {
   resolveDispatch: (itemId: string, input: ResolveDispatch) =>
     apiFetch<{ id: string }>(`/api/v1/printers/dispatch/${itemId}/resolve`, { method: "POST", body: JSON.stringify(input) }),
   listPrinters: () => apiFetch<PrinterDirectory>("/api/v1/printers"),
+  workshop: () => apiFetch<WorkshopSnapshot>("/api/v1/workshop"),
+  editPrinters: (input: EditPrinters) => apiFetch<{ updated: number }>("/api/v1/workshop/printers", {
+    method: "PATCH", body: JSON.stringify(input),
+  }),
+  saveWorkshopViews: (input: WorkshopPreferences) => apiFetch<WorkshopPreferences>("/api/v1/workshop/views", {
+    method: "PUT", body: JSON.stringify(input),
+  }),
+  printerJobs: (printerId: string, offset = 0) =>
+    apiFetch<{ items: WorkshopJob[]; hasMore: boolean }>(`/api/v1/workshop/printers/${printerId}/jobs?offset=${offset}`),
+  reviewPrinterJob: (jobId: string, input: ReviewPrinterJob) => apiFetch<{ id: string }>(
+    `/api/v1/workshop/jobs/${jobId}/review`, { method: "POST", body: JSON.stringify(input) }),
   addPrinter: (input: PrinterInput) => apiFetch<PrinterSummary>("/api/v1/printers", {
     method: "POST", body: JSON.stringify(input),
   }),

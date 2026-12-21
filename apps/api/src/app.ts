@@ -28,6 +28,7 @@ import { storageRoutes } from "./routes/storage.js";
 import { hardwareRoutes } from "./routes/hardware.js";
 import { relinkRoutes } from "./routes/relink.js";
 import { workshopRoutes } from "./routes/workshop.js";
+import { workshopMonitor } from "./routes/workshop-monitor.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -102,6 +103,7 @@ export function createApp(): Hono {
   app.route("/api/v1/models", modelSetRoutes);
   app.route("/api/v1", catalogRoutes);
   app.route("/api/v1", workshopRoutes);
+  app.route("/api/v1/workshop", workshopMonitor);
   app.route("/api/v1/printers", printerRoutes);
   app.route("/api/v1/printventory", printventoryRoutes);
   app.route("/api/v1/print-runs", printHistoryRoutes);

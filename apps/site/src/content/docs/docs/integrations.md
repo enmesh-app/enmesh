@@ -123,7 +123,9 @@ To check which files changed, [compare two revisions with Codex CLI or Antigravi
 A workspace owner or administrator can connect a Klipper printer through Moonraker.
 Hub keeps printer connections off by default.
 Everyone in the workspace can see the printer status, active filename, and progress.
-Hub reads status every 15 seconds while the Print Queue tab is visible.
+Print Queue checks status every 15 seconds while the tab is visible.
+Hub also checks connected printers in the background, even after you close the browser.
+Open [Workshop](/docs/print-queue/#find-your-place-in-the-workshop) to review readings and jobs.
 Status reads do not send print commands or change queue items. See section 9 for optional direct printing.
 You can still use the manual queue and Printbuddy without a connection.
 
@@ -164,8 +166,9 @@ For Docker Compose, recreate the `app` service.
 4. Select Connect printer.
 
 To replace a key, disconnect the printer and connect it again.
-Disconnect removes the saved key from Hub.
-It leaves the printer and queue unchanged.
+Disconnect removes the saved key, printer setup notes and observed jobs from Hub.
+It leaves the printer, queue and build records unchanged.
+For a temporary shutdown, mark the printer **Off** in Workshop.
 
 ## 7. Read PrusaLink and Bambu LAN status
 

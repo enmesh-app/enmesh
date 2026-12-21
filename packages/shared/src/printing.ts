@@ -138,4 +138,18 @@ export type PrinterStatus = {
     | "starting" | "offline" | "blocked" | "unauthorized" | "unavailable" | "key_unreadable";
   filename?: string;
   progress?: number;
+  layer?: number;
+  totalLayers?: number;
+  nozzleC?: number;
+  bedC?: number;
+  remainingSeconds?: number;
+  jobId?: string;
+};
+
+export type PrinterHistoryEntry = {
+  jobId: string;
+  filename: string;
+  state: "printing" | "paused" | "complete" | "cancelled" | "error" | "interrupted";
+  startedAt: string;
+  endedAt?: string;
 };

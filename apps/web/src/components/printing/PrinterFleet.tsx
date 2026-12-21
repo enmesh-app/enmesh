@@ -227,7 +227,7 @@ export function PrinterFleet({ orgId, inventory = false }: { orgId: string; inve
       {setup && adding && <ConnectPrinter initialKind={adding} orgId={orgId} setup={setup} onClose={() => setAdding(null)} />}
       {removing && <RemovePrintRecord title={`Disconnect ${removing.name}?`}
         description={inventory ? "Imported spools, assignments and print history stay in the library. Hub removes the connection and any saved key."
-          : "Hub removes the connection and saved key. The printer and queue stay unchanged."}
+          : "Hub removes the connection, saved key, setup notes and observed jobs. The printer, queue and build records stay unchanged."}
         pending={remove.isPending} error={remove.error?.message}
         onClose={() => setRemoving(null)} onRemove={() => remove.mutate(removing.id)} />}
     </section>

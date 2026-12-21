@@ -31,7 +31,8 @@ function broker(fingerprint256 = trusted.fingerprint256, returnCode = 0, textRes
           payload: JSON.stringify({ print: { gcode_state: "IDLE" } }) } as const;
         send({ ...report, topic: "device/OTHER/report" });
         send({ ...report, retain: true });
-        send({ ...report, payload: JSON.stringify({ print: { gcode_state: "PAUSE", mc_percent: 64, subtask_name: "arm" } }) });
+        send({ ...report, payload: JSON.stringify({ print: { gcode_state: "PAUSE", mc_percent: 64, subtask_name: "arm",
+          layer_num: 8, total_layer_num: 20, nozzle_temper: 211.5, bed_temper: 59, mc_remaining_time: 12 } }) });
       }
     });
   });
@@ -74,7 +75,8 @@ describe("Bambu LAN", () => {
 
   it("requests only a status snapshot and ignores stale or unrelated reports", async () => {
     const sent = broker();
-    expect(await bambu.status(connection)).toEqual({ state: "paused", filename: "arm", progress: 0.64 });
+    expect(await bambu.status(connection)).toEqual({ state: "paused", filename: "arm", progress: 0.64,
+      layer: 8, totalLayers: 20, nozzleC: 211.5, bedC: 59, remainingSeconds: 720 });
     expect(sent).toMatchObject([
       { cmd: "connect", username: "bblp", password: Buffer.from(connection.apiKey) },
       { cmd: "subscribe", qos: 1, subscriptions: [{ topic: "device/ABC123/report", qos: 0 }] },

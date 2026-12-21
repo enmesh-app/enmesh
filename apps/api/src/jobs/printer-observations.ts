@@ -1,0 +1,241 @@
+import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
+import type { PrinterStatus, PrinterHistoryEntry } from "@enmesh/shared";
+import { db, organizations, withOrgTx } from "../db/index.js";
+import { allowedPrinterOrigins, printerAdapters } from "../integrations/printers.js";
+import { approvedBambu } from "../integrations/lan.js";
+import { savedKey } from "../routes/printers.js";
+
+type DuePrinter = {
+  id: string; orgId: string; origin: string; kind: "moonraker" | "prusalink" | "bambu";
+  username: string | null; serial: string | null; encryptedKey: string | null;
+  lease: string; setup: Record<string, unknown>;
+};
+type Observation = {
+  activeJobId: string | null; polledAt: Date | null; status: PrinterStatus | null;
+};
+
+const intervalMs = 30_000;
+let stopping = false;
+let running = false;
+
+function trustworthy(status: PrinterStatus): boolean {
+  return !["blocked", "unauthorized", "unavailable", "offline", "key_unreadable", "starting"].includes(status.state);
+}
+
+function safeHistory(entry: PrinterHistoryEntry): boolean {
+  return Boolean(entry.jobId && Number.isFinite(Date.parse(entry.startedAt)) &&
+    (!entry.endedAt || Number.isFinite(Date.parse(entry.endedAt))));
+}
+
+async function claim(orgId: string, limit: number): Promise<DuePrinter[]> {
+  return withOrgTx(orgId, async tx => {
+    await tx.execute(sql`
+      INSERT INTO printer_observations (printer_id, org_id)
+      SELECT id, org_id FROM workspace_printers
+      WHERE org_id = ${orgId}::uuid AND kind IN ('moonraker', 'prusalink', 'bambu')
+      ON CONFLICT (printer_id) DO NOTHING
+    `);
+    const { rows } = await tx.execute<DuePrinter>(sql`
+      WITH due AS (
+        SELECT o.printer_id FROM printer_observations o
+        JOIN workspace_printers p ON p.id = o.printer_id AND p.org_id = o.org_id
+        WHERE o.org_id = ${orgId}::uuid AND o.next_poll_at <= now()
+          AND p.kind IN ('moonraker', 'prusalink', 'bambu')
+        ORDER BY o.next_poll_at, o.printer_id
+        FOR UPDATE OF o SKIP LOCKED LIMIT ${limit}
+      )
+      UPDATE printer_observations o SET
+        lease = gen_random_uuid(), next_poll_at = now() + interval '90 seconds'
+      FROM due, workspace_printers p
+      WHERE o.printer_id = due.printer_id AND p.id = o.printer_id
+      RETURNING p.id, p.org_id AS "orgId", p.origin, p.kind, p.username, p.serial,
+        p.encrypted_key AS "encryptedKey", o.lease, p.workshop AS setup
+    `);
+    return rows;
+  });
+}
+
+async function pollOne(row: DuePrinter) {
+  const allowed = row.kind === "bambu" ? approvedBambu(row.orgId).has(row.origin)
+    : allowedPrinterOrigins(row.orgId).includes(row.origin);
+  const key = row.encryptedKey ? savedKey(row) : undefined;
+  const adapter = printerAdapters[row.kind];
+  const connection = { orgId: row.orgId, origin: row.origin, apiKey: key,
+    username: row.username ?? undefined, serial: row.serial ?? undefined };
+  const status: PrinterStatus = !allowed ? { state: "blocked" }
+    : row.encryptedKey && !key ? { state: "key_unreadable" }
+      : await adapter.status(connection).catch(() => ({ state: "unavailable" as const }));
+  const history = allowed && (!row.encryptedKey || key) && "history" in adapter && adapter.history
+    ? await adapter.history(connection).catch(() => [] as PrinterHistoryEntry[]) : [];
+  const observedAt = new Date();
+  await withOrgTx(row.orgId, async tx => {
+    const { rows } = await tx.execute<Observation>(sql`
+      SELECT active_job_id AS "activeJobId", polled_at AS "polledAt", status
+      FROM printer_observations WHERE org_id = ${row.orgId}::uuid
+        AND printer_id = ${row.id}::uuid AND lease = ${row.lease}::uuid
+      FOR UPDATE
+    `);
+    const prior = rows[0];
+    if (!prior) return;
+    let activeJobId = prior.activeJobId;
+    const currentHistory = (status.state === "printing" || status.state === "paused") && status.filename
+      ? history.filter(entry => safeHistory(entry) && ["printing", "paused"].includes(entry.state) &&
+        entry.filename === status.filename && (!status.jobId || entry.jobId === status.jobId))
+      : [];
+    const currentNativeKey = currentHistory.length === 1
+      ? "native:" + currentHistory[0]!.jobId + ":" + currentHistory[0]!.startedAt : null;
+    if (activeJobId) {
+      const { rows: local } = await tx.execute<{ id: string; deviceKey: string; filename: string | null; startedAt: Date }>(sql`
+        SELECT id, device_key AS "deviceKey", filename, started_at AS "startedAt"
+        FROM printer_jobs WHERE org_id = ${row.orgId}::uuid AND id = ${activeJobId}::uuid
+      `);
+      const active = local[0];
+      if (active?.deviceKey.startsWith("poll:")) {
+        const matches = history.filter(entry => safeHistory(entry) && entry.filename === active.filename &&
+          Date.parse(entry.startedAt) <= Date.parse(String(active.startedAt)) &&
+          Date.parse(String(active.startedAt)) - Date.parse(entry.startedAt) <= 35_000 &&
+          (!entry.endedAt || Date.parse(entry.endedAt) >= Date.parse(String(active.startedAt))));
+        if (matches.length === 1) {
+          const matchedKey = "native:" + matches[0]!.jobId + ":" + matches[0]!.startedAt;
+          const { rows: priorNative } = await tx.execute<{ id: string }>(sql`
+            SELECT id FROM printer_jobs WHERE org_id = ${row.orgId}::uuid
+              AND printer_id = ${row.id}::uuid AND device_key = ${matchedKey}
+          `);
+          if (!priorNative.length) {
+            await tx.execute(sql`UPDATE printer_jobs SET device_key = ${matchedKey},
+              started_at = ${new Date(matches[0]!.startedAt)}
+              WHERE org_id = ${row.orgId}::uuid AND id = ${activeJobId}::uuid
+                AND device_key = ${active.deviceKey}`);
+          }
+        }
+      }
+    }
+    for (const entry of history.slice(0, 20).filter(safeHistory)) {
+      const deviceKey = "native:" + entry.jobId + ":" + entry.startedAt;
+      // An in-progress history record can outlive the connection or disagree with the device.
+      const live = entry.state === "printing" || entry.state === "paused";
+      const state = entry.state === "interrupted" || (live && deviceKey !== currentNativeKey)
+        ? "uncertain" : live ? status.state : entry.state;
+      const { rows: matched } = await tx.execute<{ id: string }>(sql`
+        INSERT INTO printer_jobs (org_id, printer_id, device_key, filename, state,
+          started_at, last_seen_at, ended_at, setup)
+        VALUES (${row.orgId}::uuid, ${row.id}::uuid, ${deviceKey}, ${entry.filename},
+          ${state}, ${new Date(entry.startedAt)}, ${observedAt},
+          ${entry.endedAt ? new Date(entry.endedAt) : null},
+          ${deviceKey === currentNativeKey ? JSON.stringify(row.setup) : "{}"}::jsonb)
+        ON CONFLICT (org_id, printer_id, device_key) DO UPDATE SET
+          state = CASE WHEN printer_jobs.state = 'uncertain' AND EXCLUDED.state IN
+            ('complete','cancelled','error') THEN EXCLUDED.state
+            WHEN printer_jobs.state IN ('complete','cancelled','error') THEN printer_jobs.state
+            ELSE EXCLUDED.state END,
+          last_seen_at = EXCLUDED.last_seen_at,
+          ended_at = COALESCE(printer_jobs.ended_at, EXCLUDED.ended_at)
+        WHERE (printer_jobs.state = 'uncertain' AND EXCLUDED.state IN ('complete','cancelled','error'))
+          OR (printer_jobs.state NOT IN ('complete','cancelled','error')
+            AND printer_jobs.state IS DISTINCT FROM EXCLUDED.state)
+          OR (printer_jobs.ended_at IS NULL AND EXCLUDED.ended_at IS NOT NULL)
+        RETURNING id
+      `);
+      if (activeJobId === matched[0]?.id && ["complete", "cancelled", "error"].includes(state)) activeJobId = null;
+    }
+    if (status.state === "printing" || status.state === "paused") {
+      if (activeJobId && prior.status && !["printing", "paused"].includes(prior.status.state) && !status.jobId) {
+        // A new reading after an outage may describe a different print.
+        activeJobId = null;
+      }
+      if (activeJobId) {
+        const { rows: existing } = await tx.execute<{ deviceKey: string; filename: string | null }>(sql`
+          SELECT device_key AS "deviceKey", filename FROM printer_jobs
+          WHERE org_id = ${row.orgId}::uuid AND id = ${activeJobId}::uuid
+        `);
+        const changedName = existing[0]?.filename && status.filename && existing[0].filename !== status.filename;
+        const changedId = status.jobId && existing[0] &&
+          !existing[0].deviceKey.startsWith("current:" + status.jobId + ":") &&
+          !existing[0].deviceKey.startsWith("native:" + status.jobId + ":");
+        const changedNative = currentNativeKey && existing[0]?.deviceKey.startsWith("native:") &&
+          existing[0].deviceKey !== currentNativeKey;
+        if (changedName || changedId || changedNative) {
+          await tx.execute(sql`UPDATE printer_jobs SET state = 'uncertain'
+            WHERE org_id = ${row.orgId}::uuid AND id = ${activeJobId}::uuid
+              AND state IN ('printing', 'paused')`);
+          activeJobId = null;
+        }
+      }
+      if (!activeJobId && currentNativeKey) {
+        const { rows: native } = await tx.execute<{ id: string }>(sql`
+          SELECT id FROM printer_jobs WHERE org_id = ${row.orgId}::uuid
+            AND printer_id = ${row.id}::uuid AND device_key = ${currentNativeKey}
+        `);
+        activeJobId = native[0]?.id ?? null;
+      }
+      if (!activeJobId) {
+        const localId = randomUUID();
+        const deviceKey = status.jobId ? "current:" + status.jobId + ":" + observedAt.toISOString() : "poll:" + localId;
+        const { rows: added } = await tx.execute<{ id: string }>(sql`
+          INSERT INTO printer_jobs (id, org_id, printer_id, device_key, filename, state,
+            started_at, last_seen_at, setup)
+          VALUES (${localId}::uuid, ${row.orgId}::uuid, ${row.id}::uuid,
+            ${deviceKey}, ${status.filename ?? null}, ${status.state},
+            ${observedAt}, ${observedAt}, ${JSON.stringify(row.setup)}::jsonb)
+          RETURNING id
+        `);
+        activeJobId = added[0]!.id;
+      } else {
+        await tx.execute(sql`UPDATE printer_jobs SET
+          state = ${status.state}, last_seen_at = ${observedAt}
+          WHERE org_id = ${row.orgId}::uuid AND id = ${activeJobId}::uuid
+            AND state NOT IN ('complete', 'cancelled', 'error')`);
+      }
+    } else if (activeJobId) {
+      // Neither an idle reading nor lost contact proves completion.
+      await tx.execute(sql`UPDATE printer_jobs SET state = 'uncertain'
+        WHERE org_id = ${row.orgId}::uuid AND id = ${activeJobId}::uuid
+          AND state IN ('printing', 'paused')`);
+      if (trustworthy(status)) activeJobId = null;
+    }
+    const json = JSON.stringify(status);
+    await tx.execute(sql`
+      UPDATE printer_observations SET status = ${json}::jsonb,
+        polled_at = ${observedAt}, active_job_id = ${activeJobId}::uuid,
+        last_good = CASE WHEN ${trustworthy(status)} THEN ${json}::jsonb ELSE last_good END,
+        last_good_at = CASE WHEN ${trustworthy(status)} THEN ${observedAt} ELSE last_good_at END,
+        next_poll_at = ${new Date(observedAt.getTime() + intervalMs)}, lease = NULL
+      WHERE org_id = ${row.orgId}::uuid AND printer_id = ${row.id}::uuid
+        AND lease = ${row.lease}::uuid
+    `);
+  });
+}
+
+export async function pollPrinterObservations() {
+  if (running) return;
+  running = true;
+  try {
+    const orgs = await db.select({ id: organizations.id }).from(organizations);
+    for (const org of orgs) {
+      if (stopping) break;
+      for (let page = 0; page < 10 && !stopping; page++) {
+        const due = await claim(org.id, 12);
+        if (!due.length) break;
+        for (let offset = 0; offset < due.length; offset += 4) {
+          if (stopping) break;
+          await Promise.all(due.slice(offset, offset + 4).map(row => pollOne(row).catch(() => {
+            console.warn("[printer-observations] poll failed for a configured printer.");
+          })));
+        }
+      }
+    }
+  } finally { running = false; }
+}
+
+export function startPrinterObservationQueue() {
+  stopping = false;
+  const timer = setInterval(() => {
+    void pollPrinterObservations().catch(() =>
+      console.warn("[printer-observations] cycle failed."));
+  }, intervalMs);
+  timer.unref();
+  void pollPrinterObservations().catch(() =>
+    console.warn("[printer-observations] initial cycle failed."));
+  return () => { stopping = true; clearInterval(timer); };
+}

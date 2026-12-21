@@ -18,6 +18,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { PrinterStatus, WorkshopJob, WorkshopPreferences, WorkshopProfile } from "@enmesh/shared";
 import type { DimensionsMm, ExtractedMeta, InventoryKind, PrinterInput, WorkspaceKeyProvider } from "@enmesh/shared";
 
 const pgVector = customType<{ data: number[]; driverData: string; config: { dimensions: number } }>(
@@ -87,6 +88,7 @@ export const workspacePrinters = pgTable("workspace_printers", {
   orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   kind: text("kind").$type<PrinterInput["kind"]>().notNull(),
+  workshop: jsonb("workshop").$type<WorkshopProfile>().notNull().default({}),
   username: text("username"),
   serial: text("serial"),
   syncRevision: integer("sync_revision").notNull().default(0),
@@ -96,6 +98,43 @@ export const workspacePrinters = pgTable("workspace_printers", {
 }, (t) => [
   uniqueIndex("workspace_printers_origin").on(t.orgId, t.origin),
   check("workspace_printers_kind_check", sql`${t.kind} IN ('moonraker', 'prusalink', 'bambu', 'spoolman', 'filaman')`),
+]);
+
+export const workshopPreferences = pgTable("workshop_preferences", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  preferences: jsonb("preferences").$type<WorkshopPreferences>().notNull(),
+}, t => [primaryKey({ columns: [t.orgId, t.userId] })]);
+
+export const printerObservations = pgTable("printer_observations", {
+  printerId: uuid("printer_id").primaryKey().references(() => workspacePrinters.id, { onDelete: "cascade" }),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  status: jsonb("status").$type<PrinterStatus>(),
+  polledAt: timestamp("polled_at", { withTimezone: true }),
+  lastGood: jsonb("last_good").$type<PrinterStatus>(),
+  lastGoodAt: timestamp("last_good_at", { withTimezone: true }),
+  activeJobId: uuid("active_job_id"),
+  nextPollAt: timestamp("next_poll_at", { withTimezone: true }).notNull().defaultNow(),
+  lease: uuid("lease"),
+}, t => [index("printer_observations_due_idx").on(t.orgId, t.nextPollAt)]);
+
+export const printerJobs = pgTable("printer_jobs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  printerId: uuid("printer_id").notNull().references(() => workspacePrinters.id, { onDelete: "cascade" }),
+  deviceKey: text("device_key").notNull(),
+  filename: text("filename"),
+  state: text("state").$type<WorkshopJob["state"]>().notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull(),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+  setup: jsonb("setup").$type<WorkshopProfile>().notNull().default({}),
+  queueId: uuid("queue_id"),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  outcome: text("outcome").$type<NonNullable<WorkshopJob["outcome"]>>(),
+}, t => [
+  uniqueIndex("printer_jobs_identity_idx").on(t.orgId, t.printerId, t.deviceKey),
+  index("printer_jobs_recent_idx").on(t.orgId, t.printerId, t.startedAt.desc()),
 ]);
 
 export const workspaceProviderKeys = pgTable("workspace_provider_keys", {

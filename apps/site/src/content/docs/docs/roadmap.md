@@ -6,16 +6,16 @@ description: Follow work on Hub, Capture, and Studio. Find the releases and guid
 The [Enmesh Suite Roadmap](https://github.com/orgs/enmesh-app/projects/1) shows planned work, work in progress, and completed issues.
 For a specific feature, open its issue to see the scope and follow the discussion.
 
-## Planned · Run a personal workshop
+## In progress · Run a personal workshop
 
 The [next phase, M6](https://github.com/enmesh-app/enmesh/issues/222), focuses on tinkerers with many different printers.
 You own two printers of the same model. One has a larger nozzle. The other is halfway through a rebuild.
 Which one printed your last good part, and what changed since then?
 
 Hub already tracks [print attempts](/docs/print-queue/) and [build progress](/docs/capture/#resume-a-build).
-We plan to bring the printer, plate and build together on one screen.
+The first step brings the printer, plate and build together in the [Workshop view](/docs/print-queue/#find-your-place-in-the-workshop).
 After a break, see the last known result, what remains uncertain and the next action.
-If a printer loses contact mid-print, Hub will keep the result open until you know what happened.
+If a printer loses contact mid-print, Hub keeps the result open until you review it.
 
 ### First, see what needs attention
 
