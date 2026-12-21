@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.17](https://github.com/enmesh-app/enmesh/compare/v0.1.16...v0.1.17) (2026-12-21)
+
+
+### Features
+
+* **workshop:** recover records and automate reminders without starting prints ([#247](https://github.com/enmesh-app/enmesh/issues/247)) ([c1d8045](https://github.com/enmesh-app/enmesh/commit/c1d80458cc7b9a0592cd1c2f982d4ba89e02d549)), refs [#229](https://github.com/enmesh-app/enmesh/issues/229)
+
 ## [0.1.16](https://github.com/enmesh-app/enmesh/compare/v0.1.15...v0.1.16) (2026-12-21)
 
 
