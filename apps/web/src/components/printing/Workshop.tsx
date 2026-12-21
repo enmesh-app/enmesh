@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Input } from "@enmesh/ui";
 import { ArrowLeft, Monitor, Printer, Search, X } from "lucide-react";
-import type { WorkshopFilter, WorkshopPreferences, WorkshopPrinter } from "@enmesh/shared";
+import type { PrinterEvent, WorkshopFilter, WorkshopPreferences, WorkshopPrinter } from "@enmesh/shared";
 import { api } from "../../lib/api.js";
 import { PrintSelect } from "./PrintControls.js";
 import { PrinterJobReview } from "./PrinterJobReview.js";
+import { WorkshopAlerts } from "./WorkshopAlerts.js";
 import { WorkshopEditor } from "./WorkshopEditor.js";
 import { MachineRow } from "./WorkshopRow.js";
 import { matchesView, modes, workshopRows } from "./workshop-status.js";
@@ -32,6 +33,7 @@ export function Workshop({ orgId, canWrite, onQueue, onBack, onBuild, wall, setW
   const [selected, setSelected] = useState<string[]>([]);
   const [editing, edit] = useState<WorkshopPrinter[]>([]);
   const [reviewId, review] = useState<string>();
+  const [focusJobId, setFocusJobId] = useState<string>();
   // An offline wall display still needs to age its readings without a successful refetch.
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -67,6 +69,12 @@ export function Workshop({ orgId, canWrite, onQueue, onBack, onBuild, wall, setW
   const active = rows.filter(row => row.active).length;
   const changeView = (next: WorkshopFilter) => { setFilter(next); setSelected([]); setSaving(false); };
   const openBuild = (model: string, build: string, name: string) => { review(undefined); onBuild(model, build, name); };
+  const openEvent = useCallback((event: PrinterEvent) => {
+    review(event.printerId);
+    setFocusJobId(event.jobId ?? undefined);
+  }, []);
+  const link = new URLSearchParams(window.location.search);
+  const initialIncidentId = link.get("tab") === "workshop" && link.get("org_id") === orgId ? link.get("incident") : null;
 
   return <main className="min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:p-6 lg:p-8">
     <div className="mx-auto grid max-w-[1500px] min-w-0 grid-cols-1 gap-5 text-sm">
@@ -87,6 +95,8 @@ export function Workshop({ orgId, canWrite, onQueue, onBack, onBuild, wall, setW
       {(workshop.isError || queue.isError) && <p role="alert" className="text-destructive">Workshop updates stopped. Check your connection. Earlier readings can be stale.</p>}
       {workshop.isPending && <p role="status">Loading workshop…</p>}
       {data && <>
+        <WorkshopAlerts orgId={orgId} printers={data.printers} canAct={canWrite && !wall} canManage={Boolean(canEdit)} wall={wall}
+          initialIncidentId={initialIncidentId} onOpenEvent={openEvent} />
         {!!(unassigned.length || data.unresolved.length) && <section aria-label="Unconfirmed plates" className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
           <h2 className="font-semibold">Check the outcome</h2>
           {[...data.unresolved, ...unassigned.map(item => item.build ?? { name: queueItemName(item),
@@ -148,13 +158,13 @@ export function Workshop({ orgId, canWrite, onQueue, onBack, onBuild, wall, setW
                 pinned={pinned} pin={canSave ? () => save({ pins: pinned ? prefs.pins.filter(id => id !== printer.id) : [...prefs.pins, printer.id] }) : undefined}
                 edit={canEdit ? () => edit([printer]) : undefined}
                 select={() => setSelected(ids => ids.includes(printer.id) ? ids.filter(id => id !== printer.id) : [...ids, printer.id])}
-                build={openBuild} showQueue={onQueue} history={() => review(printer.id)} />;
+                build={openBuild} showQueue={onQueue} history={() => { setFocusJobId(undefined); review(printer.id); }} />;
             })}
           </ul>}
         </>}
       </>}
-      {current && !wall && <PrinterJobReview orgId={orgId} printer={current} queue={items} canWrite={canWrite}
-        onBuild={openBuild} onClose={() => review(undefined)} />}
+      {current && !wall && <PrinterJobReview key={current.id + ":" + (focusJobId ?? "")} orgId={orgId} printer={current} queue={items} canWrite={canWrite}
+        canManage={Boolean(canEdit)} focusJobId={focusJobId} onBuild={openBuild} onClose={() => { review(undefined); setFocusJobId(undefined); }} />}
       {!!editing.length && canEdit && <WorkshopEditor orgId={orgId} selected={editing} close={() => { edit([]); setSelected([]); }} />}
     </div>
   </main>;

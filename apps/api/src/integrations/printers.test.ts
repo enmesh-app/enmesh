@@ -57,6 +57,29 @@ afterEach(async () => {
 });
 
 describe("Moonraker status", () => {
+  it("requires an explicitly enabled, empty sensor for this workspace and printer", async () => {
+    const workspace = crypto.randomUUID(), printerId = crypto.randomUUID();
+    const sensor = "filament_switch_sensor tool0";
+    const queries: string[] = [];
+    let enabled = false;
+    await mockPrinter((req, res) => {
+      queries.push(req.url ?? "");
+      res.end(JSON.stringify({ result: { status: { print_stats: { state: "paused" },
+        [sensor]: { enabled, filament_detected: false } } } }));
+    });
+    config.printerOrigins = workspace + "=" + origin;
+    vi.stubEnv("ENMESH_FILAMENT_SENSORS", JSON.stringify([{ orgId: workspace, printerId, sensor }]));
+    try {
+      const check = (id: string) => printerAdapters.moonraker.status({ orgId: workspace, printerId: id, origin });
+      expect((await check(printerId)).runout).toBeUndefined();
+      enabled = true;
+      expect(await check(printerId)).toMatchObject({ state: "paused", runout: true });
+      expect(queries[1]).toContain(encodeURIComponent(sensor) + "=enabled,filament_detected");
+      expect((await check(crypto.randomUUID())).runout).toBeUndefined();
+      expect(queries[2]).not.toContain("sensor");
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it("reads a bounded native job history without turning interruptions into successes", async () => {
     const calls: string[] = [];
     await mockPrinter((req, res) => {

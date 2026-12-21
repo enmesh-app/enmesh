@@ -62,6 +62,83 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("read-only printer 
     });
   }
 
+  it("links one runout and one completion to the same attempt across a disconnect and history replay", async () => {
+    const startedAt = new Date(Date.now() - 6000).toISOString();
+    const live = { jobId: "42", filename, startedAt, state: "printing" as const };
+    const previous = { jobId: "41", state: "complete" as const, filename,
+      startedAt: "2020-01-01T01:00:00Z", endedAt: "2020-01-01T02:00:00Z" };
+    const paused = { state: "paused" as const, filename, runout: true };
+    const printing = { state: "printing" as const, filename };
+    const offline = { state: "offline" as const };
+    const complete = { state: "complete" as const };
+    history = [live, previous];
+    for (const status of [printing, paused, paused, offline, offline, paused, printing, complete, complete]) {
+      if (status === complete) history = [{ ...live, state: "complete", endedAt: new Date().toISOString() }, previous];
+      vi.mocked(printerAdapters.moonraker.status).mockResolvedValueOnce(status);
+      await due();
+      await pollPrinterObservations();
+    }
+    const { rows: events } = await withOrgTx(orgId, tx => tx.execute<{ kind: string; job: string; alert: string | null }>(sql`
+      SELECT e.kind, j.device_key AS job, e.incident_id AS alert FROM printer_events e
+        JOIN printer_jobs j ON j.id = e.job_id AND j.org_id = e.org_id
+        WHERE e.org_id = ${orgId}::uuid AND e.printer_id = ${printerId}::uuid ORDER BY e.happened_at, e.poll_order`));
+    expect(events.map(e => e.kind)).toEqual(["started", "runout", "offline", "reconnected", "resumed", "complete"]);
+    expect(events.filter(e => e.alert).map(e => e.kind)).toEqual(["runout", "offline", "complete"]);
+    expect([...new Set(events.map(e => e.job))]).toEqual(["native:42:" + startedAt]);
+    const outbox = await withOrgTx(orgId, tx => tx.execute(sql`
+      SELECT 1 FROM alert_delivery_outbox WHERE org_id = ${orgId}::uuid`));
+    expect(outbox.rows).toHaveLength(0);
+  });
+
+  it("does not assign an unidentifiable finish after an outage to the previous job", async () => {
+    for (const state of ["printing", "offline", "complete", "complete"] as const) {
+      vi.mocked(printerAdapters.moonraker.status).mockResolvedValueOnce({ state, filename });
+      await due();
+      await pollPrinterObservations();
+    }
+    const events = await withOrgTx(orgId, tx => tx.execute(sql`
+      SELECT kind FROM printer_events WHERE org_id = ${orgId}::uuid AND printer_id = ${printerId}::uuid
+      ORDER BY happened_at, poll_order`));
+    expect(events.rows.map(row => row.kind)).toEqual(["started", "offline", "reconnected", "unknown"]);
+    expect((await rows()).jobs).toMatchObject([{ state: "uncertain" }]);
+  });
+
+  it("groups concurrent outages and excludes quiet devices and printer exceptions", async () => {
+    const ids = [printerId, ...Array.from({ length: 5 }, () => randomUUID())];
+    const settings = { defaults: { events: [], channels: [] }, quiet: null, rules: [
+      { scope: "group", target: "Garage", events: ["offline"], channels: [] },
+      { scope: "printer", target: ids[2], events: [], channels: [] },
+    ] };
+    await withOrgTx(orgId, async tx => {
+      await tx.execute(sql`INSERT INTO printer_alert_settings (org_id, settings)
+        VALUES (${orgId}::uuid, ${JSON.stringify(settings)}::jsonb)`);
+      await tx.update(workspacePrinters).set({ workshop: { group: "Garage" } }).where(eq(workspacePrinters.id, printerId));
+      const modes = ["normal", "normal", "stored", "off", "repair"] as const;
+      for (const [i, mode] of modes.entries()) {
+        const address = "http://192.168.19." + (50 + i);
+        config.printerOrigins += "," + orgId + "=" + address;
+        await tx.insert(workspacePrinters).values({ id: ids[i + 1]!, orgId, kind: "moonraker", name: "Printer " + i,
+          origin: address, workshop: { group: "Garage", mode } });
+      }
+    });
+    reading = "printing";
+    await pollPrinterObservations();
+    reading = "offline";
+    for (let i = 0; i < 2; i++) {
+      await withOrgTx(orgId, tx => tx.execute(sql`UPDATE printer_observations SET next_poll_at = now()
+        WHERE org_id = ${orgId}::uuid`));
+      await pollPrinterObservations();
+    }
+    const events = await withOrgTx(orgId, tx => tx.execute<{ printer: string; alert: string | null }>(sql`
+      SELECT printer_id AS printer, incident_id AS alert FROM printer_events
+      WHERE kind = 'offline' AND org_id = ${orgId}::uuid AND job_id IS NOT NULL`));
+    expect(events.rows).toHaveLength(6);
+    const sent = events.rows.filter(e => e.alert);
+    expect(sent.map(e => e.printer).sort()).toEqual(ids.slice(0, 2).sort());
+    expect(sent[0]?.alert).toBe(sent[1]?.alert);
+    await withOrgTx(orgId, tx => tx.execute(sql`DELETE FROM printer_alert_settings WHERE org_id = ${orgId}::uuid`));
+  });
+
   it("keeps an interrupted print open and never infers completion from idle", async () => {
     reading = "printing";
     await pollPrinterObservations();

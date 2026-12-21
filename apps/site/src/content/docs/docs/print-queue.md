@@ -43,6 +43,43 @@ For other printer types, Hub shows jobs it observed while running.
 The workshop works without AI.
 Printer tests use simulators. Test your physical machine before relying on its readings.
 
+### Check an alert
+
+A print pauses while you are away. Open **Workshop** and choose **Open print** on the alert.
+Even if two prints have the same filename, Hub opens the attempt that triggered the alert.
+If several printers lose contact in one minute, choose a printer in the shared alert.
+Open **History** or **Review jobs** for the printer timeline.
+Hub records changes while your browser is closed.
+
+Choose **Mute 1h** to silence repeats for that print for an hour.
+Choose **Acknowledge** to clear an alert for the workspace.
+Neither action records a result. Review the part separately.
+
+Owners and admins can set **Alert rules** for the workshop, a group or one printer.
+A printer rule takes priority over a group rule. A group rule takes priority over the defaults.
+Machines in storage, under repair or off stay quiet.
+Choose **My delivery** to opt in to channels that your server and workspace allow.
+During quiet hours, check Workshop for new alerts. Hub skips outside notices during that time.
+
+### View a private camera
+
+Ask the server operator to [connect a camera](/docs/integrations/#set-up-workshop-alerts-and-cameras).
+Open the printer history. An owner or admin can turn on **Allow live viewing**.
+Only owners and admins can see images until they share viewing with members.
+A link alone gives no access.
+
+To record a time-lapse, choose **Save stills during active prints**.
+Use **Play saved stills** to watch recent frames in order.
+Hub keeps stills for 24 hours by default. Choose a limit from 1 to 168 hours.
+Turning off live viewing or recording deletes the saved stills.
+
+To check for a frozen camera or a sudden change in the scene, enable **Allow advisory image checks**.
+Choose **Check recent views** during a print.
+Hub compares the images locally and explains what changed.
+A lighting change can trigger a warning. Inspect the print before you act.
+These checks cannot establish a print failure or control a printer.
+Alerts and print history work without a camera or AI.
+
 ## Plan a batch
 
 1. In Hub, open Print Queue.

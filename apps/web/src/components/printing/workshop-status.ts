@@ -26,11 +26,12 @@ export function describePrinter(printer: WorkshopPrinter, item?: QueueItemDto, n
   const needsResult = !!item && !active;
   const pendingStart = item?.dispatchState === "unknown" || item?.dispatchState === "sending";
   const attention = openJobs > 0 || needsResult || pendingStart ||
-    (lost ? !intentional && (!!status || old) : faults.has(status.state));
+    (lost ? !intentional && (!!status || old) : faults.has(status.state) || Boolean(status.runout));
   const next = pendingStart ? "Check the start request in Print Queue" :
     openJobs ? `Review ${openJobs} ${openJobs === 1 ? "job" : "jobs"}` :
     needsResult ? "Check the part before recording a result" :
     stale && !intentional ? "Check the connection" :
+    !lost && status.runout ? "Check the filament and runout sensor" :
     status?.state === "paused" ? "Check why the job paused" :
     attention ? "Inspect the printer" : null;
   const setup = printer.lastSuccess?.setup;

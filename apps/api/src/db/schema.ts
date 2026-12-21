@@ -12,13 +12,17 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  real,
   text,
   timestamp,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { PrinterStatus, WorkshopJob, WorkshopPreferences, WorkshopProfile } from "@enmesh/shared";
+import type {
+  AlertChannel, AlertKind, AlertSettings, PrinterStatus, TimelineKind,
+  WorkshopJob, WorkshopPreferences, WorkshopProfile,
+} from "@enmesh/shared";
 import type { DimensionsMm, ExtractedMeta, InventoryKind, PrinterInput, WorkspaceKeyProvider } from "@enmesh/shared";
 
 const pgVector = customType<{ data: number[]; driverData: string; config: { dimensions: number } }>(
@@ -38,6 +42,8 @@ const pgVector = customType<{ data: number[]; driverData: string; config: { dime
     },
   },
 );
+
+const pgBytes = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 export const storageSourceKindEnum = pgEnum("storage_source_kind", ["s3", "local_ro", "local_rw"]);
 export const membershipRoleEnum = pgEnum("membership_role", ["owner", "admin", "member", "viewer"]);
@@ -97,6 +103,7 @@ export const workspacePrinters = pgTable("workspace_printers", {
   encryptedKey: text("encrypted_key"),
 }, (t) => [
   uniqueIndex("workspace_printers_origin").on(t.orgId, t.origin),
+  uniqueIndex("workspace_printers_org_id_id_key").on(t.orgId, t.id),
   check("workspace_printers_kind_check", sql`${t.kind} IN ('moonraker', 'prusalink', 'bambu', 'spoolman', 'filaman')`),
 ]);
 
@@ -136,6 +143,118 @@ export const printerJobs = pgTable("printer_jobs", {
 }, t => [
   uniqueIndex("printer_jobs_identity_idx").on(t.orgId, t.printerId, t.deviceKey),
   index("printer_jobs_recent_idx").on(t.orgId, t.printerId, t.startedAt.desc()),
+]);
+
+export const printerAlertSettings = pgTable("printer_alert_settings", {
+  orgId: uuid("org_id").primaryKey().references(() => organizations.id, { onDelete: "cascade" }),
+  settings: jsonb("settings").$type<AlertSettings>().notNull(),
+});
+
+export const printerIncidents = pgTable("printer_incidents", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<AlertKind>().notNull(),
+  openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+  acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+  mutedUntil: timestamp("muted_until", { withTimezone: true }),
+}, t => [
+  uniqueIndex("printer_incidents_org_id_id_key").on(t.orgId, t.id),
+  index("printer_incidents_open").on(t.orgId, t.openedAt.desc()).where(sql`${t.acknowledgedAt} IS NULL`),
+  check("printer_incidents_kind_check", sql`${t.kind} IN ('paused','runout','error','offline','complete')`),
+]);
+
+export const printerEvents = pgTable("printer_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  printerId: uuid("printer_id").notNull().references(() => workspacePrinters.id, { onDelete: "cascade" }),
+  jobId: uuid("job_id").references(() => printerJobs.id, { onDelete: "set null" }),
+  filename: text("filename"),
+  kind: text("kind").$type<TimelineKind>().notNull(),
+  happenedAt: timestamp("happened_at", { withTimezone: true }).notNull(),
+  pollOrder: integer("poll_order").notNull().default(0),
+  incidentId: uuid("incident_id"),
+  eventKey: text("event_key").notNull(),
+}, t => [
+  uniqueIndex("printer_events_org_printer_key").on(t.orgId, t.printerId, t.eventKey),
+  foreignKey({ columns: [t.orgId, t.incidentId],
+    foreignColumns: [printerIncidents.orgId, printerIncidents.id] }),
+  index("printer_events_timeline").on(t.orgId, t.printerId, t.happenedAt.desc()),
+  index("printer_events_incident").on(t.orgId, t.incidentId).where(sql`${t.incidentId} IS NOT NULL`),
+  check("printer_events_kind_check",
+    sql`${t.kind} IN ('paused','runout','error','offline','complete','started','resumed','reconnected','unknown')`),
+]);
+
+export const alertDeliveryPreferences = pgTable("alert_delivery_preferences", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  channels: jsonb("channels").$type<AlertChannel[]>().notNull().default([]),
+}, t => [primaryKey({ columns: [t.orgId, t.userId] })]);
+
+export const alertPushSubscriptions = pgTable("alert_push_subscriptions", {
+  id: uuid("id").defaultRandom().notNull(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  endpoint: text("endpoint").notNull(),
+  subscription: jsonb("subscription").$type<{ endpoint: string; keys: { p256dh: string; auth: string } }>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  primaryKey({ columns: [t.orgId, t.id] }),
+  uniqueIndex("alert_push_subscriptions_org_user_endpoint").on(t.orgId, t.userId, t.endpoint),
+]);
+
+export const alertDeliveryOutbox = pgTable("alert_delivery_outbox", {
+  id: uuid("id").defaultRandom().notNull(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  incidentId: uuid("incident_id").notNull(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  channel: text("channel").$type<AlertChannel>().notNull(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+  attemptedAt: timestamp("attempted_at", { withTimezone: true }),
+  state: text("state").$type<"pending" | "attempted" | "failed" | "suppressed">().notNull().default("pending"),
+}, t => [
+  primaryKey({ columns: [t.orgId, t.id] }),
+  uniqueIndex("alert_delivery_outbox_org_incident_user_channel").on(t.orgId, t.incidentId, t.userId, t.channel),
+  foreignKey({ columns: [t.orgId, t.incidentId],
+    foreignColumns: [printerIncidents.orgId, printerIncidents.id] }).onDelete("cascade"),
+  index("alert_delivery_due").on(t.orgId, t.dueAt).where(sql`${t.state} = 'pending'`),
+  check("alert_delivery_outbox_channel_check", sql`${t.channel} IN ('push','email','message','webhook')`),
+  check("alert_delivery_outbox_state_check", sql`${t.state} IN ('pending','attempted','failed','suppressed')`),
+]);
+
+export const workshopCameras = pgTable("workshop_cameras", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  printerId: uuid("printer_id").notNull(),
+  enabled: boolean("enabled").notNull().default(false),
+  record: boolean("record").notNull().default(false),
+  imageCheck: boolean("image_check").notNull().default(false),
+  membersCanView: boolean("members_can_view").notNull().default(false),
+  retentionHours: integer("retention_hours").notNull().default(24),
+}, t => [
+  primaryKey({ columns: [t.orgId, t.printerId] }),
+  foreignKey({ columns: [t.orgId, t.printerId],
+    foreignColumns: [workspacePrinters.orgId, workspacePrinters.id] }).onDelete("cascade"),
+  check("workshop_cameras_retention_hours_check", sql`${t.retentionHours} BETWEEN 1 AND 168`),
+]);
+
+export const workshopCameraFrames = pgTable("workshop_camera_frames", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull(),
+  printerId: uuid("printer_id").notNull(),
+  capturedAt: timestamp("captured_at", { withTimezone: true }).notNull().defaultNow(),
+  jobId: uuid("job_id").references(() => printerJobs.id, { onDelete: "set null" }),
+  progress: real("progress"),
+  layer: integer("layer"),
+  contentType: text("content_type").$type<"image/jpeg" | "image/png" | "image/webp">().notNull(),
+  bytes: pgBytes("bytes").notNull(),
+}, t => [
+  foreignKey({ columns: [t.orgId, t.printerId],
+    foreignColumns: [workshopCameras.orgId, workshopCameras.printerId] }).onDelete("cascade"),
+  index("workshop_camera_frames_recent").on(t.orgId, t.printerId, t.capturedAt.desc()),
+  check("workshop_camera_frames_content_type_check",
+    sql`${t.contentType} IN ('image/jpeg','image/png','image/webp')`),
+  check("workshop_camera_frames_bytes_check", sql`octet_length(${t.bytes}) <= 1048576`),
 ]);
 
 export const workspaceProviderKeys = pgTable("workspace_provider_keys", {

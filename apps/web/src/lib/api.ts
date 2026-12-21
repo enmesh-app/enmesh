@@ -86,7 +86,7 @@ export class ApiError extends Error {
   }
 }
 
-async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (activeOrgId && !headers.has("X-Enmesh-Org-Id")) {
     headers.set("X-Enmesh-Org-Id", activeOrgId);

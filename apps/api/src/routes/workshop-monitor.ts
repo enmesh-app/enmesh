@@ -14,6 +14,7 @@ import {
 } from "../db/index.js";
 import { clearDispatch } from "./dispatch.js";
 import { canManage } from "./printers.js";
+import { workshopAlerts } from "./workshop-alerts.js";
 
 // A requeue creates another attempt with the same build and plate. Read the latest
 // attempt rather than multiplying the rows on the queue or matching by filename.
@@ -59,6 +60,8 @@ workshopMonitor.use("*", requireAuth, bodyLimit({ maxSize: 64_000 }), async (c, 
   }
   await next();
 });
+
+workshopMonitor.route("/", workshopAlerts);
 
 workshopMonitor.get("/", async c => {
   const principal = c.get("principal");
@@ -137,6 +140,15 @@ workshopMonitor.get("/printers/:id/jobs", async c => {
       (${jobs.observedLive} AND ${jobs.state} IN ('complete','cancelled','error')))) DESC`, desc(jobs.startedAt), desc(jobs.id))
     .limit(31).offset(input.data.offset));
   return c.json({ items: rows.slice(0, 30).map(serialize), hasMore: rows.length > 30 });
+});
+
+workshopMonitor.get("/printers/:id/jobs/:jobId", async c => {
+  const { orgId } = c.get("principal");
+  const ids = z.object({ id: z.uuid(), jobId: z.uuid() }).safeParse(c.req.param());
+  if (!ids.success) return c.json({ error: "Invalid print." }, 400);
+  const [job] = await withOrgTx(orgId, tx => tx.select(jobFields).from(jobs)
+    .where(and(eq(jobs.orgId, orgId), eq(jobs.printerId, ids.data.id), eq(jobs.id, ids.data.jobId))));
+  return job ? c.json(serialize(job)) : c.json({ error: "Print not found." }, 404);
 });
 
 // Only a maker's explicit choice can change the queue. Lock the observation
