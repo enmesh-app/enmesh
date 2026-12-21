@@ -51,6 +51,50 @@ describe("plate timeline estimates", () => {
       .toEqual([{ start: now, finish: now + 10 * minute }]);
   });
 
+  it("finds a prerequisite listed later on another printer", () => {
+    const rows = [
+      record("dependent", "qb", printerB, { prerequisite: "qa" }),
+      record("first", "qa", printerA),
+      record("second", "qa", printerA),
+    ];
+    expect(estimatePlates(rows, [queued("qa"), queued("qb")], now)).toEqual([
+      { start: now + 20 * minute, finish: now + 30 * minute },
+      { start: now, finish: now + 10 * minute },
+      { start: now + 10 * minute, finish: now + 20 * minute },
+    ]);
+  });
+
+  it("leaves cyclic and reversed same-printer dependencies unestimated", () => {
+    const cycle = [
+      record("a", "qa", printerA, { prerequisite: "qb" }),
+      record("b", "qb", printerB, { prerequisite: "qa" }),
+    ];
+    expect(estimatePlates(cycle, [queued("qa"), queued("qb")], now))
+      .toEqual([{ reason: "Waiting for prerequisite" }, { reason: "Waiting for prerequisite" }]);
+    const reversed = [
+      record("dependent", "qb", printerA, { prerequisite: "qa" }),
+      record("prerequisite", "qa", printerA),
+    ];
+    expect(estimatePlates(reversed, [queued("qa"), queued("qb")], now)[0])
+      .toEqual({ reason: "Waiting for prerequisite" });
+  });
+
+  it("does not estimate other plates around a live print that needs review", () => {
+    const rows = [
+      record("queued-first", "qa", printerA),
+      record("live", "qb", printerA, {}, false, ["Status is stale"]),
+      record("queued-after", "qc", printerA),
+      record("other-printer", "qd", printerB),
+    ];
+    expect(estimatePlates(rows, [queued("qa"), queued("qb", 1, 0, "printing"),
+      queued("qc"), queued("qd")], now)).toEqual([
+      { reason: "Earlier finish unknown" },
+      { reason: "Printing · finish unknown" },
+      { reason: "Earlier finish unknown" },
+      { start: now, finish: now + 10 * minute },
+    ]);
+  });
+
   it("respects a planned window and reports a window that cannot be met", () => {
     const after = new Date(now + 15 * minute).toISOString();
     const before = new Date(now + 25 * minute).toISOString();
@@ -80,6 +124,6 @@ describe("plate timeline estimates", () => {
       record("live", "qd", printerB)];
     expect(estimatePlates(rows, [queued("qa"), queued("qb"), queued("qc"), queued("qd", 1, 0, "printing")], now))
       .toEqual([{ reason: "Add duration" }, { reason: "Earlier finish unknown" },
-        { start: now, finish: now + 10 * minute }, { reason: "Printing · finish unknown" }]);
+        { reason: "Earlier finish unknown" }, { reason: "Printing · finish unknown" }]);
   });
 });

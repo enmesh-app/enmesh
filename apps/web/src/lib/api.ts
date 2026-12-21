@@ -1,5 +1,5 @@
 import type {
-  PlateBoard, PlatePlan, PlateSuccess, PlateEvidence, PlateSetup,
+  PlateBoard, PlatePlan, PlateSuccess, LayoutMatch, PlateEvidence, PlateSetup,
   EditPrinters, WorkshopJob, WorkshopBuild, WorkshopPreferences, WorkshopSnapshot, ReviewPrinterJob,
   HardwareChange, HardwareDirectory, InventoryKind,
   RelinkChoice, RelinkHistory, RelinkMapping, RelinkPage,
@@ -553,8 +553,8 @@ export const api = {
   plateBoard: () => apiFetch<PlateBoard>("/api/v1/plate-plans"),
   lastPlate: (sourceId: string, index: number) =>
     apiFetch<{ last: PlateSuccess | null }>(`/api/v1/plate-plans/last/${sourceId}/${index}`),
-  savePlate: (queueId: string, version: string | null, plan: PlatePlan, review: PlateEvidence | null) =>
-    apiFetch("/api/v1/plate-plans", { method: "PUT", body: JSON.stringify({ queueId, version, plan, review }) }),
+  savePlate: (queueId: string, version: string | null, plan: PlatePlan, review: PlateEvidence | null, layoutMatch?: LayoutMatch) =>
+    apiFetch("/api/v1/plate-plans", { method: "PUT", body: JSON.stringify({ queueId, version, plan, review, layoutMatch }) }),
   changePlate: (id: string, version: string, action: "up" | "down" | "hold" | "resume" | "delete") =>
     apiFetch("/api/v1/plate-plans/order", { method: "POST", body: JSON.stringify({ id, version, action }) }),
   platePreset: (name: string, setup: PlateSetup | null) =>

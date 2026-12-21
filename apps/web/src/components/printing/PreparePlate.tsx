@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input } from "@enmesh/ui";
 import {
-  isGcodeFile, isSliceSource, plateChoices, plateEvidence, plateSetup, layoutWarnings,
+  isGcodeFile, isSliceSource, plateChoices, plateEvidence, plateSetup, layoutMatch, layoutWarnings,
   type PlateBoard, type PlatePlan, type PlateRecord, type SlicerId, type WorkshopPrinter,
 } from "@enmesh/shared";
 import { api, type FileEntryDto, type FilamentDto, type PlateFilamentDto, type QueueItemDto } from "../../lib/api.js";
@@ -117,6 +117,7 @@ function PlateEditor({ file, files, plateIndex, stock, mapped, record, item, org
   const [returned, setReturned] = useState<FileEntryDto>();
   const [name, setName] = useState("");
   const [tab, setTab] = useState("Setup");
+  const [matched, setMatched] = useState(false);
   const [ack, setAck] = useState(false);
   const [presetMessage, setPresetMessage] = useState("");
   const local = files.find(f => f.id === draft.sliceId) ?? (returned?.id === draft.sliceId ? returned : undefined);
@@ -136,7 +137,7 @@ function PlateEditor({ file, files, plateIndex, stock, mapped, record, item, org
   const [confirmedAt, setConfirmedAt] = useState("");
   const update = (patch: Partial<PlatePlan>) => {
     setDraft(current => ({ ...current, ...patch }));
-    markDirty(); setAck(false);
+    markDirty(); setAck(false); setMatched(false);
   };
   const invalidate = () => client.invalidateQueries({ queryKey: ["plate-plans", orgId] });
   const preset = useMutation({
@@ -150,7 +151,8 @@ function PlateEditor({ file, files, plateIndex, stock, mapped, record, item, org
       const info = draft.slicePlate !== null ? plates?.[draft.slicePlate] : plates?.length === 1 ? plates[0] : undefined;
       const plan = { ...draft, grams: draft.grams ?? info?.filamentGrams ?? null,
         minutes: draft.minutes ?? (info?.printTimeSeconds ? Math.ceil(info.printTimeSeconds / 60) : null) };
-      return api.savePlate(item.id, original?.version ?? null, plan, review ? evidence : null);
+      return api.savePlate(item.id, original?.version ?? null, plan, review ? evidence : null,
+        review && draft.layout && matched ? layoutMatch(draft) : undefined);
     },
     onSuccess: async () => { await invalidate(); close(); },
     onSettled: () => setSaving(false),
@@ -213,7 +215,8 @@ function PlateEditor({ file, files, plateIndex, stock, mapped, record, item, org
       You edited the layout. Use the separate STL from Layout to slice those edits. The source link opens the original.
     </p>}
     {tab === "Slice" && <PlateSlice orgId={orgId} studio={studio} file={file} slice={slice} files={files}
-      modelSetId={item.modelSetId ?? item.build?.modelSetId ?? null} plan={draft} last={last} onChange={update} onSlice={chooseSlice} />}
+      modelSetId={draft.layout || isGcodeFile(file) ? null : item.modelSetId ?? item.build?.modelSetId ?? null}
+      plan={draft} last={last} onChange={update} onSlice={chooseSlice} />}
     {tab === "Timing" && <div className="space-y-3">
       <p>{item.quantity} planned · A start window only affects estimates. It cannot start the printer.</p>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -233,6 +236,10 @@ function PlateEditor({ file, files, plateIndex, stock, mapped, record, item, org
       {missingSlot && <p role="alert">Choose a replacement spool in Setup or remove its slot.</p>}
       <p className="text-xs text-muted-foreground">{[machine?.profile.nickname || machine?.name || "No printer", draft.nozzle, draft.material,
         slice?.filename ?? "No slice", draft.minutes && draft.minutes + " min"].filter(Boolean).join(" · ")}</p>
+      {canReview && draft.layout && <label className="flex items-start gap-2 text-xs">
+        <input type="checkbox" checked={matched} onChange={e => setMatched(e.target.checked)} />
+        I verified that this G-code matches my edited layout ({draft.layout.items.length} {draft.layout.items.length === 1 ? "part" : "parts"}).
+      </label>}
       {canReview ? <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={ack && confirmedAt === ackKey}
         onChange={e => { setAck(e.target.checked); setConfirmedAt(ackKey); }} />
         I checked this slice, setup and loaded material. I reviewed the warnings and unknowns.</label>
@@ -240,7 +247,7 @@ function PlateEditor({ file, files, plateIndex, stock, mapped, record, item, org
       {save.error && <p role="alert" className="text-destructive">{save.error.message}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button size="sm" variant="outline" disabled={changed || sourceChanged || sliceChanged || save.isPending} onClick={() => save.mutate(false)}>Save draft</Button>
-        <Button size="sm" disabled={changed || sourceChanged || sliceChanged || !canReview || !ack || confirmedAt !== ackKey || save.isPending}
+        <Button size="sm" disabled={changed || sourceChanged || sliceChanged || !canReview || (!!draft.layout && !matched) || !ack || confirmedAt !== ackKey || save.isPending}
           onClick={() => save.mutate(true)}>Save review</Button>
       </div>
     </div>

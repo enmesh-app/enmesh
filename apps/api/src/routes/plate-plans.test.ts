@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { plateEvidence, type PlatePlan } from "@enmesh/shared";
+import { layoutMatch, plateEvidence, type PlatePlan } from "@enmesh/shared";
 import { createApp } from "../app.js";
 import { config } from "../config.js";
 import { db, memberships, organizations, pool, users, withOrgTx } from "../db/index.js";
@@ -108,6 +108,23 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("plate plan isolati
     const rows = (await board()).items;
     expect(rows[0]!.reasons).toContain("Printer nozzle changed.");
     expect(rows[1]!.reasons).toContain("Spool missing from slot 1.");
+  });
+
+  it("requires a new layout check for each edited plate and returned slice", async () => {
+    const row = (await board()).items.find(r => r.queueId === queueA)!;
+    const layout = { items: [{ id: randomUUID(), sourceIndex: 0, name: "Base", dimensions: { x: 10, y: 20, z: 3 },
+      x: 30, y: 30, scale: 1, rotationDegrees: 0 }] };
+    const edited = { ...row.plan, layout };
+    const payload = { queueId: queueA, version: row.version, plan: edited, review: evidence(edited) };
+    const match = layoutMatch(edited);
+    for (const proof of [undefined, { ...match, slicePlate: 1 }, { ...match, sliceSha256: hash },
+      { ...match, layout: { items: [{ ...layout.items[0]!, scale: 2 }] } }]) {
+      expect((await request("", { ...payload, layoutMatch: proof }, "PUT")).status).toBe(409);
+    }
+    expect((await request("", { ...payload, layoutMatch: match }, "PUT")).status).toBe(200);
+    const saved = (await board()).items.find(r => r.queueId === queueA)!;
+    expect(saved.reviewed).toBe(true);
+    expect((await request("", { ...payload, version: saved.version, review: null }, "PUT")).status).toBe(200);
   });
 
   it("rejects stale versions and foreign workspace access", async () => {

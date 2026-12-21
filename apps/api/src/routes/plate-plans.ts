@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import {
-  ChangeOrderSchema, PresetSchema, SavePlateSchema, inventoryKinds, isGcodeFile, isSliceSource, plateChoices, plateEvidence,
+  ChangeOrderSchema, PresetSchema, SavePlateSchema, inventoryKinds, isGcodeFile, isSliceSource, plateChoices, plateEvidence, layoutMatch,
   type PlateBoard, type PlateEvidence, type PlatePlan, type PlateRecord, type PlateSetup, type PlateSuccess,
 } from "@enmesh/shared";
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
@@ -18,7 +18,7 @@ import { availableBytes } from "./file-visibility.js";
 type Tx = Parameters<Parameters<typeof withOrgTx>[1]>[0];
 type Candidate = { plan: PlatePlan; queueId: string; evidence: PlateEvidence | null };
 export const plateRoutes = new Hono<{ Variables: AppVariables }>();
-plateRoutes.use("*", requireAuth, bodyLimit({ maxSize: 192_000 }), async (c, next) => {
+plateRoutes.use("*", requireAuth, bodyLimit({ maxSize: 384_000 }), async (c, next) => {
   c.header("Cache-Control", "private, no-store");
   const user = c.get("principal");
   if (user.authMethod === "api_key" && !hasRequiredScopes(user, ["read", "write"], "any")) {
@@ -157,6 +157,9 @@ plateRoutes.put("/", async c => {
     if (reasons.length) return reasons.join(" ");
     if (review && (!plan.printerId || !plan.sourceSha256 || !plan.sliceId || !plan.sliceSha256)) {
       return "Choose a printer and wait for both files to finish indexing before review.";
+    }
+    if (review && plan.layout && !isDeepStrictEqual(input.data.layoutMatch, layoutMatch(plan))) {
+      return "Check that the returned G-code matches this edited layout and plate.";
     }
     if (review && !isDeepStrictEqual(current, review)) return "The setup changed. Refresh and check it again.";
     const data = { plan, evidence: review, version: randomUUID() };

@@ -12,9 +12,18 @@ export const PlateSetupSchema = z.strictObject({
   slots: z.array(z.strictObject({ slot: z.int().min(0).max(999), filamentId: z.uuid() })).max(64)
     .refine(slots => new Set(slots.map(s => s.slot)).size === slots.length),
 });
-export const PlatePlanSchema = PlateSetupSchema.extend({
+const LayoutMatchSchema = z.strictObject({
   sourceId: z.uuid(), sourceSha256: digest, plateIndex: z.int().min(0).max(100_000),
   sliceId: z.uuid().nullable(), sliceSha256: digest, slicePlate: z.int().min(0).max(100_000).nullable(), layout: PlateLayoutSchema.nullable(),
+});
+export type LayoutMatch = z.infer<typeof LayoutMatchSchema>;
+
+export function layoutMatch({ sourceId, sourceSha256, plateIndex, sliceId, sliceSha256, slicePlate, layout }: LayoutMatch): LayoutMatch {
+  return { sourceId, sourceSha256, plateIndex, sliceId, sliceSha256, slicePlate, layout };
+}
+
+export const PlatePlanSchema = PlateSetupSchema.extend({
+  ...LayoutMatchSchema.shape,
   minutes: z.number().positive().max(525_600).nullable(), grams: amount,
   hold: z.boolean(), startAfter: z.iso.datetime().nullable(), startBefore: z.iso.datetime().nullable(),
   prerequisite: z.uuid().nullable(),
@@ -45,6 +54,7 @@ export type PlatePreset = { name: string; setup: PlateSetup };
 export type PlateBoard = { items: PlateRecord[]; presets: PlatePreset[] };
 
 export const SavePlateSchema = z.strictObject({
+  layoutMatch: LayoutMatchSchema.optional(),
   queueId: z.uuid(), version: z.uuid().nullable(), plan: PlatePlanSchema, review: PlateEvidenceSchema.nullable(),
 });
 export const ChangeOrderSchema = z.strictObject({

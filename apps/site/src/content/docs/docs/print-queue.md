@@ -119,6 +119,8 @@ In **Slice**, choose your slicer or open Studio.
 Studio opens separately. To bring the source into Studio, download it.
 You can open a supported project in a desktop slicer or download a copy.
 After slicing, upload the returned G-code and choose the matching plate.
+If you edited the layout, compare the parts and their positions with the preview.
+Check that the G-code matches the edited layout. Hub cannot check that match for an external slicer.
 Review its layers, time, material estimate, cost, and changes from the last successful run.
 Wait for Hub to finish reading the G-code before you save a review.
 To return later, use **Save draft**. After checking the slice, printer, and loaded material, use **Save review**.
