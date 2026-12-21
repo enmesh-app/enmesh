@@ -1,4 +1,5 @@
 import zlib from "node:zlib";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { openArchiveMemberFromBuffer, sanitizeArchiveInnerPath } from "./index.js";
 
@@ -43,6 +44,41 @@ async function readStreamToString(stream: NodeJS.ReadableStream): Promise<string
 }
 
 describe("openArchiveMemberFromBuffer", () => {
+  it("reads libarchive's compressed RAR5 fixture when the helper is enabled", async () => {
+    const rar = readFileSync(new URL("../../../../tests/fixtures/libarchive-rar5-compressed.rar", import.meta.url));
+    const previous = process.env.ENMESH_EXTERNAL_ARCHIVES;
+    try {
+      delete process.env.ENMESH_EXTERNAL_ARCHIVES;
+      await expect(openArchiveMemberFromBuffer("sample.rar", rar, "test.bin")).rejects.toThrow(/disabled/);
+      if (process.env.ENMESH_TEST_EXTERNAL_ARCHIVES === "1") {
+        process.env.ENMESH_EXTERNAL_ARCHIVES = "1";
+        const member = await openArchiveMemberFromBuffer("sample.rar", rar, "test.bin");
+        const chunks: Buffer[] = [];
+        for await (const chunk of member) chunks.push(Buffer.from(chunk));
+        expect(Buffer.concat(chunks)).toHaveLength(1200);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.ENMESH_EXTERNAL_ARCHIVES;
+      else process.env.ENMESH_EXTERNAL_ARCHIVES = previous;
+    }
+  });
+  it("keeps external archives opt-in and rejects a disguised ZIP even when enabled", async () => {
+    // Genuine 7z archive with one model.stl member containing "fixture".
+    const sevenZip = Buffer.from("N3q8ryccAAMEgHZ8EQAAAAAAAABqAAAAAAAAABdYXB8AMxpLeBPqtRo2oF///kXgAAEEBgABCREABwsBAAEjAwEBBV0AAIAADAcACAoB7kDlBQAABQERFQBtAG8AZABlAGwALgBzAHQAbAAAABQKAQC5eGKua5HdARIKAQC5eGKua5HdARMKAQAzkGOua5HdARUGAQAggKSBAAA=", "base64");
+    const previous = process.env.ENMESH_EXTERNAL_ARCHIVES;
+    try {
+      delete process.env.ENMESH_EXTERNAL_ARCHIVES;
+      await expect(openArchiveMemberFromBuffer("pack.7z", sevenZip, "model.stl")).rejects.toThrow(/disabled/);
+      process.env.ENMESH_EXTERNAL_ARCHIVES = "1";
+      await expect(openArchiveMemberFromBuffer("pack.rar", sevenZip, "model.stl")).rejects.toThrow(/contents do not match/);
+      await expect(openArchiveMemberFromBuffer("pack.7z", Buffer.from("PK\\x03\\x04"), "model.stl")).rejects.toThrow(/contents do not match/);
+      const member = await openArchiveMemberFromBuffer("pack.7z", sevenZip, "model.stl");
+      expect(await readStreamToString(member)).toBe("fixture");
+    } finally {
+      if (previous === undefined) delete process.env.ENMESH_EXTERNAL_ARCHIVES;
+      else process.env.ENMESH_EXTERNAL_ARCHIVES = previous;
+    }
+  });
   it("extracts a member from TAR and TAR.GZ archives", async () => {
     const payload = "solid box\nendsolid box\n";
     const tarBytes = buildUstarArchive([

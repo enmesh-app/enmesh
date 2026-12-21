@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   docker-build:
-    name: Validate ${{ matrix.name }} Dockerfile
+    name: Validate ${{ matrix.name }} (${{ matrix.variant }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -33,8 +33,20 @@ jobs:
         include:
           - name: enmesh-app
             dockerfile: deploy/Dockerfile.app
+            variant: default
+            helpers: "0"
           - name: enmesh-geometry-worker
             dockerfile: deploy/Dockerfile.worker
+            variant: default
+            helpers: "0"
+          - name: enmesh-app
+            dockerfile: deploy/Dockerfile.app
+            variant: external-archives
+            helpers: "1"
+          - name: enmesh-geometry-worker
+            dockerfile: deploy/Dockerfile.worker
+            variant: external-archives
+            helpers: "1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -47,14 +59,24 @@ jobs:
         with:
           context: .
           file: ${{ matrix.dockerfile }}
+          build-args: ENMESH_EXTERNAL_ARCHIVE_HELPERS=${{ matrix.helpers }}
           push: false
           load: true
-          tags: ghcr.io/enmesh-app/${{ matrix.name }}:0.0.0
-          cache-from: type=gha,scope=docker-${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=docker-${{ matrix.name }}
+          tags: ghcr.io/enmesh-app/${{ matrix.name }}:0.0.0-${{ matrix.variant }}
+          cache-from: type=gha,scope=docker-${{ matrix.name }}-${{ matrix.variant }}
+          cache-to: type=gha,mode=max,scope=docker-${{ matrix.name }}-${{ matrix.variant }}
 
       - name: Test the Compose archive with this image
+        if: matrix.variant == 'default'
         run: |
+          docker tag ghcr.io/enmesh-app/${{ matrix.name }}:0.0.0-default ghcr.io/enmesh-app/${{ matrix.name }}:0.0.0
           python3 deploy/package-compose.py v0.0.0 v0.0.1
           sha256sum -c Enmesh-Compose.sha256
           bash deploy/test-compose.sh "${{ matrix.name }}"
+
+      - name: Test optional archive helpers
+        if: matrix.variant == 'external-archives'
+        run: |
+          docker run --rm --network none -e ENMESH_EXTERNAL_ARCHIVES=1 \
+            --entrypoint sh ghcr.io/enmesh-app/${{ matrix.name }}:0.0.0-external-archives \
+            -ec 'command -v bsdtar; command -v 7z; enmesh-geometry-worker self-test; if command -v node; then node apps/api/scripts/verify-runtime.mjs --external; fi'

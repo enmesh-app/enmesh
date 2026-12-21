@@ -276,6 +276,10 @@ fn push_rar5_vint(out: &mut Vec<u8>, mut val: u64) {
 }
 
 fn build_rar5_stored_fixture(files: &[(&str, &[u8])]) -> Vec<u8> {
+    build_rar5_fixture(files, false)
+}
+
+fn build_rar5_fixture(files: &[(&str, &[u8])], compressed: bool) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(b"Rar!\x1a\x07\x01\x00");
     // Main archive header (type 1, flags 0, archive_flags 0)
@@ -295,7 +299,7 @@ fn build_rar5_stored_fixture(files: &[(&str, &[u8])]) -> Vec<u8> {
         push_rar5_vint(&mut body, 0); // file_flags (regular file)
         push_rar5_vint(&mut body, data.len() as u64); // unpacked_size
         push_rar5_vint(&mut body, 0); // attributes
-        push_rar5_vint(&mut body, 0); // comp_info (method=0 stored)
+        push_rar5_vint(&mut body, if compressed { 1 << 7 } else { 0 }); // method
         push_rar5_vint(&mut body, 0); // host_os
         push_rar5_vint(&mut body, name.len() as u64);
         body.extend_from_slice(name.as_bytes());
@@ -335,6 +339,45 @@ fn inspects_and_reads_rar5_archive_in_place() {
         read_rar_member(&tmp_path, "parts/bracket.stl").expect("read rar5 stored member");
     let _ = std::fs::remove_file(&tmp_path);
     assert_eq!(extracted, stl);
+}
+
+#[test]
+fn compressed_rar_uses_an_explicit_helper_opt_in() {
+    assert!(!super::archive::external_archive_enabled(None));
+    assert!(!super::archive::external_archive_enabled(Some("true")));
+    assert!(super::archive::external_archive_enabled(Some("1")));
+
+    let rar = build_rar5_fixture(&[("part.stl", b"compressed")], true);
+    let members = inspect_rar_bytes(&rar).expect("inspect compressed rar");
+    assert_eq!(members[0].inner_path, "part.stl");
+    let path = std::env::temp_dir().join(format!("enmesh-test-{}.rar", uuid::Uuid::new_v4()));
+    std::fs::write(&path, rar).expect("write test archive");
+    if std::env::var("ENMESH_EXTERNAL_ARCHIVES").as_deref() != Ok("1") {
+        let err = read_rar_member(&path, "part.stl").unwrap_err().to_string();
+        assert!(err.contains("ENMESH_EXTERNAL_ARCHIVES=1"), "{err}");
+    }
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn compressed_rar_helper_reads_a_test_only_model_member() {
+    let rar = include_bytes!("../../../tests/fixtures/libarchive-rar5-compressed-model.rar");
+    let entries = inspect_rar_bytes(rar).expect("inspect compressed RAR5");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].inner_path, "test.stl");
+    let path =
+        std::env::temp_dir().join(format!("enmesh-rar-fixture-{}.rar", uuid::Uuid::new_v4()));
+    std::fs::write(&path, rar).expect("write test archive");
+    let result = read_rar_member(&path, "test.stl");
+    std::fs::remove_file(path).expect("remove test archive");
+    if std::env::var("ENMESH_EXTERNAL_ARCHIVES").as_deref() == Ok("1") {
+        assert_eq!(result.expect("extract compressed RAR5").len(), 1200);
+    } else {
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("ENMESH_EXTERNAL_ARCHIVES=1"));
+    }
 }
 
 #[test]
