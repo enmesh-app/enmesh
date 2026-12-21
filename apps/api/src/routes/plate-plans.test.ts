@@ -110,6 +110,16 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("plate plan isolati
     expect(rows[1]!.reasons).toContain("Spool missing from slot 1.");
   });
 
+  it("keeps shopping notes independent and requests a fresh review after a physical move", async () => {
+    await withOrgTx(org, tx => tx.execute(sql`UPDATE filaments SET shopping=true, stock_version=gen_random_uuid()
+      WHERE org_id=${org} AND id=${spoolA}`));
+    expect((await board()).items.map(r => r.reviewed)).toEqual([true, true]);
+    await withOrgTx(org, tx => tx.execute(sql`UPDATE filaments SET storage='Dry box' WHERE org_id=${org} AND id=${spoolA}`));
+    const rows = (await board()).items;
+    expect(rows.map(r => r.reviewed)).toEqual([false, true]);
+    expect(rows[0]!.reasons).toContain("Stock changed for slot 1.");
+  });
+
   it("requires a new layout check for each edited plate and returned slice", async () => {
     const row = (await board()).items.find(r => r.queueId === queueA)!;
     const layout = { items: [{ id: randomUUID(), sourceIndex: 0, name: "Base", dimensions: { x: 10, y: 20, z: 3 },

@@ -140,7 +140,7 @@ function PlateEditor({ file, files, plateIndex, stock, mapped, record, item, org
     setDraft(current => ({ ...current, ...patch }));
     markDirty(); setAck(false); setMatched(false);
   };
-  const invalidate = () => client.invalidateQueries({ queryKey: ["plate-plans", orgId] });
+  const invalidate = () => Promise.all(["plate-plans", "filaments"].map(key => client.invalidateQueries({ queryKey: [key, orgId] })));
   const preset = useMutation({
     mutationFn: (remove: boolean) => api.platePreset(name.trim(), remove ? null : plateSetup(draft)),
     onSuccess: async (_, remove) => { await invalidate(); setPresetMessage(remove ? "Preset removed." : "Preset saved."); },
@@ -208,7 +208,8 @@ function PlateEditor({ file, files, plateIndex, stock, mapped, record, item, org
           <p role="status">{preset.error?.message ?? presetMessage}</p>
         </details>
       </div>
-      <PlateMatch file={file} slice={slice} plan={draft} printers={printers} filaments={stock} last={last} onChange={update} />
+      <PlateMatch file={file} slice={slice} plan={draft} printers={printers} filaments={stock} last={last}
+        queueId={item.id} copies={Math.max(1, item.quantity - item.completedCount)} onChange={update} />
     </>}
     {tab === "Layout" && <PlateLayoutEditor file={file} plan={draft} bed={bed}
       onChange={patch => update({ ...patch, sliceId: null, sliceSha256: null, slicePlate: null, minutes: null, grams: null })} />}

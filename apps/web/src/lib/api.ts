@@ -18,7 +18,7 @@ import type {
   PrinterSummary,
   CreatePrintQueueItem,
   CreatePrintRun,
-  FilamentInput,
+  FilamentInput, MoveSpool, UpdateFilament, SpoolLocation, StockReservation,
   PrintBatchInput,
   PrintQueueStatus,
   PrintStats,
@@ -275,6 +275,11 @@ export type PrintTarget = { fileEntryId: string; modelSetId?: never } |
   { modelSetId: string; fileEntryId?: never };
 export interface PrintBatchDto { id: string; name: string }
 export interface FilamentDto extends Omit<FilamentInput, "remainingGrams"> {
+  stockVersion?: string;
+  location?: SpoolLocation | null;
+  printerName?: string | null;
+  stale?: boolean;
+  reservations?: StockReservation[];
   inventoryProvider?: InventoryKind | null;
   spoolmanId?: number | null;
   spoolmanMissing?: boolean;
@@ -588,7 +593,8 @@ export const api = {
   deletePrintBatch: (id: string) => workshopWrite(`print-batches/${id}`, "DELETE"),
   listFilaments: () => apiFetch<{ items: FilamentDto[] }>("/api/v1/filaments"),
   createFilament: (input: FilamentInput) => workshopWrite("filaments", "POST", input),
-  updateFilament: (id: string, input: FilamentInput) => workshopWrite(`filaments/${id}`, "PATCH", input),
+  updateFilament: (id: string, input: UpdateFilament) => workshopWrite(`filaments/${id}`, "PATCH", input),
+  moveSpool: (id: string, input: MoveSpool) => workshopWrite(`filaments/${id}/move`, "POST", input),
   deleteFilament: (id: string) => workshopWrite(`filaments/${id}`, "DELETE"),
   listPlateFilaments: (fileId: string) =>
     apiFetch<{ items: PlateFilamentDto[] }>(`/api/v1/plate-filaments/${fileId}`),

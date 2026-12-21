@@ -6,6 +6,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import {
   ChangeOrderSchema, PresetSchema, SavePlateSchema, inventoryKinds, isGcodeFile, isSliceSource, plateChoices, plateEvidence, layoutMatch,
+  materialReadiness,
   type PlateBoard, type PlateEvidence, type PlatePlan, type PlateRecord, type PlateSetup, type PlateSuccess,
 } from "@enmesh/shared";
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
@@ -14,6 +15,8 @@ import {
   printerJobs as jobs, printQueueItems as queue, withOrgTx, workspacePrinters as printers,
 } from "../db/index.js";
 import { availableBytes } from "./file-visibility.js";
+import { stockRows } from "./filament-stock.js";
+import { getReservations } from "./reservations.js";
 
 type Tx = Parameters<Parameters<typeof withOrgTx>[1]>[0];
 type Candidate = { plan: PlatePlan; queueId: string; evidence: PlateEvidence | null };
@@ -43,7 +46,7 @@ export async function inspectPlateInputs(tx: Tx, orgId: string, rows: Candidate[
   }).from(files).where(and(eq(files.orgId, orgId), inArray(files.id, ids), availableBytes()));
   const byId = new Map(sources.map(f => [f.id, f]));
   const queueIds = rows.flatMap(r => r.plan.prerequisite ? [r.queueId, r.plan.prerequisite] : [r.queueId]);
-  const items = await tx.select({ id: queue.id, fileEntryId: queue.fileEntryId, quantity: queue.quantity,
+  const items = await tx.select({ id: queue.id, fileEntryId: queue.fileEntryId, quantity: queue.quantity, completed: queue.completedCount,
     modelSetId: queue.modelSetId, filamentId: queue.filamentId }).from(queue)
     .where(and(eq(queue.orgId, orgId), inArray(queue.id, [...new Set(queueIds)])));
   const byQueue = new Map(items.map(q => [q.id, q]));
@@ -55,8 +58,8 @@ export async function inspectPlateInputs(tx: Tx, orgId: string, rows: Candidate[
   const machines = await tx.select({ id: printers.id, profile: printers.workshop }).from(printers)
     .where(and(eq(printers.orgId, orgId), eq(printers.disconnected, false), notInArray(printers.kind, [...inventoryKinds]),
       inArray(printers.id, rows.flatMap(r => r.plan.printerId ? [r.plan.printerId] : []))));
-  const stock = await tx.select().from(filaments).where(and(eq(filaments.orgId, orgId),
-    inArray(filaments.id, [...new Set(rows.flatMap(r => r.plan.slots.map(s => s.filamentId)))])));
+  const reservations = await getReservations(tx, orgId);
+  const stock = (await stockRows(tx, orgId)).map(s => ({ ...s, reservations: reservations.get(s.id) ?? [] }));
   return ({ queueId, plan, evidence }: Candidate) => {
     const reasons: string[] = [];
     const source = byId.get(plan.sourceId);
@@ -76,6 +79,18 @@ export async function inspectPlateInputs(tx: Tx, orgId: string, rows: Candidate[
     if (plan.prerequisite && (!byQueue.has(plan.prerequisite) || plan.prerequisite === queueId)) reasons.push("Choose another prerequisite.");
     const current = item && plateEvidence(plan, item, machines, stock);
     if (current) {
+      const effective = !plan.slots.length && item.filamentId ? { ...plan,
+        slots: [{ slot: 0, filamentId: item.filamentId, grams: plan.grams }] } : plan;
+      const checks = materialReadiness(effective, stock, queueId, Math.max(1, item.quantity - item.completed));
+      // Keep manual confirmation available when the workshop has no slot or scale data.
+      if (evidence) for (const check of checks) {
+        if (check.status === "short" || check.status === "stale") reasons.push(`Slot ${check.slot + 1}: ${check.detail}`);
+      }
+      if (!plan.slots.length && item.filamentId) {
+        const fallback = current.spools[0];
+        if (!fallback || fallback.spoolmanMissing) reasons.push("Queue spool is unavailable.");
+        else if (evidence && !isDeepStrictEqual(fallback, evidence.spools[0])) reasons.push("Queue spool changed.");
+      }
       if (plan.printerId && !current.profile) reasons.push("Printer unavailable.");
       if (["repair", "off", "stored"].includes(current.profile?.mode ?? "")) reasons.push("Choose an available printer.");
       for (const slot of plan.slots) {

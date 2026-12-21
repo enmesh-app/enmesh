@@ -1,15 +1,15 @@
 import { useMemo, useState } from "react";
 import { Button, Input } from "@enmesh/ui";
-import { layoutSize, printerFit, type PlatePlan, type PlateSuccess, type WorkshopPrinter } from "@enmesh/shared";
+import { layoutSize, materialReadiness, printerFit, type PlatePlan, type PlateSuccess, type WorkshopPrinter } from "@enmesh/shared";
 import type { FileEntryDto, FilamentDto } from "../../lib/api.js";
 import { PrintSelect } from "./PrintControls.js";
 
 const printerName = (printer: WorkshopPrinter) => printer.profile.nickname
   ? `${printer.profile.nickname} (${printer.name})` : printer.name;
 const verdictOrder = { fits: 0, unknown: 1, change: 2, excluded: 3 };
-export function PlateMatch({ file, slice, plan, printers, filaments, last, onChange }: {
+export function PlateMatch({ file, slice, plan, printers, filaments, last, queueId, copies = 1, onChange }: {
   file: FileEntryDto; slice: FileEntryDto | null; plan: PlatePlan; printers: WorkshopPrinter[];
-  filaments: FilamentDto[]; last: PlateSuccess | null; onChange: (patch: Partial<PlatePlan>) => void;
+  filaments: FilamentDto[]; last: PlateSuccess | null; queueId?: string; copies?: number; onChange: (patch: Partial<PlatePlan>) => void;
 }) {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const source = slice ?? file;
@@ -27,11 +27,14 @@ export function PlateMatch({ file, slice, plan, printers, filaments, last, onCha
     }),
     reservedPrinterId: plan.printerId, last: last && { printerId: last.printerId, setup: last.setup },
   }), [size, source.format, printable, metadata, plan, filaments, last]);
-  const matches = printers.map(printer => ({ printer, fit: printerFit(printer, request) }))
+  const readiness = (printerId: string | null) => materialReadiness({ ...plan, printerId, grams: request.grams ?? null },
+    filaments, queueId, copies);
+  const matches = printers.map(printer => ({ printer, fit: printerFit(printer, { ...request, readiness: readiness(printer.id) }) }))
     .sort((a, b) => verdictOrder[a.fit.verdict] - verdictOrder[b.fit.verdict] || printerName(a.printer).localeCompare(printerName(b.printer)));
   const selected = matches.find(row => row.printer.id === plan.printerId);
   const preview = matches.find(row => row.printer.id === previewId) ?? selected ?? matches[0];
   const availableSpools = filaments.filter(spool => !spool.spoolmanMissing);
+  const stockCheck = readiness(plan.printerId);
   const hints = file.extractedMetaJson.filaments ?? [];
   const plateHint = file.extractedMetaJson.plates?.find(plate => plate.index === plan.plateIndex);
   const addSlot = (slot: number) => {
@@ -80,7 +83,21 @@ export function PlateMatch({ file, slice, plan, printers, filaments, last, onCha
         <div className="min-w-48 flex-1"><PrintSelect label={`Spool for slot ${slot + 1}`} value={availableSpools.some(spool => spool.id === filamentId) ? filamentId : ""}
           options={availableSpools.map(spool => ({ value: spool.id,
             label: `${spool.brand} ${spool.material} ${spool.colorName} · ${spool.remainingGrams ?? "unknown"} g recorded` }))}
-          onChange={id => onChange({ slots: plan.slots.map(row => row.slot === slot ? { slot, filamentId: id } : row) })} /></div>
+          onChange={id => onChange({ slots: plan.slots.map(row => row.slot === slot ? { ...row, filamentId: id } : row) })} /></div>
+        <label className="w-28 text-xs">Slot estimate (g)<Input type="number" min="0" step="any"
+          value={plan.slots.find(row => row.slot === slot)?.grams ?? ""} placeholder="Unknown"
+          onChange={event => onChange({ slots: plan.slots.map(row => row.slot === slot ?
+            { ...row, grams: event.target.value === "" ? null : Number(event.target.value) } : row) })} /></label>
+        <span className="basis-full text-xs text-muted-foreground">
+          {(() => { const spool = filaments.find(row => row.id === filamentId);
+            const check = stockCheck.find(row => row.slot === slot)!;
+            const color = plateHint?.filamentColors?.[slot];
+            const amount = (g: number | null) => g === null ? "Unknown" : Number(g.toFixed(3)) + " g";
+            return <>{check.detail} {amount(check.grams)} needed · {amount(check.available)} after other reservations.
+              {spool && plan.material && spool.material.toLowerCase() !== plan.material.toLowerCase() &&
+              " Material differs from the plate."}{spool && color && /^#[0-9a-f]{6}$/i.test(color) &&
+              color.toLowerCase() !== spool.colorHex.toLowerCase() && " Color differs from the file."}</>; })()}
+        </span>
         {!availableSpools.some(spool => spool.id === filamentId) && <span className="text-xs text-destructive">Selected spool unavailable. Choose another or remove this mapping.</span>}
         <Button size="sm" variant="ghost" onClick={() => onChange({ slots: plan.slots.filter(row => row.slot !== slot) })}>Remove slot {slot + 1}</Button>
       </div>)}

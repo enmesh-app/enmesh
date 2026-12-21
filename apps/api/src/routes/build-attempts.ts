@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -125,36 +126,66 @@ attemptRoutes.post("/:id/guide/:build/materials", async c => {
   if (!params.success || !body.success) return c.json({ error: "Review the spools, grams and prices." }, 400);
   const { orgId } = c.get("principal");
   const { id, build } = params.data;
-  const { attemptId, spools, currency } = body.data;
+  const { attemptId, spools, currency, deductStock = false, expectedRevision } = body.data;
   const where = and(group(orgId, id, build), eq(attempts.id, attemptId));
   const result = await withOrgTx(orgId, async tx => {
     const [row] = await tx.select().from(attempts).where(where).for("update");
     if (!row) return "missing";
     if (!hasOutcome(row)) return "pending";
-    // A retry of the same request must still work after a spool disappears.
-    if (row.materials) {
-      const saved = row.materials;
-      const same = saved.currency === currency && saved.spools.length === spools.length && spools.every((s, i) => {
-        const old = saved.spools[i]!;
-        return s.filamentId === old.filamentId && (s.filamentId !== null || s.name === old.name) &&
-          s.grams === old.grams && s.pricePerKg === old.pricePerKg;
-      });
-      return same ? row : "conflict";
-    }
-    const ids = spools.flatMap(s => s.filamentId ? [s.filamentId] : []);
+    const saved = row.materials;
+    // A retry of the exact saved request works after a spool disappears.
+    if (saved) {
+      const same = saved.currency === currency && !!saved.deductStock === deductStock &&
+        saved.spools.length === spools.length && spools.every((s, i) => {
+          const old = saved.spools[i]!;
+          return s.filamentId === old.filamentId && (s.filamentId !== null || s.name === old.name) &&
+            s.grams === old.grams && s.wasteGrams === old.wasteGrams && s.source === old.source &&
+            s.pricePerKg === old.pricePerKg;
+        });
+      if (same) return row;
+      if (expectedRevision === undefined || (saved.revision ?? null) !== expectedRevision) return "conflict";
+    } else if (expectedRevision !== undefined) return "conflict";
+    const ids = [...new Set([...spools.flatMap(s => s.filamentId ? [s.filamentId] : []),
+      ...(saved?.deductStock ? saved.spools.flatMap(s => s.filamentId ? [s.filamentId] : []) : [])])];
     const stock = ids.length ? await tx.select().from(filaments)
-      .where(and(eq(filaments.orgId, orgId), inArray(filaments.id, ids))) : [];
+      .where(and(eq(filaments.orgId, orgId), inArray(filaments.id, [...ids].sort()))).orderBy(filaments.id).for("update") : [];
     if (stock.length !== ids.length) return "missing";
-    const names = new Map(stock.map(s => [s.id, spoolLabel(s)]));
-    const materials = { currency, spools: spools.map(s => ({
-      ...s, name: s.filamentId ? names.get(s.filamentId)! : s.name!,
+    const byId = new Map(stock.map(s => [s.id, s]));
+    if (deductStock && spools.some(s => !s.filamentId || byId.get(s.filamentId)?.inventoryProvider ||
+      byId.get(s.filamentId)?.spoolmanId != null || byId.get(s.filamentId)?.spoolmanMissing ||
+      byId.get(s.filamentId)?.remainingGrams == null || s.grams == null)) return "stock";
+    if (saved?.deductStock && saved.spools.some(s => s.filamentId &&
+      (byId.get(s.filamentId)?.stockEpoch !== s.stockEpoch || byId.get(s.filamentId)?.inventoryProvider))) return "stock";
+    const before = new Map(saved?.deductStock ? saved.spools.filter(s => s.filamentId).map(s => [s.filamentId!, s.grams ?? 0]) : []);
+    if (deductStock || saved?.deductStock) {
+      if (saved?.deductStock && !deductStock) return "stock";
+      // A normal conflict response commits the transaction. Validate every
+      // balance before writing even the first one.
+      const updates = new Map<string, number>();
+      for (const s of stock) {
+        const next = spools.find(x => x.filamentId === s.id)?.grams ?? 0;
+        const delta = Math.round((next - (before.get(s.id) ?? 0)) * 1000);
+        if (!delta) continue;
+        if (s.remainingGrams === null) return "stock";
+        const balance = Math.round(s.remainingGrams * 1000) - delta;
+        if (balance < 0 || balance > 100_000_000) return "stock";
+        updates.set(s.id, balance / 1000);
+      }
+      for (const [spoolId, remainingGrams] of updates) {
+        await tx.update(filaments).set({ remainingGrams, stockVersion: randomUUID() })
+          .where(and(eq(filaments.orgId, orgId), eq(filaments.id, spoolId)));
+      }
+    }
+    const materials = { currency, deductStock, revision: randomUUID(), spools: spools.map(s => ({
+      ...s, name: s.filamentId ? spoolLabel(byId.get(s.filamentId)!) : s.name!,
+      stockEpoch: s.filamentId && deductStock ? byId.get(s.filamentId)!.stockEpoch : null,
     })) };
-    // Keep the print timestamp and inventory balances intact.
-    const [saved] = await tx.update(attempts).set({ materials }).where(where).returning();
-    return saved!;
+    const [updated] = await tx.update(attempts).set({ materials }).where(where).returning();
+    return updated!;
   });
   if (result === "missing") return c.json({ error: "Attempt or spool unavailable." }, 404);
   if (result === "pending") return c.json({ error: "Record the print outcome first." }, 409);
   if (result === "conflict") return c.json({ error: "This attempt already has a material record. Refresh the guide." }, 409);
+  if (result === "stock") return c.json({ error: "Stock changed or is read-only. Weigh and review the spool before saving." }, 409);
   return c.json(result);
 });

@@ -150,6 +150,9 @@ importers:
       '@tanstack/react-virtual':
         specifier: ^3.15.0
         version: 3.15.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      bwip-js:
+        specifier: ^4.11.4
+        version: 4.11.4
       csv-parse:
         specifier: ^7.0.2
         version: 7.0.3
@@ -2538,6 +2541,10 @@ packages:
 
   buffer@6.0.3:
     resolution: {integrity: sha512-FTiCpNxtwiZZHEZbcbTIcZjERVICn9yq/pDFkTl95/AxzD1naBctN7YO68riM/gLSDY7sdrMby8hofADYuuqOA==}
+
+  bwip-js@4.11.4:
+    resolution: {integrity: sha512-FOXnOQkinxog8FwxdnPB+8k2wRqwPnqXwxX37KcXOtMNW+9CinOkGv9MtIoRC4HX/UyogT0/9lIp6FDm2DcquQ==}
+    hasBin: true
 
   ccount@2.0.1:
     resolution: {integrity: sha512-eyrF0jiFpY+3drT6383f1qhkbGsLSifNAjA61IUjZjmLCWjItY6LB9ft9YhoDgwfmclB2zhu51Lc7+95b8NRAg==}
@@ -6422,6 +6429,8 @@ snapshots:
     dependencies:
       base64-js: 1.5.1
       ieee754: 1.2.1
+
+  bwip-js@4.11.4: {}
 
   ccount@2.0.1: {}
 
