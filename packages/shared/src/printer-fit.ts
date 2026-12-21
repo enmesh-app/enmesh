@@ -56,6 +56,7 @@ export function printerFit(printer: FitPrinter, request: FitRequest): PrinterFit
     if (check) {
       const verdict = check.status === "ready" ? "fits" : ["stale", "unknown"].includes(check.status) ? "unknown" : "change";
       add(`slot ${slot.slot + 1} stock`, verdict, check.detail);
+      if (check.status === "ready") add(`slot ${slot.slot + 1} loaded`, "unknown", "Check the recorded spool at the printer before starting.");
       continue;
     }
     if (request.grams != null && slot.remainingGrams != null && slot.remainingGrams < request.grams)

@@ -6,6 +6,16 @@ const spool = { filamentId: null, name: "PLA", grams: 50, pricePerKg: 20 };
 const materials = { currency: "USD", spools: [spool] };
 const failed = { status: "failed" as const, outputs: [{ name: "Clip", part, quantity: 2 }], copies: 2, usable: [], materials };
 
+it("keeps waste unknown for a blank reading, including mixed-spool attempts", () => {
+  const blank = { ...spool, grams: null, wasteGrams: null };
+  const zero = { ...spool, wasteGrams: 0 };
+  const total = (spools: (typeof blank | typeof zero)[]) =>
+    materialTotals([{ ...failed, materials: { ...materials, spools } }]).wasteGrams;
+  expect(total([blank])).toBeNull();
+  expect(total([{ ...spool, wasteGrams: 5 }, blank])).toBeNull();
+  expect(total([zero])).toBe(0);
+});
+
 it("charges failed material to the usable parts from a retry without counting failed output", () => {
   expect(materialTotals([failed])).toMatchObject({ grams: 50, cost: 1, usable: 0, perPart: null });
   const retry = { ...failed, status: "done" as const, materials: { ...materials,

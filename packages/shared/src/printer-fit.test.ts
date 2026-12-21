@@ -9,6 +9,12 @@ const request = { size: { x: 150, y: 100, z: 10 }, format: "gcode", nozzle: "0.4
   material: "PETG", printerProfile: "Voron PETG" };
 
 describe("printer evidence", () => {
+  it("keeps physical loading unverified when saved stock is sufficient", () => {
+    const match = printerFit(printer, { ...request, slots: [{ slot: 0, material: "PETG" }],
+      readiness: [{ slot: 0, grams: 40, available: 100, status: "ready", detail: "Enough recorded stock." }] });
+    expect(match.verdict).toBe("unknown");
+    expect(match.reasons).toContainEqual(expect.objectContaining({ field: "slot 1 loaded", verdict: "unknown" }));
+  });
   it("requires explicit dimensions and avoids a fit claim for unknown hardware", () => {
     expect(printerFit(printer, request).verdict).toBe("fits");
     const unknown = printerFit({ ...printer, profile: {} }, request);

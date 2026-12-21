@@ -3044,6 +3044,13 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect((await weigh(565)).status).toBe(409);
       expect((await record(retry.id, [used(b, 9)], retryRevision)).status).toBe(409);
       expect((await get(b)).remainingGrams).toBe(460);
+      // A replacement controller invalidates the origin of a swap, even
+      // when the destination still reports an available slot.
+      await withOrgTx(orgAId, tx => tx.update(workspacePrinters).set({ connectionVersion: crypto.randomUUID() })
+        .where(eq(workspacePrinters.id, machine!.id)));
+      expect((await call("/filaments/" + a + "/move", { expectedVersion: (await get(a)).stockVersion, location: where(0),
+        swap: { id: b, expectedVersion: (await get(b)).stockVersion } })).status).toBe(409);
+      expect(await get(a)).toMatchObject({ location: where(1), stale: true });
       await withOrgTx(orgAId, tx => tx.update(workspacePrinters).set({ disconnected: true }).where(eq(workspacePrinters.id, machine!.id)));
       expect(await get(b)).toMatchObject({ stale: true });
       expect((await call("/filaments/" + b + "/move", { location: null, storage: "Drawer", expectedVersion: (await get(b)).stockVersion })).status).toBe(200);

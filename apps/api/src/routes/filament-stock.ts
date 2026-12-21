@@ -40,10 +40,13 @@ export async function editStock(tx: Tx, orgId: string, id: string, input: Update
 
 export async function moveSpool(tx: Tx, orgId: string, id: string, input: MoveSpool) {
   const { location, swap } = input;
-  // Serialize slot assignments on the destination printer. Confirm both
-  // versions before clearing either slot, even when two operators swap at once.
-  const [printer] = location ? await tx.select().from(printers).where(and(
-    eq(printers.orgId, orgId), eq(printers.id, location.printerId))).for("update") : [];
+  // Lock both machines in stable order. Recheck the spool versions under
+  // their own locks before moving either one.
+  const [initial] = swap ? await tx.select({ location: stock.location }).from(stock).where(row(orgId, id)) : [];
+  const destinations = [location?.printerId, initial?.location?.printerId].filter((v): v is string => !!v);
+  const machines = destinations.length ? await tx.select().from(printers).where(and(
+    eq(printers.orgId, orgId), inArray(printers.id, destinations))).orderBy(printers.id).for("update") : [];
+  const printer = machines.find(p => p.id === location?.printerId);
   if (location && (!printer || printer.disconnected || ["spoolman", "filaman"].includes(printer.kind))) return false;
   const locked = await tx.select().from(stock).where(and(eq(stock.orgId, orgId),
     inArray(stock.id, swap ? [id, swap.id] : [id]))).orderBy(stock.id).for("update");
@@ -56,6 +59,8 @@ export async function moveSpool(tx: Tx, orgId: string, id: string, input: MoveSp
       ${stock.location}->>'slot' = ${String(location.slot)}`)) : [];
   if ((occupant?.id === id ? undefined : occupant?.id) !== swap?.id) return false;
   if (swap) {
+    const previous = machines.find(p => p.id === spool.location?.printerId);
+    if (spool.location && (!previous || previous.disconnected || previous.connectionVersion !== spool.locationVersion)) return false;
     const other = locked.find(s => s.id === swap.id);
     if (!other || other.stockVersion !== swap.expectedVersion || (spool.location && other.spoolmanMissing)) return false;
     await tx.update(stock).set({ location: null }).where(row(orgId, id));

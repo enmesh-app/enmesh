@@ -70,7 +70,7 @@ export function materialTotals(rows: Result[]) {
     if (row.materials.currency) currencies.add(row.materials.currency);
     for (const { grams, wasteGrams, pricePerKg } of row.materials.spools) {
       if (grams === null) {
-        knownCost = knownWeight = false;
+        knownCost = knownWeight = knownWaste = false;
         continue;
       }
       const mg = Math.round(grams * 1000);
