@@ -1,4 +1,4 @@
-import { CAPTURE_PROJECTS_SCOPE, CAPTURE_SCOPE, NAS_SYNC_PATH, NAS_SYNC_SCOPE } from "@enmesh/shared";
+import { CAPTURE_PROJECTS_SCOPE, CAPTURE_SCOPE, NAS_SYNC_PATH, NAS_SYNC_SCOPE, eventKind, workshopEventPath } from "@enmesh/shared";
 import crypto from "node:crypto";
 import type { Context, Next } from "hono";
 import { and, eq, isNull } from "drizzle-orm";
@@ -149,6 +149,16 @@ export async function requireAuth(c: Context<{ Variables: AppVariables }>, next:
     }
 
     const scopes = Array.isArray(keyRow.scopes) ? keyRow.scopes : [];
+    if (scopes.some(scope => typeof scope === "string" && scope.startsWith("workshop-events:"))) {
+      if (!eventKind(scopes) || c.req.method !== "GET" || c.req.path !== workshopEventPath ||
+          (requestedOrgId && requestedOrgId !== keyRow.orgId)) {
+        return c.json({ error: "This key can only read its workshop event feed." }, 403);
+      }
+      const member = await resolveUserOrg(keyRow.userId, keyRow.orgId);
+      if (member?.role !== "owner" && member?.role !== "admin") {
+        return c.json({ error: "The event key owner needs workspace administrator access." }, 403);
+      }
+    }
     if (scopes.includes(NAS_SYNC_SCOPE)) {
       if (scopes.length !== 1 || c.req.method !== "POST" || c.req.path !== NAS_SYNC_PATH ||
           (requestedOrgId && requestedOrgId !== keyRow.orgId)) {

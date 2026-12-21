@@ -30,3 +30,6 @@ export * from "./plate-plan.js";
 export * from "./printer-fit.js";
 export * from "./run-journal.js";
 export * from "./maintenance.js";
+export * from "./workshop-events.js";
+export * from "./workshop-transfer.js";
+export * from "./workshop-rules.js";

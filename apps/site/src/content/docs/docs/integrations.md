@@ -7,6 +7,48 @@ In Settings, open Integrations to connect a service.
 To give an application access to Hub, open API Keys and select the permissions it needs.
 Hub does not follow redirects during connection tests, so credentials stay on the host you choose.
 
+## Workshop event feeds and webhooks
+
+Open **Workshop → Connections** as an owner or admin.
+Choose an event type, name the connection, and choose **Create read key**.
+Hub shows the key once. Save it in your home automation system's secret store.
+Each key reads only bed cooled reminders or only low stock tasks from its workspace.
+The key cannot read printer controls or change a queue card.
+Use **Revoke** beside the connection to stop it.
+
+A home dashboard, Home Assistant script, or other local service can request the feed with its key.
+For example, set the key in your local environment and make this request from the service.
+Replace the Hub address with your own.
+
+```sh
+curl -fsS -H "Authorization: Bearer $ENMESH_WORKSHOP_EVENT_KEY" \
+  "https://your-hub.example/api/v1/workshop-events?after=0"
+```
+
+The response contains up to 100 events and an `after` value.
+Store that value after your service handles the page, then use it on the next request.
+If your service stops, use its saved `after` value when it starts again.
+Event IDs are decimal strings. Keep them as strings.
+Polling the same value returns the same events. Revoke the key in Hub to stop access.
+The feed contains the event kind, target ID, target name and time.
+It does not start a printer.
+
+For outgoing webhooks, the Hub operator must first set up the HTTPS alert relay.
+Then an owner or admin can turn on **Bed cooled** or **Low stock** under **Send a webhook**.
+Hub sends each new open result to the operator's relay.
+The JSON keeps the relay's `channel`, `recipient`, `title`, `body`, and `url` fields.
+It also adds `topic: "workshop"`, the workspace ID, and an `event` with its ID, kind, target ID, target name and time.
+The recipient is the account email of the person who enabled the webhook.
+The relay chooses where to forward it. Hub does not accept a destination URL from a rule.
+Hub claims a result before sending so a timeout does not trigger a second physical action.
+A failed or uncertain send can be lost. Use the event feed to recover missed notices.
+Turning off the webhook or all rules blocks later claims.
+A network request that has already started can finish after you turn it off.
+
+The desktop slicer handoffs below remain available.
+Assistant integrations use their existing Hub permissions.
+Neither a subscription nor a rule grants printer access.
+
 ## Printer and inventory compatibility
 
 Hub starts each printer in read-only mode.

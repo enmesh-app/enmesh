@@ -59,6 +59,10 @@ async function send(orgId: string, item: Due) {
     await webPush.sendNotification(item.subscription as webPush.PushSubscription, JSON.stringify(payload), { TTL: 3600 });
     return;
   }
+  await sendToAlertRelay({ channel: item.channel, recipient: item.email, ...payload });
+}
+
+export async function sendToAlertRelay(message: object) {
   const activeRelayUrl = process.env.ENMESH_ALERT_RELAY_URL;
   const activeRelayToken = process.env.ENMESH_ALERT_RELAY_TOKEN;
   if (!activeRelayUrl || !activeRelayToken) throw new Error("Relay unavailable");
@@ -66,7 +70,7 @@ async function send(orgId: string, item: Due) {
   if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password) throw new Error("Invalid relay URL");
   const response = await fetch(endpoint, { method: "POST", signal: AbortSignal.timeout(5000), redirect: "error",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${activeRelayToken}` },
-    body: JSON.stringify({ channel: item.channel, recipient: item.email, ...payload }) });
+    body: JSON.stringify(message) });
   if (!response.ok) throw new Error("Relay rejected alert");
 }
 
