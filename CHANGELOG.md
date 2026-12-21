@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.16](https://github.com/enmesh-app/enmesh/compare/v0.1.15...v0.1.16) (2026-12-21)
+
+
+### Features
+
+* **printers:** keep printer history and confirm controls per device and role ([#236](https://github.com/enmesh-app/enmesh/issues/236)) ([982e11a](https://github.com/enmesh-app/enmesh/commit/982e11a1cb42a193727dd62737c8a83a6ab7068b)), refs [#226](https://github.com/enmesh-app/enmesh/issues/226)
+* **workshop:** compare past prints and schedule printer service ([#245](https://github.com/enmesh-app/enmesh/issues/245)) ([2dccc8e](https://github.com/enmesh-app/enmesh/commit/2dccc8e4ef4498e45988c351ee0ba94acc18be88)), refs [#228](https://github.com/enmesh-app/enmesh/issues/228)
+* **workshop:** track filament locations, reservations and actual use ([#238](https://github.com/enmesh-app/enmesh/issues/238)) ([a12dffe](https://github.com/enmesh-app/enmesh/commit/a12dffe98420b1f4b3bc198ee74cd39b2bdef9cb)), refs [#227](https://github.com/enmesh-app/enmesh/issues/227)
+
+
+### Bug Fixes
+
+* **runtime:** make external archive tools optional and verify CAD and PDF previews ([#246](https://github.com/enmesh-app/enmesh/issues/246)) ([0e09f5d](https://github.com/enmesh-app/enmesh/commit/0e09f5d3aeb34919e3a4a1c1882dc079713f75ae))
+
 ## [0.1.15](https://github.com/enmesh-app/enmesh/compare/v0.1.14...v0.1.15) (2026-12-21)
 
 
