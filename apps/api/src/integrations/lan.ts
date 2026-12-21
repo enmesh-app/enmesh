@@ -130,7 +130,7 @@ export async function readLan(
 // independent opt-in. Do not follow redirects, forward raw errors or retry.
 export async function writePrinter(
   { orgId, origin }: { orgId: string; origin: string },
-  method: "PUT" | "POST", path: string, headers: Record<string, string>, body: Buffer, signal: AbortSignal,
+  method: "PUT" | "POST" | "DELETE", path: string, headers: Record<string, string>, body: Buffer, signal: AbortSignal,
 ): Promise<{ code: number; body?: unknown } | undefined> {
   if (!dispatchAllowed(orgId, origin) || signal.aborted) return;
   const target = new URL(path, origin);

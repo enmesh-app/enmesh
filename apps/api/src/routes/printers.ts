@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
-import { isInventoryKind, type InventoryKind, DispatchPrintSchema, ResolveDispatchSchema, PrinterInputSchema, type PrinterDirectory, type PrinterStatus } from "@enmesh/shared";
+import { isInventoryKind, type InventoryKind, PrinterGrantsSchema, DispatchPrintSchema, ResolveDispatchSchema, PrinterInputSchema, type PrinterDirectory, type PrinterStatus } from "@enmesh/shared";
 import { hasRequiredScopes, requireAuth, type AppVariables, type AuthPrincipal } from "../auth/middleware.js";
 import { sealSecret, unsealSecret, workspaceEncryptionKey } from "../auth/workspace-secrets.js";
 import { config } from "../config.js";
 import { memberships, printQueueItems, withOrgTx, workspacePrinters as printers } from "../db/index.js";
 import { dispatchPrint, resolveDispatch } from "./dispatch.js";
+import { canAct, supportedActions, unresolved } from "./printer-actions.js";
+import { printerControls } from "./printer-controls.js";
 import { approvedBambu, dispatchAllowed } from "../integrations/lan.js";
 import { applySpools, readSpools } from "../integrations/spoolman.js";
 import { printerAdapters, allowedPrinterOrigins } from "../integrations/printers.js";
@@ -59,22 +61,33 @@ printerRoutes.use("*", requireAuth, async (c, next) => {
   await next();
 });
 
+printerRoutes.route("/", printerControls);
+
 printerRoutes.get("/", async c => {
   const principal = c.get("principal");
   const { orgId } = principal;
-  const rows = await withOrgTx(orgId, tx => tx.select({ ...summary, origin: printers.origin, lastSyncedAt: printers.lastSyncedAt }).from(printers)
+  const rows = await withOrgTx(orgId, tx => tx.select().from(printers)
     .where(eq(printers.orgId, orgId)).orderBy(asc(printers.name)));
   const manage = await canManage(principal);
   const interactive = manage && principal.authMethod !== "api_key";
-  const items = rows.map(({ id, name, kind, origin, lastSyncedAt }) => {
+  const items = rows.filter(p => !p.disconnected || interactive).map(printer => {
+    const { id, name, kind, origin, lastSyncedAt, disconnected, connectionVersion, controlGrants } = printer;
     if (isInventoryKind(kind)) return { id, name, kind, lastSyncedAt: lastSyncedAt?.toISOString() ?? null };
+    if (principal.authMethod === "api_key") return { id, name, kind };
+    const supported = supportedActions(kind);
+    const allowed = supported.filter(action => canAct(printer, principal, action));
     return {
-      id, name, kind,
-      dispatchOrigin: interactive && printerAdapters[kind].dispatch && dispatchAllowed(orgId, origin)
-        ? origin : undefined,
+      id, name, kind, dispatchOrigin: allowed.includes("upload") ? origin : undefined,
+      control: {
+        version: connectionVersion, disconnected, supported, allowed,
+        enabled: !disconnected && supported.length > 0 && dispatchAllowed(orgId, origin),
+        grants: interactive && principal.orgRole === "owner" ? controlGrants : undefined,
+        origin: interactive && !disconnected && approved(orgId, kind).includes(origin) ? origin : undefined,
+      },
     };
   });
-  const unused = (kind: Connection["kind"]) => approved(orgId, kind).filter(origin => !rows.some(row => row.origin === origin));
+  const unused = (kind: Connection["kind"]) => approved(orgId, kind)
+    .filter(origin => !rows.some(row => !row.disconnected && row.origin === origin));
   const setup = manage ? {
     canResolveDispatch: interactive,
     availableOrigins: unused("moonraker"),
@@ -98,9 +111,93 @@ printerRoutes.post("/", async c => {
   if (apiKey && !key) return c.json({ error: "Set a private BETTER_AUTH_SECRET before saving a key." }, 409);
   const encryptedKey = apiKey && key ? sealSecret(key, scope(row), apiKey) : null;
   const [created] = await withOrgTx(orgId, tx => tx.insert(printers).values({ ...row, encryptedKey })
-    .onConflictDoNothing().returning(summary));
+    .onConflictDoNothing().returning({ ...summary, version: printers.connectionVersion }));
   if (!created) return c.json({ error: "This address is already connected." }, 409);
-  return c.json(created, 201);
+  const { version, ...info } = created;
+  return c.json(c.get("principal").authMethod === "api_key" || isInventoryKind(kind) ? info : created, 201);
+});
+
+type Tx = Parameters<Parameters<typeof withOrgTx>[1]>[0];
+
+async function resetReadings(tx: Tx, printer: Connection) {
+  // Invalidate in-flight polls as well as the last status. A replacement
+  // controller can reuse job numbers, so do not carry an active job forward.
+  const { id, orgId } = printer;
+  await tx.execute(sql`DELETE FROM printer_observations
+    WHERE org_id=${orgId} AND printer_id=${id}`);
+  await tx.execute(sql`UPDATE printer_jobs SET state='uncertain'
+    WHERE org_id=${orgId} AND printer_id=${id} AND state IN ('printing','paused') AND reviewed_at IS NULL`);
+  await tx.execute(sql`UPDATE workshop_cameras SET enabled=false, record=false, image_check=false, members_can_view=false
+    WHERE org_id=${orgId} AND printer_id=${id}`);
+}
+
+printerRoutes.post("/test", async c => {
+  const { orgId, authMethod } = c.get("principal");
+  if (authMethod === "api_key") return c.json({ error: "Sign in to test a connection." }, 403);
+  const input = PrinterInputSchema.safeParse(await c.req.json().catch(() => null));
+  if (!input.success || isInventoryKind(input.data.kind) || !approved(orgId, input.data.kind).includes(input.data.origin)) {
+    return c.json({ error: "Choose an approved printer address and check the connection details." }, 400);
+  }
+  const { kind, origin, apiKey, username, serial } = input.data;
+  const status = await printerAdapters[kind].status({ orgId, origin, apiKey, username, serial })
+    .catch(() => ({ state: "unavailable" as const }));
+  return c.json(status);
+});
+
+const grantInput = z.strictObject({ version: z.uuid(), grants: PrinterGrantsSchema });
+printerRoutes.post("/:id/grants", async c => {
+  const { orgId, authMethod } = c.get("principal");
+  if (authMethod === "api_key" || c.get("principal").orgRole !== "owner") {
+    return c.json({ error: "Only a signed-in workspace owner can allow controls." }, 403);
+  }
+  const id = printerId.safeParse(c.req.param("id"));
+  const input = grantInput.safeParse(await c.req.json().catch(() => null));
+  if (!id.success || !input.success) return c.json({ error: "Check the roles. Start also requires upload." }, 400);
+  const { grants, version } = input.data;
+  const updated = await withOrgTx(orgId, async tx => {
+    const where = and(eq(printers.orgId, orgId), eq(printers.id, id.data), eq(printers.connectionVersion, version));
+    const [printer] = await tx.select().from(printers).where(where).for("update");
+    if (!printer || printer.disconnected || isInventoryKind(printer.kind) || await unresolved(tx, printer)) return;
+    const allowed = supportedActions(printer.kind);
+    const enabled = [...grants.owner, ...grants.admin];
+    if (enabled.some(action => !allowed.includes(action)) || (enabled.length && !dispatchAllowed(orgId, printer.origin))) return;
+    const [saved] = await tx.update(printers).set({ controlGrants: grants, connectionVersion: randomUUID(), inspection: null })
+      .where(where).returning({ version: printers.connectionVersion });
+    return saved;
+  });
+  return updated ? c.json(updated) : c.json({ error: "Check the current connection, server permissions and outstanding requests." }, 409);
+});
+
+const reconnectInput = z.strictObject({ version: z.uuid(), confirmSamePrinter: z.literal(true), connection: PrinterInputSchema });
+printerRoutes.post("/:id/reconnect", async c => {
+  const { orgId, authMethod } = c.get("principal");
+  if (authMethod === "api_key") return c.json({ error: "Sign in to replace a connection." }, 403);
+  const id = printerId.safeParse(c.req.param("id"));
+  const input = reconnectInput.safeParse(await c.req.json().catch(() => null));
+  if (!id.success || !input.success) return c.json({ error: "Confirm that this is the same physical printer." }, 400);
+  const { version, connection } = input.data;
+  const { kind, name, origin, apiKey } = connection;
+  if (isInventoryKind(kind) || !approved(orgId, kind).includes(origin)) return c.json({ error: "Choose an approved printer address." }, 400);
+  const next = { orgId, id: id.data, kind, origin, name, username: connection.username ?? null, serial: connection.serial ?? null };
+  const key = workspaceEncryptionKey(config.betterAuthSecret, context);
+  if (apiKey && !key) return c.json({ error: "Set a private BETTER_AUTH_SECRET before saving a key." }, 409);
+  const encryptedKey = apiKey && key ? sealSecret(key, scope(next), apiKey) : null;
+  const result = await withOrgTx(orgId, async tx => {
+    const where = and(eq(printers.orgId, orgId), eq(printers.id, id.data), eq(printers.connectionVersion, version));
+    const [existing] = await tx.select().from(printers).where(where).for("update");
+    if (!existing || isInventoryKind(existing.kind) || await unresolved(tx, existing)) return;
+    const [active] = await tx.select({ id: printQueueItems.id }).from(printQueueItems).where(and(
+      eq(printQueueItems.orgId, orgId), eq(printQueueItems.dispatchPrinterId, id.data), isNotNull(printQueueItems.dispatchState)));
+    if (active) return;
+    await resetReadings(tx, existing);
+    const [saved] = await tx.update(printers).set({ ...next, disconnected: false, connectionVersion: randomUUID(),
+      encryptedKey, inspection: null, controlGrants: { owner: [], admin: [] } }).where(where)
+      .returning({ version: printers.connectionVersion });
+    return saved;
+  }).catch((error: unknown) => {
+    if ((error as { cause?: { code?: string } }).cause?.code !== "23505") throw error;
+  });
+  return result ? c.json(result) : c.json({ error: "Check for a changed printer, an address already in use or an active request." }, 409);
 });
 
 printerRoutes.delete("/:id", async c => {
@@ -109,14 +206,21 @@ printerRoutes.delete("/:id", async c => {
   if (!id.success) return c.json({ error: "Invalid printer ID." }, 400);
   const removed = await withOrgTx(orgId, async tx => {
     const where = and(eq(printers.orgId, orgId), eq(printers.id, id.data));
-    const [existing] = await tx.select({ id: printers.id }).from(printers).where(where).for("update");
-    if (!existing) return;
+    const [existing] = await tx.select().from(printers).where(where).for("update");
+    if (!existing || existing.disconnected) return;
     const [active] = await tx.select({ id: printQueueItems.id }).from(printQueueItems).where(and(
       eq(printQueueItems.orgId, orgId), eq(printQueueItems.dispatchPrinterId, id.data), isNotNull(printQueueItems.dispatchState),
     ));
-    if (active) return "active";
-    await tx.delete(printers).where(where);
-    return existing;
+    if (active || await unresolved(tx, existing)) return "active";
+    if (isInventoryKind(existing.kind)) await tx.delete(printers).where(where);
+    else {
+      await resetReadings(tx, existing);
+      await tx.update(printers).set({
+        disconnected: true, connectionVersion: randomUUID(), origin: "", username: null, serial: null,
+        encryptedKey: null, controlGrants: { owner: [], admin: [] }, inspection: null,
+      }).where(where);
+    }
+    return { id: existing.id };
   });
   if (removed === "active") return c.json({ error: "Resolve or finish the current print before disconnecting." }, 409);
   if (!removed) return c.json({ error: "Printer not found." }, 404);
@@ -129,7 +233,7 @@ printerRoutes.get("/:id/status", async c => {
   if (!id.success) return c.json({ error: "Invalid printer ID." }, 400);
   const [row] = await withOrgTx(orgId, tx => tx.select().from(printers)
     .where(and(eq(printers.orgId, orgId), eq(printers.id, id.data))));
-  if (!row) return c.json({ error: "Printer not found." }, 404);
+  if (!row || row.disconnected) return c.json({ error: "Printer not found." }, 404);
   if (isInventoryKind(row.kind)) return c.json({ error: "This connection supplies inventory." }, 400);
   const apiKey = savedKey(row);
   if (row.encryptedKey !== null && !apiKey) return c.json<PrinterStatus>({ state: "key_unreadable" });
@@ -194,7 +298,7 @@ printerRoutes.post("/:id/dispatch", async c => {
   if (!printer) return c.json({ error: "Printer not found." }, 404);
   const key = savedKey(printer);
   if (printer.encryptedKey !== null && !key) return c.json({ error: "Cannot read the saved key." }, 409);
-  const result = await dispatchPrint(printer, key, input.data);
+  const result = await dispatchPrint(printer, key, input.data, c.get("principal"));
   if ("error" in result) return c.json({ error: result.error }, result.code);
   return c.json(result);
 });
@@ -205,6 +309,6 @@ printerRoutes.post("/dispatch/:itemId/resolve", async c => {
   const id = z.string().uuid().safeParse(c.req.param("itemId"));
   const input = ResolveDispatchSchema.safeParse(await c.req.json().catch(() => null));
   if (!id.success || !input.success) return c.json({ error: "Choose the observed print outcome." }, 400);
-  const updated = await resolveDispatch(orgId, id.data, input.data);
+  const updated = await resolveDispatch(orgId, id.data, input.data, c.get("principal"));
   return updated ? c.json(updated) : c.json({ error: "This request is still active or has changed." }, 409);
 });

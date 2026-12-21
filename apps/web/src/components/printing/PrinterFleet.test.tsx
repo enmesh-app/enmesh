@@ -5,7 +5,8 @@ import { api } from "../../lib/api.js";
 import { PrinterFleet } from "./PrinterFleet.js";
 
 vi.mock("../../lib/api.js", () => ({
-  api: { listPrinters: vi.fn(), printerStatus: vi.fn(), removePrinter: vi.fn(), syncInventory: vi.fn(), testFilaMan: vi.fn(), addPrinter: vi.fn() },
+  api: { listPrinters: vi.fn(), printerStatus: vi.fn(), removePrinter: vi.fn(), syncInventory: vi.fn(), testFilaMan: vi.fn(), addPrinter: vi.fn(),
+    testPrinter: vi.fn(), reconnectPrinter: vi.fn(), setPrinterGrants: vi.fn(), checkPrinter: vi.fn(), controlPrinter: vi.fn(), reconcilePrinter: vi.fn() },
 }));
 
 function renderFleet(inventory = false) {
@@ -15,6 +16,54 @@ function renderFleet(inventory = false) {
 }
 
 describe("Print Queue printer status", () => {
+  it("keeps a disconnected printer visible without polling it", async () => {
+    vi.mocked(api.listPrinters).mockResolvedValue({ items: [{
+      id: "old", name: "Core One", kind: "octoprint",
+      control: { version: "v1", disconnected: true, supported: [], allowed: [], enabled: false },
+    }], setup: { storageReady: true, availableOrigins: ["http://10.0.0.5"], bambuOrigins: [], spoolmanOrigins: [] } });
+    renderFleet();
+    expect(await screen.findByText("Disconnected")).toBeInTheDocument();
+    expect(screen.getByText(/History kept/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reconnect" })).toBeInTheDocument();
+    expect(api.printerStatus).not.toHaveBeenCalled();
+  });
+
+  it("tests a printer before saving and keeps controls off on a new connection", async () => {
+    vi.mocked(api.listPrinters).mockResolvedValue({ items: [],
+      setup: { storageReady: true, availableOrigins: ["http://10.0.0.6"], bambuOrigins: [], spoolmanOrigins: [] } });
+    vi.mocked(api.testPrinter).mockResolvedValue({ state: "idle" });
+    renderFleet();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect printer" }));
+    fireEvent.change(screen.getByPlaceholderText("Workshop printer"), { target: { value: "Core Two" } });
+    fireEvent.click(screen.getByRole("button", { name: "Test printer connection" }));
+    expect(await screen.findByText(/Device reports Idle/)).toBeInTheDocument();
+    expect(api.testPrinter).toHaveBeenCalledWith(expect.objectContaining({
+      kind: "moonraker", origin: "http://10.0.0.6", name: "Core Two",
+    }));
+    expect(api.addPrinter).not.toHaveBeenCalled();
+  });
+
+  it("shows supported controls and asks for a fresh job check before an action", async () => {
+    vi.mocked(api.listPrinters).mockResolvedValue({ items: [{
+      id: "printer", name: "Small Prusa", kind: "prusalink",
+      control: { version: "v1", disconnected: false, enabled: true, supported: ["upload", "start", "pause", "resume", "cancel"],
+        allowed: ["pause", "resume", "cancel"], grants: { owner: ["pause", "resume", "cancel"], admin: [] } },
+    }], setup: { storageReady: true, availableOrigins: [], bambuOrigins: [], spoolmanOrigins: [] } });
+    vi.mocked(api.printerStatus).mockResolvedValue({ state: "printing", jobId: "42" });
+    vi.mocked(api.checkPrinter).mockResolvedValue({
+      status: { state: "printing", jobId: "42", filename: "plate.gcode" }, version: "v1",
+      checkedAt: new Date().toISOString(), history: [],
+    });
+    renderFleet();
+    fireEvent.click(await screen.findByRole("button", { name: "Controls and history" }));
+    expect(screen.getByText(/Object exclusion · Unavailable/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Check current job" }));
+    expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(screen.getByText(/Pause printing job 42 · plate.gcode on Small Prusa/)).toBeInTheDocument();
+    expect(api.controlPrinter).not.toHaveBeenCalled();
+  });
   it("makes no status requests without a connection", async () => {
     vi.mocked(api.listPrinters).mockResolvedValue({ items: [] });
     const client = renderFleet();

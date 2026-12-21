@@ -91,7 +91,7 @@ export function isInventoryKind(kind: string): kind is InventoryKind {
 
 export const PrinterInputSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  kind: z.enum(["moonraker", "prusalink", "bambu", ...inventoryKinds]),
+  kind: z.enum(["moonraker", "prusalink", "bambu", "octoprint", ...inventoryKinds]),
   serial: z.string().regex(/^[a-zA-Z0-9]{6,32}$/).optional(),
   username: z.string().regex(/^[a-zA-Z0-9._@-]{1,80}$/).optional(),
   origin: z.string().max(300).url(),
@@ -103,16 +103,41 @@ export const PrinterInputSchema = z.object({
   return !input.serial;
 });
 export type PrinterInput = z.infer<typeof PrinterInputSchema>;
+const jobAction = z.enum(["pause", "resume", "cancel"]);
+const roleActions = z.array(z.enum(["upload", "start", ...jobAction.options])).max(5)
+  .refine(actions => new Set(actions).size === actions.length && (!actions.includes("start") || actions.includes("upload")));
+export const PrinterGrantsSchema = z.strictObject({ owner: roleActions, admin: roleActions });
+export type PrinterGrants = z.infer<typeof PrinterGrantsSchema>;
+export type PrinterAction = PrinterGrants["owner"][number];
+export const JobCommandSchema = z.strictObject({
+  version: id, action: jobAction, checkedAt: z.iso.datetime(), jobId: z.string().regex(/^(0|[1-9]\d{0,9})$/),
+  state: z.enum(["printing", "paused"]), confirm: z.literal(true),
+}).refine(({ action, state }) => action === "cancel" || (action === "pause" ? state === "printing" : state === "paused"));
+export type JobCommand = z.infer<typeof JobCommandSchema>;
+export type PrinterActionRecord = {
+  id: string; action: PrinterAction; jobId: string | null; filename: string | null;
+  requestedAt: string; finishedAt: string | null; recoverable: boolean;
+  outcome: "pending" | "acknowledged" | "rejected" | "unknown" | "checked";
+};
+export type PrinterCheck = { status: PrinterStatus; checkedAt: string; version: string; history: PrinterActionRecord[] };
 export type PrinterSummary = Pick<PrinterInput, "name" | "kind"> & {
   id: string; dispatchOrigin?: string; lastSyncedAt?: string | null;
+  control?: {
+    version: string; disconnected: boolean; supported: PrinterAction[]; allowed: PrinterAction[];
+    enabled: boolean; grants?: PrinterGrants; origin?: string;
+  };
 };
 
-export const DispatchPrintSchema = z.object({
+const dispatchTarget = z.strictObject({
   queueItemId: id,
   version: id,
+  printerVersion: id,
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  confirmStart: z.literal(true),
-}).strict();
+});
+export const DispatchPrintSchema = z.discriminatedUnion("confirmStart", [
+  dispatchTarget.extend({ confirmStart: z.literal(true), bedReady: z.literal(true) }),
+  dispatchTarget.extend({ confirmStart: z.literal(false), confirmUpload: z.literal(true) }),
+]);
 export type DispatchPrint = z.infer<typeof DispatchPrintSchema>;
 
 export const ResolveDispatchSchema = z.object({

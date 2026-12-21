@@ -20,7 +20,9 @@ function open(row = item) {
   const client = new QueryClient();
   render(<QueryClientProvider client={client}>
     <DispatchDialog item={row} orgId="workspace" onClose={onClose}
-      printers={[{ id: "one", name: "Workshop", kind: "moonraker", dispatchOrigin: "https://printer.lan" }]} />
+      printers={[{ id: "one", name: "Workshop", kind: "moonraker", dispatchOrigin: "https://printer.lan",
+        control: { version: "printer-version", disconnected: false, enabled: true,
+          supported: ["upload", "start"], allowed: ["upload", "start"] } }]} />
   </QueryClientProvider>);
   return onClose;
 }
@@ -39,12 +41,27 @@ it("does not send a command on open or cancel", () => {
 it("binds the confirmation to the displayed file and locks the button on failure", async () => {
   vi.mocked(api.dispatchPrint).mockRejectedValueOnce(new Error("Unconfirmed"));
   open();
+  fireEvent.click(screen.getByLabelText("Upload and start print"));
+  expect(screen.getByRole("button", { name: "Start print" })).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(/I checked that the bed is clear/));
   fireEvent.click(screen.getByRole("button", { name: "Start print" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Unconfirmed");
   expect(screen.getByRole("button", { name: "Start print" })).toBeDisabled();
   expect(api.dispatchPrint).toHaveBeenCalledOnce();
   expect(api.dispatchPrint).toHaveBeenCalledWith("one", {
-    queueItemId: "job", version: item.dispatchVersion, sha256: item.dispatchSha256, confirmStart: true,
+    queueItemId: "job", version: item.dispatchVersion, sha256: item.dispatchSha256,
+    printerVersion: "printer-version", confirmStart: true, bedReady: true,
+  });
+});
+
+it("uploads a verified file without starting the printer", async () => {
+  vi.mocked(api.dispatchPrint).mockResolvedValue({ uploaded: true });
+  const close = open();
+  fireEvent.click(screen.getByRole("button", { name: "Upload file" }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(api.dispatchPrint).toHaveBeenCalledWith("one", {
+    queueItemId: "job", version: item.dispatchVersion, sha256: item.dispatchSha256,
+    printerVersion: "printer-version", confirmStart: false, confirmUpload: true,
   });
 });
 

@@ -83,7 +83,7 @@ async function checkDbReachable(): Promise<boolean> {
   }
 }
 
-const dbAvailable = await checkDbReachable();
+const dbAvailable = !!process.env.DATABASE_URL?.trim() && await checkDbReachable();
 if (!dbAvailable && process.env.ENMESH_REQUIRE_DB_TESTS === "1") {
   throw new Error("ENMESH_REQUIRE_DB_TESTS=1 is set, but PostgreSQL is not reachable");
 }
@@ -1597,7 +1597,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     const post = async (path: string, body: object) => {
       const res = await call(path, "POST", body);
       expect(res.status).toBe(201);
-      return await res.json() as { id: string; dispatchVersion: string };
+      return await res.json() as { id: string; dispatchVersion: string; version: string };
     };
     const bytes = Buffer.from("; simulated job\n");
     const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
@@ -1625,11 +1625,19 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         };
         return data.items.find(row => row.id === item.id)!;
       };
-      const request = { queueItemId: item.id, version: item.dispatchVersion, sha256, confirmStart: true };
+      const request = { queueItemId: item.id, version: item.dispatchVersion, sha256,
+        printerVersion: printer.version, confirmStart: true, bedReady: true };
       const send = async () => call(dispatchPath, "POST", { ...request, version: (await read()).dispatchVersion });
       expect((await read()).dispatchSha256).toBe(sha256);
       expect((await call(dispatchPath, "POST", request)).status).toBe(403);
       config.dispatchOrigins = config.printerOrigins;
+      expect((await call(dispatchPath, "POST", request)).status).toBe(403);
+      const grant = await call("/printers/" + printer.id + "/grants", "POST", {
+        version: printer.version, grants: { owner: ["upload", "start"], admin: [] },
+      });
+      expect(grant.status).toBe(200);
+      const granted = await grant.json() as { version: string };
+      request.printerVersion = granted.version;
       expect((await call(dispatchPath, "POST", { ...request, confirmStart: false })).status).toBe(400);
       expect((await call(dispatchPath, "POST", { ...request, filename: "untrusted.gcode" })).status).toBe(400);
       for (const key of [orgAReadKey, orgAFullKey, orgBFullKey]) {
@@ -1642,6 +1650,15 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect((await send()).status).toBe(409);
       expect(status).not.toHaveBeenCalled();
       await fs.writeFile(path.join(orgAInboxDir, name), bytes);
+      const uploadOnly = await call(dispatchPath, "POST", {
+        queueItemId: second.id, version: second.dispatchVersion, printerVersion: granted.version,
+        sha256, confirmStart: false, confirmUpload: true,
+      });
+      expect(uploadOnly.status).toBe(200);
+      expect(await uploadOnly.json()).toEqual({ uploaded: true });
+      expect(start).not.toHaveBeenCalled();
+      status.mockClear();
+      upload.mockClear();
       status.mockResolvedValueOnce({ state: "printing" });
       expect((await send()).status).toBe(409);
       expect(upload).not.toHaveBeenCalled();
@@ -1668,6 +1685,12 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect((await send()).status).toBe(409);
       expect(unknown).toMatchObject({ dispatchRecoverable: true });
       const answer = { version: unknown.dispatchVersion, outcome: "not_started" };
+      const started = { ...answer, outcome: "started" };
+      status.mockResolvedValueOnce({ state: "printing", filename: "other.gcode" });
+      expect((await call(resolve, "POST", started)).status).toBe(409);
+      status.mockResolvedValueOnce({ state: "paused" });
+      expect((await call(resolve, "POST", started)).status).toBe(409);
+      expect((await read()).dispatchVersion).toBe(unknown.dispatchVersion);
       expect((await call(resolve, "POST", answer, { "X-API-Key": orgAFullKey })).status).toBe(403);
       expect((await call(resolve, "POST", answer)).status).toBe(200);
       expect((await call(resolve, "POST", answer)).status).toBe(409);
@@ -1685,6 +1708,9 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       }).where(and(eq(printQueueItems.orgId, orgAId), eq(printQueueItems.id, item.id))));
       const interrupted = await read();
       expect(interrupted).toMatchObject({ dispatchRecoverable: true });
+      status.mockResolvedValueOnce({ state: "printing", filename: "other.gcode" });
+      expect((await call(resolve, "POST", { version: interrupted.dispatchVersion, outcome: "started" })).status).toBe(409);
+      status.mockResolvedValueOnce({ state: "printing", filename: "enmesh-" + interrupted.dispatchVersion + ".gcode" });
       expect((await call(resolve, "POST", { version: interrupted.dispatchVersion, outcome: "started" })).status).toBe(200);
       expect(start).toHaveBeenCalledTimes(2);
       expect((await call(itemPath, "PATCH", { status: "done" })).status).toBe(200);

@@ -8,7 +8,7 @@ import { savedKey } from "../routes/printers.js";
 import { recordPrinterEvents, trustworthy, type JobEnding } from "./printer-alerts.js";
 
 type DuePrinter = {
-  id: string; orgId: string; origin: string; kind: "moonraker" | "prusalink" | "bambu";
+  id: string; orgId: string; origin: string; kind: "moonraker" | "prusalink" | "bambu" | "octoprint";
   username: string | null; serial: string | null; encryptedKey: string | null;
   lease: string; setup: WorkshopProfile; name: string;
 };
@@ -44,7 +44,7 @@ async function claim(orgId: string, limit: number): Promise<DuePrinter[]> {
     await tx.execute(sql`
       INSERT INTO printer_observations (printer_id, org_id)
       SELECT id, org_id FROM workspace_printers
-      WHERE org_id = ${orgId}::uuid AND kind IN ('moonraker', 'prusalink', 'bambu')
+      WHERE org_id = ${orgId}::uuid AND NOT disconnected AND kind IN ('moonraker', 'prusalink', 'bambu', 'octoprint')
       ON CONFLICT (printer_id) DO NOTHING
     `);
     const { rows } = await tx.execute<DuePrinter>(sql`
@@ -52,7 +52,7 @@ async function claim(orgId: string, limit: number): Promise<DuePrinter[]> {
         SELECT o.printer_id FROM printer_observations o
         JOIN workspace_printers p ON p.id = o.printer_id AND p.org_id = o.org_id
         WHERE o.org_id = ${orgId}::uuid AND o.next_poll_at <= now()
-          AND p.kind IN ('moonraker', 'prusalink', 'bambu')
+          AND NOT p.disconnected AND p.kind IN ('moonraker', 'prusalink', 'bambu', 'octoprint')
         ORDER BY o.next_poll_at, o.printer_id
         FOR UPDATE OF o SKIP LOCKED LIMIT ${limit}
       )

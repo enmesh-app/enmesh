@@ -69,7 +69,7 @@ async function checkDbReachable(): Promise<boolean> {
   }
 }
 
-const dbAvailable = await checkDbReachable();
+const dbAvailable = !!process.env.DATABASE_URL?.trim() && await checkDbReachable();
 if (!dbAvailable && process.env.ENMESH_REQUIRE_DB_TESTS === "1") {
   throw new Error("ENMESH_REQUIRE_DB_TESTS=1 is set, but PostgreSQL is not reachable");
 }

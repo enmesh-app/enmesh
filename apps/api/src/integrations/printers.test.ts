@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { config } from "../config.js";
 import { allowedPrinterOrigins, printerAdapters } from "./printers.js";
+import { controlPrusaJob } from "./prusalink.js";
 
 vi.mock("node:dns", () => ({
   lookup(_host: string, _options: unknown, done: (err: null, ip: string) => void) {
@@ -54,6 +55,81 @@ afterEach(async () => {
     await new Promise<void>(resolve => server!.close(() => resolve()));
     server = undefined;
   }
+});
+
+describe("OctoPrint read-only status", () => {
+  it("uses the approved origin, key and bounded job fields without a fabricated job ID", async () => {
+    let calls = 0;
+    await mockPrinter((req, res) => {
+      calls++;
+      expect(req.method).toBe("GET");
+      expect(req.url).toBe("/api/job");
+      expect(req.headers["x-api-key"]).toBe(apiKey);
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ state: "Printing", job: { file: { name: "plates/gear.gcode" } },
+        progress: { completion: 25, printTimeLeft: 360 } }));
+    });
+    expect(await printerAdapters.octoprint.status({ orgId, origin, apiKey })).toEqual({
+      state: "printing", filename: "gear.gcode", progress: 0.25, remainingSeconds: 360,
+    });
+    expect(calls).toBe(1);
+  });
+
+  it("reports denied access and malformed status without retries", async () => {
+    let calls = 0;
+    await mockPrinter((_req, res) => { calls++; res.writeHead(401).end(); });
+    expect(await printerAdapters.octoprint.status({ orgId, origin, apiKey })).toEqual({ state: "unauthorized" });
+    expect(calls).toBe(1);
+  });
+
+  it("blocks an unapproved origin without reaching the server", async () => {
+    let calls = 0;
+    await mockPrinter((_req, res) => { calls++; res.end("{}"); });
+    config.printerOrigins = "";
+    expect(await printerAdapters.octoprint.status({ orgId, origin, apiKey })).toEqual({ state: "blocked" });
+    expect(calls).toBe(0);
+  });
+});
+
+describe("PrusaLink job controls", () => {
+  it("targets a native job ID, accepts one acknowledgement, and never repeats the action", async () => {
+    const calls: string[] = [];
+    await mockPrinter((req, res) => {
+      calls.push(req.method + " " + req.url);
+      if (req.method === "PUT" || req.method === "DELETE") {
+        expect(req.headers["x-api-key"]).toBe(apiKey);
+        res.writeHead(204).end();
+      } else res.end("{}");
+    });
+    config.dispatchOrigins = config.printerOrigins;
+    const connection = { orgId, origin, apiKey };
+    for (const [action, path] of [["pause", "/api/v1/job/42/pause"],
+      ["resume", "/api/v1/job/42/resume"], ["cancel", "/api/v1/job/42"]] as const) {
+      expect(await controlPrusaJob(connection, action, "42", AbortSignal.timeout(2000))).toBe("acknowledged");
+      expect(calls.at(-1)).toBe((action === "cancel" ? "DELETE" : "PUT") + " " + path);
+    }
+    expect(calls).toHaveLength(3);
+    expect(await controlPrusaJob(connection, "pause", "../42", AbortSignal.timeout(2000))).toBe("rejected");
+    expect(calls).toHaveLength(3);
+  });
+
+  it("leaves a lost acknowledgement unknown and rejects a known conflict", async () => {
+    let calls = 0;
+    await mockPrinter((_req, res) => { calls++; res.writeHead(calls === 1 ? 409 : 500).end(); });
+    config.dispatchOrigins = config.printerOrigins;
+    const connection = { orgId, origin, apiKey };
+    expect(await controlPrusaJob(connection, "pause", "42", AbortSignal.timeout(2000))).toBe("rejected");
+    expect(await controlPrusaJob(connection, "pause", "42", AbortSignal.timeout(2000))).toBe("unknown");
+    expect(calls).toBe(2);
+  });
+
+  it("requires the separate write allowlist before sending a job command", async () => {
+    let calls = 0;
+    await mockPrinter((_req, res) => { calls++; res.writeHead(204).end(); });
+    const result = await controlPrusaJob({ orgId, origin, apiKey }, "cancel", "42", AbortSignal.timeout(2000));
+    expect(result).toBe("unknown");
+    expect(calls).toBe(0);
+  });
 });
 
 describe("Moonraker status", () => {
@@ -304,6 +380,7 @@ describe("opt-in printer writes", () => {
   const bytes = Buffer.from("; synthetic job\n");
   const checksum = createHash("sha256").update(bytes).digest("hex");
   const signal = () => AbortSignal.timeout(3000);
+  const attempt = "60cbb238-62bb-42da-b4fd-57348dfa067a";
   const moonraker = printerAdapters.moonraker.dispatch!;
   const prusa = printerAdapters.prusalink.dispatch;
 
@@ -323,10 +400,10 @@ describe("opt-in printer writes", () => {
       res.end(JSON.stringify({ result: "ok" }));
     });
     config.dispatchOrigins = "other=" + origin;
-    expect(await moonraker.upload(connection, bytes, checksum, signal())).toBeUndefined();
+    expect(await moonraker.upload(connection, bytes, checksum, signal(), attempt)).toBeUndefined();
     config.dispatchOrigins = config.printerOrigins;
-    const remote = await moonraker.upload(connection, bytes, checksum, signal());
-    expect(remote).toMatch(/^enmesh-[\da-f-]+\.gcode$/);
+    const remote = await moonraker.upload(connection, bytes, checksum, signal(), attempt);
+    expect(remote).toBe("enmesh-" + attempt + ".gcode");
     expect(calls).toEqual(["POST /server/files/upload"]);
     expect(body).toContain('name="print"\r\n\r\nfalse');
     expect(body).toContain('name="checksum"\r\n\r\n' + checksum);
@@ -349,7 +426,7 @@ describe("opt-in printer writes", () => {
       req.socket.destroy();
     });
     config.dispatchOrigins = config.printerOrigins;
-    expect(await moonraker.upload(connection, bytes, checksum, signal())).toBeUndefined();
+    expect(await moonraker.upload(connection, bytes, checksum, signal(), attempt)).toBeUndefined();
     for (let i = 0; i < 3; i++) expect(await moonraker.start(connection, "job.gcode", signal())).toBe("unknown");
     expect(calls).toBe(4);
     expect(printerAdapters.bambu.dispatch).toBeUndefined();
@@ -372,7 +449,8 @@ describe("opt-in printer writes", () => {
       res.writeHead(req.method === "PUT" ? 201 : 204).end();
     });
     config.dispatchOrigins = config.printerOrigins;
-    const path = await prusa.upload(user, bytes, checksum, signal());
+    const path = await prusa.upload(user, bytes, checksum, signal(), attempt);
+    expect(path).toContain("/enmesh-" + attempt + ".gcode");
     expect(path).toMatch(/^\/api\/v1\/files\/(usb|local)\/enmesh-[\da-f-]+\.gcode$/);
     expect(path?.split("/")[4]).toBe(volume.split("/")[1]);
     expect(await prusa.start(user, path!, signal())).toBe("started");

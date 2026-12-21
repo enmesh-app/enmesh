@@ -70,7 +70,8 @@ export function PrintQueueView({
   const workshop = useQuery({ queryKey: ["workshop", orgId], queryFn: api.workshop,
     enabled: !!prepare || !!board.data?.items.length, refetchInterval: 30_000 });
   const directory = useQuery({ queryKey: ["printers", orgId], queryFn: api.listPrinters, refetchOnMount: "always" });
-  const printers = directory.isError ? [] : directory.data?.items.filter(item => item.dispatchOrigin) ?? [];
+  const printers = directory.isError ? [] : directory.data?.items.filter(item =>
+    item.dispatchOrigin && item.control?.allowed.includes("upload")) ?? [];
   const [dispatch, setDispatch] = useState<QueueItemDto | null>(null);
   const batches = useQuery({ queryKey: ["print-batches", orgId], queryFn: api.listPrintBatches });
   const [batchFilter, setBatchFilter] = useState("all");
@@ -250,7 +251,7 @@ export function PrintQueueView({
                           {(item.fileEntryId || item.modelSetId) && <Button size="sm" variant="outline" disabled={!board.data}
                             onClick={() => setPrepare({ item })}>Prepare</Button>}
                           {status === "queued" && item.dispatchSha256 && item.quantity === 1 && item.completedCount === 0 && printers.length > 0 &&
-                            <Button size="sm" onClick={() => setDispatch(item)}>Print now…</Button>}
+                            <Button size="sm" onClick={() => setDispatch(item)}>Send to printer…</Button>}
                           {PRINT_QUEUE_TRANSITIONS[status].map(next => (
                             <Button variant="outline" size="sm" key={next} disabled={move.isPending}
                               onClick={() => move.mutate({ item, status: next })}>{moveLabels[next]}</Button>

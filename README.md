@@ -56,9 +56,9 @@ You can follow the whole workflow without a printer connection.
 <details>
 <summary>Connect printers and inventory</summary>
 
-Hub reads status from Moonraker, PrusaLink, and Bambu LAN.
+Hub reads status from Moonraker, PrusaLink, Bambu LAN, and OctoPrint.
 Direct printing requires [separate setup](https://enmesh.app/docs/integrations/#9-start-a-print-from-print-queue) for Moonraker or PrusaLink.
-Bambu LAN only reports status.
+Bambu LAN and OctoPrint only report status.
 You can also import Spoolman inventory or send files to Printbuddy without starting a print.
 
 </details>

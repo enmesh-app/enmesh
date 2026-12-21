@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import { readLan } from "./lan.js";
+import { readLan, writePrinter } from "./lan.js";
 import type { PrinterAdapter, PrinterConnection } from "./printers.js";
 
 // PrusaLink uses HTTP Digest on current firmware and X-Api-Key on older installations.
@@ -33,13 +33,28 @@ export async function prusaGet({ orgId, origin, username, apiKey }: PrinterConne
 
 // Get a challenge with a safe read. Never replay an upload or start request.
 export async function prusaWriteHeaders(
-  { orgId, origin, username, apiKey }: PrinterConnection, method: "PUT" | "POST", path: string, signal: AbortSignal,
+  { orgId, origin, username, apiKey }: PrinterConnection, method: "PUT" | "POST" | "DELETE", path: string, signal: AbortSignal,
 ): Promise<Record<string, string> | undefined> {
   if (!username) return apiKey ? { "X-Api-Key": apiKey } : {};
   const response = await readLan(orgId, origin, "/api/v1/status", {}, false, signal);
   if (response.ok || !response.challenge || !apiKey) return;
   const authorization = digest(response.challenge, username, apiKey, path, method);
   if (authorization) return { Authorization: authorization };
+}
+
+// PrusaLink addresses the current job by its native numeric ID. A lost reply
+// leaves the outcome unknown. The caller must read the printer before retrying.
+export async function controlPrusaJob(connection: PrinterConnection, action: "pause" | "resume" | "cancel",
+  jobId: string, signal: AbortSignal): Promise<"acknowledged" | "rejected" | "unknown"> {
+  if (!/^[1-9][0-9]{0,9}$/.test(jobId) || Number(jobId) > 2147483647 || signal.aborted) return "rejected";
+  const path = "/api/v1/job/" + jobId + (action === "cancel" ? "" : "/" + action);
+  const method = action === "cancel" ? "DELETE" : "PUT";
+  const headers = await prusaWriteHeaders(connection, method, path, signal);
+  if (!headers || signal.aborted) return "rejected";
+  const response = await writePrinter(connection, method, path, headers, Buffer.alloc(0), signal);
+  if (response?.code === 204) return "acknowledged";
+  if (response && [401, 403, 404, 409].includes(response.code)) return "rejected";
+  return "unknown";
 }
 
 const states = {
