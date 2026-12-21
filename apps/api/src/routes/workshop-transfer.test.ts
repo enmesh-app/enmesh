@@ -226,6 +226,30 @@ describe.skipIf(process.env.ENMESH_REQUIRE_DB_TESTS !== "1")("workshop transfer"
     await withOrgTx(source, tx => tx.execute(sql`DELETE FROM file_entries WHERE org_id=${source} AND id=${oldFile}`));
     await recover(next, false);
   });
+  it("round-trips all material labels from a finished 64-spool attempt", async () => {
+    const project = randomUUID(), build = randomUUID(), attempt = randomUUID();
+    const spools = Array.from({ length: 64 }, (_, i) => ({
+      filamentId: null, name: String(i).padEnd(120, "M"), grams: 1, pricePerKg: null,
+    }));
+    const material = spools.map(s => s.name).join(", ");
+    await withOrgTx(source, async tx => {
+      await tx.execute(sql`INSERT INTO model_sets(id,org_id,name) VALUES (${project},${source},'Materials')`);
+      await tx.execute(sql`INSERT INTO named_builds(org_id,model_set_id,id,revision,plan)
+        VALUES (${source},${project},${build},1,'{"name":"Many colors"}')`);
+      await tx.execute(sql`INSERT INTO build_attempts
+        (org_id,model_set_id,build_id,id,queue_id,file_id,plate,copies,outputs,status,materials)
+        VALUES (${source},${project},${build},${attempt},gen_random_uuid(),gen_random_uuid(),'Plate',1,'[]','done',
+        ${JSON.stringify({ currency: null, spools })}::jsonb)`);
+    });
+    const exported = await call(source, "/export");
+    expect(exported.status).toBe(200);
+    const saved = await exported.json() as WorkshopTransfer;
+    expect(saved.history.find(h => h.id === attempt)?.material).toBe(material);
+    const preview = await (await call(destination, "/preview", "POST", { archive: saved })).json() as Preview;
+    expect((await call(destination, "/apply", "POST", { archive: saved, previewId: preview.previewId })).status).toBe(200);
+    const copy = await (await call(destination, "/export")).json() as WorkshopTransfer;
+    expect(copy.history.find(h => h.id === attempt)?.material).toBe(material);
+  });
   it("reports ambiguous files and rejects a changed preview", async () => {
     const changed = { ...archive, source: randomUUID(), files: [{ ...archive.files[0]!, sha256: "e".repeat(64) }] };
     const draft = (await (await call(destination, "/preview", "POST", { archive: changed })).json()) as Preview;

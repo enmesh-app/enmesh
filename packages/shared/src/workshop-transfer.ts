@@ -44,7 +44,9 @@ const history = z.strictObject({
   filename: z.string().max(255).nullable(),
   revision: z.string().max(128).nullable(),
   printerName: z.string().max(120).nullable(),
-  material: z.string().max(200).nullable(),
+  // An attempt can join 64 labels. Inventory labels include the brand, material,
+  // color, provider and spool identifiers as well as separators.
+  material: z.string().max(64 * 512).nullable(),
   seconds: z.number().int().min(0).nullable(),
   grams: z.number().min(0).nullable(),
   notes: z.string().max(2000).nullable(),
