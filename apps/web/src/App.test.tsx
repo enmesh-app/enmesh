@@ -258,6 +258,23 @@ describe("App catalog search and three-part rights badges", () => {
     });
   });
 
+  it("closes Hub navigation on Escape and when a maker chooses a view", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    const toggle = await screen.findByRole("button", { name: "Hub navigation" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // A pointer click in WebKit need not focus the button.
+    act(() => toggle.click());
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{Escape}");
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    await user.click(screen.getByRole("button", { name: /Virtual Model Sets/ }));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("refreshes the matching slice after processing finishes without a thumbnail", async () => {
     const client = new QueryClient();
     const key = ["file-detail", "slice"];

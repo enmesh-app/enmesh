@@ -71,6 +71,18 @@ After you connect a printer, compare its status in Hub with the display on the p
 
 ## 1. Enmesh Studio to Enmesh Hub
 
+### Switch apps
+
+In [versions with the suite switcher](https://github.com/enmesh-app/enmesh/issues/220), select **Studio** in the Hub header or **Hub** in the Studio header.
+The other app opens in a new tab. If prompted, sign in there.
+Your first tab stays open with your draft. Switching apps does not save a revision or transfer a file.
+
+If you run both apps, set `ENMESH_STUDIO_URL` in Hub and `STUDIO_ENMESH_HUB_PUBLIC_ORIGIN` in Studio.
+Use each app’s browser address, such as `https://studio.example.org` and `https://hub.example.org`.
+Include any custom port. Omit paths, trailing slashes, query strings and credentials.
+On the same computer, you can use HTTP on localhost. Restart both apps.
+Navigation needs no API key.
+
 ### Receive a slice review
 
 To link a review, you need write access to a named build with a printed part.
@@ -90,11 +102,8 @@ If two parts share a name, give them distinct names first.
 If the save result is unclear, select **Retry**. Hub keeps one copy of the review.
 Linking a review leaves stock and progress unchanged. It never approves, queues or starts a print.
 
-To connect the tabs, set `ENMESH_STUDIO_URL` in Hub and `STUDIO_ENMESH_HUB_PUBLIC_ORIGIN` in Studio.
-Use each site's browser address, such as `https://studio.example.org` and `https://hub.example.org`.
-If the address uses a custom port, include it. Omit paths and trailing slashes.
-On the same computer, you can use HTTP on localhost.
-Restart both services. The review uses your Hub sign-in and needs no API key or AI service.
+The review uses the same [browser addresses](#switch-apps).
+The review uses your Hub sign-in and needs no API key or AI service.
 If the sites cannot connect, [export and import the review file](/docs/studio/design-workspace/#record-a-slice-review-in-hub).
 
 ### Upload a design revision

@@ -6,11 +6,11 @@ description: Follow work on Hub, Capture, and Studio. Find the releases and guid
 The [Enmesh Suite Roadmap](https://github.com/orgs/enmesh-app/projects/1) shows planned work, work in progress, and completed issues.
 For a specific feature, open its issue to see the scope and follow the discussion.
 
-## Complete on main · Run a personal workshop
+## Run a personal workshop
 
 [M6](https://github.com/enmesh-app/enmesh/issues/222) brings a personal workshop into Hub.
 [Hub v0.1.16](https://github.com/enmesh-app/enmesh/releases/tag/v0.1.16) includes printer controls, filament tracking and print history.
-Workshop recovery, reminder rules and event feeds require a build after v0.1.16.
+[Hub v0.1.17](https://github.com/enmesh-app/enmesh/releases/tag/v0.1.17) adds [workshop recovery](/docs/print-queue/#move-workshop-records), [optional reminders](/docs/print-queue/#make-workshop-reminders) and [event feeds](/docs/integrations/#workshop-event-feeds-and-webhooks).
 
 You own two printers of the same model. One has a larger nozzle. The other is halfway through a rebuild.
 Which one printed your last good part, and what changed since then?
@@ -46,6 +46,12 @@ Core tasks work with AI off. Printer control stays optional. Reminders cannot st
 A change can reach the main branch before it appears in a release.
 Compare your installed version with the [Hub and Capture releases](https://github.com/enmesh-app/enmesh/releases) or [Studio releases](https://github.com/enmesh-app/enmesh-studio/releases).
 Hub and Studio have separate release schedules.
+
+### Switch between Hub and Studio
+
+The [suite switcher](https://github.com/enmesh-app/enmesh/issues/220) adds a link to the other app in each header.
+It opens a new tab so you can browse the library while you work on a design.
+Track both releases in the issue. Each app still works on its own.
 
 ### Set up the workshop
 

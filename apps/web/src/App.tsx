@@ -43,6 +43,7 @@ import {
   LayoutDashboard,
   Layers,
   LogOut,
+  Menu,
   Moon,
   Plus,
   Printer,
@@ -56,6 +57,7 @@ import {
   Upload,
   User,
   Users,
+  X,
 } from "lucide-react";
 import { ProjectBatch } from "./components/ProjectBatch.js";
 import { BulkFileEditor, SmartCollectionForm } from "./components/CatalogTools.js";
@@ -65,6 +67,7 @@ import { FileDetailDrawer } from "./components/FileDetailDrawer.js";
 import { ModelSetModal } from "./components/ModelSetModal.js";
 import { SettingsView, type SettingsSection } from "./components/SettingsView.js";
 import { SetupWizard } from "./components/SetupWizard.js";
+import { SuiteSwitcher } from "./components/SuiteSwitcher.js";
 import { FilamentLibrary } from "./components/printing/FilamentLibrary.js";
 import { PrintHistory } from "./components/printing/PrintHistory.js";
 import { PrintQueueView } from "./components/printing/PrintQueueView.js";
@@ -114,7 +117,13 @@ function getInitialTab(): ActiveTab {
 
 export function App() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<ActiveTab>(getInitialTab);
+  const [tab, setActiveTab] = useState<ActiveTab>(getInitialTab);
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const navigationToggle = useRef<HTMLButtonElement>(null);
+  function setTab(next: ActiveTab) {
+    setActiveTab(next);
+    setNavigationOpen(false);
+  }
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("profile");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<string>("newest");
@@ -467,26 +476,27 @@ export function App() {
     );
   };
 
+  const collapsed = navigationOpen ? "" : "max-md:hidden";
+
   return (
-    <div className="h-screen flex bg-background text-foreground overflow-hidden">
+    <div className="h-dvh flex max-md:flex-col bg-background text-foreground overflow-hidden">
       {/* Left Sidebar */}
-      <aside className={`w-64 shrink-0 border-r border-border bg-card flex flex-col ${tab === "duplicates" || tab === "print-queue" || tab === "filaments" || tab === "settings" || tab === "workshop" ? "max-md:hidden" : ""}`}
-        style={tab === "workshop" && wall ? { display: "none" } : undefined}>
+      <aside className="w-full max-md:max-h-[75dvh] md:w-64 shrink-0 md:border-r border-border bg-card flex flex-col"
+        style={tab === "workshop" && wall ? { display: "none" } : undefined}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && navigationOpen && !event.defaultPrevented) {
+            setNavigationOpen(false);
+            navigationToggle.current?.focus();
+          }
+        }}>
         {/* Brand & Radix Workspace Switcher */}
-        <div className="p-3.5 border-b border-border flex flex-col gap-3">
-          <div className="flex items-center justify-between px-0.5">
-            <div className="flex items-center gap-2">
-              <img src="/favicon.svg" alt="" width={28} height={28} className="size-7 rounded-lg" />
-              <span className="font-semibold tracking-tight text-sm text-foreground" translate="no">
-                Enmesh
-              </span>
-              <Badge tone="accent" className="text-[10px]">
-                Hub
-              </Badge>
-            </div>
+        <div className="p-3.5 max-md:py-2 border-b border-border flex flex-col gap-3">
+          <div className="flex items-center">
+            <SuiteSwitcher studio={me.companionUrls.studio} />
             <Button
               variant="ghost"
               size="icon"
+              className="ml-auto"
               onClick={() => quickToggleTheme.mutate()}
               aria-label="Toggle color theme"
               title={preferences.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
@@ -497,6 +507,15 @@ export function App() {
                 <Moon className="size-3.5" aria-hidden="true" />
               )}
             </Button>
+            <Button ref={navigationToggle} variant="ghost" size="icon" className="md:hidden"
+              aria-label="Hub navigation" aria-expanded={navigationOpen} aria-controls="hub-navigation"
+              onClick={(event) => {
+                // Keep Escape inside the sidebar even when a click leaves focus elsewhere.
+                event.currentTarget.focus({ preventScroll: true });
+                setNavigationOpen(open => !open);
+              }}>
+              {navigationOpen ? <X className="size-4" aria-hidden="true" /> : <Menu className="size-4" aria-hidden="true" />}
+            </Button>
           </div>
 
           <DropdownMenu>
@@ -504,7 +523,7 @@ export function App() {
               <button
                 type="button"
                 aria-label="Switch workspace"
-                className="w-full flex items-center justify-between gap-2 rounded-lg border border-border bg-background/70 px-2.5 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                className={`w-full flex items-center justify-between gap-2 rounded-lg border border-border bg-background/70 px-2.5 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer ${collapsed}`}
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="size-6 rounded-md bg-primary/15 border border-primary/25 text-primary text-[11px] font-semibold flex items-center justify-center shrink-0">
@@ -553,7 +572,7 @@ export function App() {
         </div>
 
         {/* Navigation */}
-        <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-5 text-xs">
+        <div id="hub-navigation" className={`flex-1 overflow-y-auto p-3 flex flex-col gap-5 text-xs ${collapsed}`}>
           <div className="flex flex-col gap-1">
             <button
               type="button"
@@ -736,40 +755,26 @@ export function App() {
             </div>
           )}
 
-          {/* Suite Companion Links */}
-          {(me.companionUrls.studio || me.companionUrls.printbuddy) && (
+          {me.companionUrls.printbuddy && (
             <div className="flex flex-col gap-1 pt-3 border-t border-border">
               <div className="px-2.5 pb-0.5 text-[11px] font-medium text-muted-foreground">
-                Enmesh Suite
+                External tools
               </div>
-              {me.companionUrls.studio && (
-                <a
-                  href={me.companionUrls.studio}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground"
-                >
-                  <span>Enmesh Studio</span>
-                  <ExternalLink className="size-3" aria-hidden="true" />
-                </a>
-              )}
-              {me.companionUrls.printbuddy && (
-                <a
-                  href={me.companionUrls.printbuddy}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground"
-                >
-                  <span>Printbuddy</span>
-                  <ExternalLink className="size-3" aria-hidden="true" />
-                </a>
-              )}
+              <a
+                href={me.companionUrls.printbuddy}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground"
+              >
+                <span>Printbuddy</span>
+                <ExternalLink className="size-3" aria-hidden="true" />
+              </a>
             </div>
           )}
         </div>
 
         {/* Bottom Worker Activity & Profile Menu */}
-        <div className="p-3 border-t border-border flex flex-col gap-2">
+        <div className={`p-3 border-t border-border flex flex-col gap-2 ${collapsed}`}>
           <button
             type="button"
             onClick={() => setShowStorageModal(true)}
@@ -887,10 +892,10 @@ export function App() {
           }}
         />
       ) : (
-        <main className="flex-1 flex flex-col min-w-0">
+        <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-y-auto">
           {/* Top Catalog Toolbar */}
-          <header className="px-5 py-3 border-b border-border bg-card/80 backdrop-blur flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 min-w-[220px]">
+          <header className="px-3 sm:px-5 py-3 border-b border-border bg-card/80 backdrop-blur flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 max-sm:basis-full min-w-[220px]">
               <Search
                 className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-hidden="true"
@@ -926,11 +931,11 @@ export function App() {
             </div>
 
             {/* Usage Rights Filter Dropdown (Radix Select) */}
-            <div className="w-44">
+            <div className="w-44 max-sm:flex-1 max-sm:min-w-0">
               <Select value={rightsFilter} onValueChange={setRightsFilter}>
-                <SelectTrigger size="sm" aria-label="Filter by usage rights">
+                <SelectTrigger size="sm" aria-label="Filter by usage rights" className="max-sm:gap-1 max-sm:px-2">
                   <span className="flex items-center gap-1.5 truncate">
-                    <Scale className="size-3 text-muted-foreground shrink-0" aria-hidden="true" />
+                    <Scale className="size-3 text-muted-foreground shrink-0 max-sm:hidden" aria-hidden="true" />
                     <SelectValue />
                   </span>
                 </SelectTrigger>
@@ -950,11 +955,11 @@ export function App() {
 
             {/* Sort Dropdown (Radix Select) */}
             {tab === "files" && (
-              <div className="w-40">
+              <div className="w-40 max-sm:flex-1 max-sm:min-w-0">
                 <Select value={sortBy} onValueChange={setSortBy}>
-                  <SelectTrigger size="sm" aria-label="Sort catalog">
+                  <SelectTrigger size="sm" aria-label="Sort catalog" className="max-sm:gap-1 max-sm:px-2">
                     <span className="flex items-center gap-1.5 truncate">
-                      <ArrowUpDown className="size-3 text-muted-foreground shrink-0" aria-hidden="true" />
+                      <ArrowUpDown className="size-3 text-muted-foreground shrink-0 max-sm:hidden" aria-hidden="true" />
                       <SelectValue />
                     </span>
                   </SelectTrigger>
@@ -971,7 +976,7 @@ export function App() {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 max-sm:basis-full max-sm:[&>button]:flex-1">
               {tab === "files" && activeOrg?.role !== "viewer" && checkedFileIds.length > 0 && (
                 <>
                 {selectedProjects.length > 0 && <Button size="sm" variant="secondary" onClick={() => setBatch(selectedProjects)}>
@@ -1043,7 +1048,7 @@ export function App() {
           {tab === "files" ? (
             <div ref={gridParentRef} className="flex-1 overflow-y-auto p-5">
               {items.length === 0 ? (
-                <div className="h-full min-h-[360px] flex flex-col items-center justify-center text-center gap-3.5 border border-dashed border-border rounded-2xl p-10 bg-card/40">
+                <div className="h-full min-h-[360px] flex flex-col items-center justify-center text-center gap-3.5 border border-dashed border-border rounded-2xl p-4 sm:p-10 bg-card/40">
                   <div className="size-12 rounded-xl bg-primary/12 text-primary flex items-center justify-center">
                     <Box className="size-6" aria-hidden="true" />
                   </div>
@@ -1057,7 +1062,7 @@ export function App() {
                       Managed Inbox, or attach a read-only NAS library to scan in place.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap justify-center items-center gap-2">
                     <Button size="sm" onClick={() => fileInputRef.current?.click()}>
                       <Upload className="size-3.5" aria-hidden="true" /> Upload Models
                     </Button>
