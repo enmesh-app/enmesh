@@ -18,9 +18,10 @@ import { printerAdapters } from "../integrations/printers.js";
 import { createApp } from "../app.js";
 import { generateApiKey } from "../auth/better-auth.js";
 import { config } from "../config.js";
-import { PACK_ROLE_PAGE_SIZE, type PackRolePage } from "@enmesh/shared";
+import { BuildPlanSchema, PACK_ROLE_PAGE_SIZE, type PackRolePage } from "@enmesh/shared";
 import {
   apiKeys,
+  buildAttempts,
   collections,
   creatorLinks,
   creators,
@@ -82,7 +83,7 @@ async function checkDbReachable(): Promise<boolean> {
   }
 }
 
-const dbAvailable = await checkDbReachable();
+const dbAvailable = !!process.env.DATABASE_URL?.trim() && await checkDbReachable();
 if (!dbAvailable && process.env.ENMESH_REQUIRE_DB_TESTS === "1") {
   throw new Error("ENMESH_REQUIRE_DB_TESTS=1 is set, but PostgreSQL is not reachable");
 }
@@ -310,6 +311,142 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       }),
     });
     expect(dupInit.status).toBe(409);
+  });
+
+  it("opens the exact print from a private alert and leaves it unresolved on acknowledgement", async () => {
+    const { printerJobs } = await import("../db/index.js");
+    const { recordPrinterEvents } = await import("../jobs/printer-alerts.js");
+    const orgId = orgAId;
+    const call = (path: string, key = orgAFullKey, method = "GET", body?: object) =>
+      app.request("/api/v1/workshop" + path, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined });
+    const settings = { defaults: { events: ["offline"], channels: [] }, rules: [], quiet: null };
+    const save = (data: object, key = orgAFullKey) => call("/alerts/settings", key, "PUT", data);
+    expect((await save(settings, orgAReadKey)).status).toBe(403);
+    expect((await save({ ...settings, quiet: { start: "22:00", end: "06:00", timeZone: "bad/zone" } })).status).toBe(400);
+    expect((await save(settings)).status).toBe(200);
+    const { id, jobId } = await withOrgTx(orgId, async tx => {
+      const [machine] = await tx.insert(workspacePrinters).values({ orgId, name: "Finch", kind: "moonraker",
+        origin: "https://fixture.example.org" }).returning();
+      const printer = machine!;
+      const now = new Date();
+      const filename = "pin.gcode";
+      const jobs = await tx.insert(printerJobs).values(["old", "latest"].map(deviceKey => ({
+        orgId, printerId: printer.id, deviceKey, filename, state: "uncertain" as const, startedAt: now, lastSeenAt: now,
+      }))).returning();
+      const jobId = jobs[0]!.id;
+      const status = { state: "printing" as const, filename };
+      await recordPrinterEvents(tx, { ...printer, setup: {} }, { activeJobId: jobId, status, lastGood: status },
+        { state: "offline" }, jobId, [], now);
+      return { id: printer.id, jobId };
+    });
+    try {
+      const inbox = await (await call("/alerts", orgAReadKey)).json() as import("@enmesh/shared").WorkshopAlerts;
+      expect(inbox).toMatchObject({ settings, incidents: [{ kind: "offline", events: [{ jobId, printerId: id, name: "Finch" }] }] });
+      const alert = "/alerts/" + inbox.incidents[0]!.id;
+      const timeline = "/printers/" + id + "/timeline";
+      const exact = "/printers/" + id + "/jobs/" + jobId;
+      expect((await call(alert, orgBFullKey)).status).toBe(404);
+      expect((await call(exact, orgBFullKey)).status).toBe(404);
+      expect((await call(exact.replace(id, crypto.randomUUID()))).status).toBe(404);
+      expect(await (await call(timeline, orgBFullKey)).json()).toEqual({ items: [] });
+      expect(await (await call(timeline)).json()).toMatchObject({ items: [{ kind: "offline", jobId }] });
+      const act = (action: string, key = orgAFullKey) => call(alert, key, "POST", { action });
+      expect((await act("mute", orgAReadKey)).status).toBe(403);
+      expect((await act("mute", orgBFullKey)).status).toBe(404);
+      expect((await act("mute")).status).toBe(200);
+      expect(await (await call(alert)).json()).toMatchObject({ mutedUntil: expect.any(String) });
+      expect((await act("unmute")).status).toBe(200);
+      expect((await act("acknowledge")).status).toBe(200);
+      expect(await (await call("/alerts")).json()).toMatchObject({ incidents: [] });
+      expect(await (await call(alert)).json()).toMatchObject({ acknowledgedAt: expect.any(String), mutedUntil: null });
+      expect(await (await call(exact, orgAReadKey)).json()).toMatchObject({ id: jobId, state: "uncertain", reviewedAt: null });
+    } finally {
+      await withOrgTx(orgId, async tx => {
+        await tx.delete(workspacePrinters).where(eq(workspacePrinters.id, id));
+        await tx.execute(sql`DELETE FROM printer_alert_settings WHERE org_id = ${orgId}::uuid`);
+      });
+    }
+  });
+
+  it("keeps plate 10 open after a lost reading and counts only one confirmed result across retries", async () => {
+    const { printerJobs, printerObservations } = await import("../db/index.js");
+    const orgId = orgAId;
+    const call = (path: string, method = "GET", body?: object, key = orgAFullKey) =>
+      app.request("/api/v1/workshop" + path, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined });
+    const seeded = await withOrgTx(orgId, async tx => {
+      const fleet = await tx.insert(workspacePrinters).values(Array.from({ length: 12 }, (_, i) => ({
+        orgId, name: i < 2 ? "Core XY" : "Machine " + i, origin: "https://test-" + i + ".example.org",
+        kind: (["moonraker", "bambu", "prusalink"] as const)[i % 3]!,
+        workshop: { nickname: "Bench " + i, nozzle: i ? "0.4 mm" : "0.6 mm" },
+      }))).returning();
+      const printerId = fleet[0]!.id;
+      const [item] = await tx.insert(printQueueItems).values({ orgId, notes: "Plate 10", status: "printing",
+        dispatchPrinterId: printerId, dispatchState: "started" }).returning();
+      const modelSetId = crypto.randomUUID(), buildId = crypto.randomUUID(), part = crypto.randomUUID();
+      await tx.insert(modelSets).values({ orgId, id: modelSetId, name: "Rover" });
+      await tx.insert(namedBuilds).values({ orgId, modelSetId, id: buildId, revision: 1,
+        plan: BuildPlanSchema.parse({ name: "Chassis", baseline: 0,
+          requirements: [{ id: part, name: "Mount", kind: "part", have: 9, quantity: 20 }] }) });
+      await tx.insert(buildAttempts).values({ orgId, modelSetId, buildId, queueId: item!.id,
+        plate: "Plate 10 of 20", copies: 1, fileId: crypto.randomUUID(), status: "printing",
+        outputs: [{ part, name: "Mount", quantity: 1 }] });
+      const now = new Date();
+      await tx.insert(printerObservations).values({ orgId, printerId, status: { state: "idle" }, polledAt: now,
+        lastGood: { state: "idle" }, lastGoodAt: now });
+      const jobs = await tx.insert(printerJobs).values(["first", "second"].map(deviceKey => ({
+        orgId, printerId, filename: "plate10.gcode", deviceKey, startedAt: now, lastSeenAt: now,
+        state: "uncertain" as const, setup: { nozzle: "0.6 mm" },
+      }))).returning();
+      await tx.insert(printerJobs).values([true, false].map(observedLive => ({
+        orgId, printerId: fleet[1]!.id, filename: "external.gcode", deviceKey: String(observedLive),
+        startedAt: now, lastSeenAt: now, state: "complete" as const, observedLive,
+      })));
+      return { fleet, printerId, item: item!, jobs, now, modelSetId, buildId };
+    });
+    const { fleet, printerId, item, jobs, now } = seeded;
+    try {
+      const patch = { ids: fleet.map(p => p.id), patch: { group: "Garage", labels: ["Test"] } };
+      expect((await call("/printers", "PATCH", patch, orgAReadKey)).status).toBe(403);
+      expect((await call("/printers", "PATCH", patch, orgBFullKey)).status).toBe(404);
+      expect((await call("/printers", "PATCH", { ...patch, patch: { origin: "other" } })).status).toBe(400);
+      expect((await call("/printers", "PATCH", patch)).status).toBe(200);
+      const prefs = { pins: [printerId], views: [{ search: "0.6 mm", mode: "all", name: "Large nozzles" }] };
+      expect((await call("/views", "PUT", prefs)).status).toBe(200);
+      const snapshot = await (await call("")).json() as import("@enmesh/shared").WorkshopSnapshot;
+      expect(snapshot.preferences).toEqual(prefs);
+      expect(snapshot.printers.find(p => p.id === fleet[1]!.id)?.openJobs).toBe(1);
+      expect(snapshot.printers.find(p => p.id === printerId)).toMatchObject({ openJobs: 2,
+        profile: { group: "Garage", nozzle: "0.6 mm" }, status: { state: "idle" } });
+      expect(JSON.stringify(snapshot)).not.toContain("test-0.example.org");
+      const history = "/printers/" + printerId + "/jobs";
+      expect(await (await call(history, "GET", undefined, orgBFullKey)).json()).toMatchObject({ items: [] });
+      const review = (index: number) => "/jobs/" + jobs[index]!.id + "/review";
+      const input = { outcome: "done", expectedLastSeenAt: now.toISOString(), queueId: item.id, version: item.dispatchVersion };
+      expect((await call(review(0), "POST", input, orgAReadKey)).status).toBe(403);
+      expect((await call(review(0), "POST", input, orgBFullKey)).status).toBe(404);
+      expect((await call(review(0), "POST", { ...input, version: crypto.randomUUID() })).status).toBe(409);
+      const readItem = () => withOrgTx(orgId, tx => tx.select().from(printQueueItems).where(eq(printQueueItems.id, item.id)));
+      expect((await readItem())[0]).toMatchObject({ status: "printing", completedCount: 0 });
+      const replies = await Promise.all([call(review(0), "POST", input), call(review(0), "POST", input)]);
+      expect(replies.map(r => r.status).sort()).toEqual([200, 409]);
+      expect((await call(review(1), "POST", input)).status).toBe(409);
+      expect((await readItem())[0]).toMatchObject({ status: "done", completedCount: 1, dispatchState: null });
+      const updated = await (await call("")).json() as import("@enmesh/shared").WorkshopSnapshot;
+      expect(updated.printers.find(p => p.id === printerId)).toMatchObject({ openJobs: 1,
+        lastSuccess: { id: jobs[0]!.id, setup: { nozzle: "0.6 mm" },
+          build: { buildId: seeded.buildId, name: "Chassis", plate: "Plate 10 of 20" } } });
+      const attempts = await withOrgTx(orgId, tx => tx.select().from(buildAttempts)
+        .where(eq(buildAttempts.queueId, item.id)));
+      expect(attempts).toMatchObject([{ status: "done", copies: 1, number: 1 }]);
+    } finally {
+      await withOrgTx(orgId, async tx => {
+        await tx.delete(printQueueItems).where(eq(printQueueItems.id, item.id));
+        await tx.delete(modelSets).where(eq(modelSets.id, seeded.modelSetId));
+        await tx.delete(workspacePrinters).where(inArray(workspacePrinters.id, fleet.map(p => p.id)));
+      });
+    }
   });
 
   it("relinks only verified copies across read-only mounts and keeps builds, notes and slice references through undo", async () => {
@@ -1460,7 +1597,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     const post = async (path: string, body: object) => {
       const res = await call(path, "POST", body);
       expect(res.status).toBe(201);
-      return await res.json() as { id: string; dispatchVersion: string };
+      return await res.json() as { id: string; dispatchVersion: string; version: string };
     };
     const bytes = Buffer.from("; simulated job\n");
     const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
@@ -1488,11 +1625,25 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         };
         return data.items.find(row => row.id === item.id)!;
       };
-      const request = { queueItemId: item.id, version: item.dispatchVersion, sha256, confirmStart: true };
+      const request = { queueItemId: item.id, version: item.dispatchVersion, sha256,
+        printerVersion: printer.version, confirmStart: true, bedReady: true };
       const send = async () => call(dispatchPath, "POST", { ...request, version: (await read()).dispatchVersion });
       expect((await read()).dispatchSha256).toBe(sha256);
       expect((await call(dispatchPath, "POST", request)).status).toBe(403);
       config.dispatchOrigins = config.printerOrigins;
+      expect((await call(dispatchPath, "POST", request)).status).toBe(403);
+      const grant = await call("/printers/" + printer.id + "/grants", "POST", {
+        version: printer.version, grants: { owner: ["upload", "start"], admin: [] },
+      });
+      expect(grant.status).toBe(200);
+      const granted = await grant.json() as { version: string };
+      request.printerVersion = granted.version;
+      const maintenance = "/workshop/maintenance/printers/" + printer.id + "/pause";
+      expect((await call(maintenance, "PUT", { paused: true })).status).toBe(200);
+      expect((await send()).status).toBe(409);
+      expect(status).not.toHaveBeenCalled();
+      expect(upload).not.toHaveBeenCalled();
+      expect((await call(maintenance, "PUT", { paused: false })).status).toBe(200);
       expect((await call(dispatchPath, "POST", { ...request, confirmStart: false })).status).toBe(400);
       expect((await call(dispatchPath, "POST", { ...request, filename: "untrusted.gcode" })).status).toBe(400);
       for (const key of [orgAReadKey, orgAFullKey, orgBFullKey]) {
@@ -1505,6 +1656,15 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect((await send()).status).toBe(409);
       expect(status).not.toHaveBeenCalled();
       await fs.writeFile(path.join(orgAInboxDir, name), bytes);
+      const uploadOnly = await call(dispatchPath, "POST", {
+        queueItemId: second.id, version: second.dispatchVersion, printerVersion: granted.version,
+        sha256, confirmStart: false, confirmUpload: true,
+      });
+      expect(uploadOnly.status).toBe(200);
+      expect(await uploadOnly.json()).toEqual({ uploaded: true });
+      expect(start).not.toHaveBeenCalled();
+      status.mockClear();
+      upload.mockClear();
       status.mockResolvedValueOnce({ state: "printing" });
       expect((await send()).status).toBe(409);
       expect(upload).not.toHaveBeenCalled();
@@ -1517,6 +1677,7 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       const version = (await read()).dispatchVersion;
       const pending = call(dispatchPath, "POST", { ...request, version });
       await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+      expect((await call(maintenance, "PUT", { paused: true })).status).toBe(409);
       expect((await call(dispatchPath, "POST", { ...request, version })).status).toBe(409);
       expect((await call(dispatchPath, "POST", { ...request, queueItemId: second.id, version: second.dispatchVersion })).status).toBe(409);
       expect((await call(itemPath, "PATCH", { status: "printing" })).status).toBe(409);
@@ -1531,7 +1692,14 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect((await send()).status).toBe(409);
       expect(unknown).toMatchObject({ dispatchRecoverable: true });
       const answer = { version: unknown.dispatchVersion, outcome: "not_started" };
+      const started = { ...answer, outcome: "started" };
+      status.mockResolvedValueOnce({ state: "printing", filename: "other.gcode" });
+      expect((await call(resolve, "POST", started)).status).toBe(409);
+      status.mockResolvedValueOnce({ state: "paused" });
+      expect((await call(resolve, "POST", started)).status).toBe(409);
+      expect((await read()).dispatchVersion).toBe(unknown.dispatchVersion);
       expect((await call(resolve, "POST", answer, { "X-API-Key": orgAFullKey })).status).toBe(403);
+      status.mockResolvedValueOnce({ state: "cancelled" });
       expect((await call(resolve, "POST", answer)).status).toBe(200);
       expect((await call(resolve, "POST", answer)).status).toBe(409);
       expect((await call(dispatchPath, "POST", { ...request, version })).status).toBe(409);
@@ -1541,14 +1709,23 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       expect((await send()).status).toBe(409);
       expect(start).toHaveBeenCalledTimes(2);
       expect((await call(itemPath, "PATCH", { status: "done" })).status).toBe(200);
-      // A process crash can leave a committed claim behind before any response.
+      // Pre-upgrade claims have no action row or recoverable upload name.
       await withOrgTx(orgAId, tx => tx.update(printQueueItems).set({
         dispatchState: "sending", dispatchAt: new Date(Date.now() - 180_000), dispatchPrinterId: printer.id,
         status: "queued",
       }).where(and(eq(printQueueItems.orgId, orgAId), eq(printQueueItems.id, item.id))));
       const interrupted = await read();
       expect(interrupted).toMatchObject({ dispatchRecoverable: true });
-      expect((await call(resolve, "POST", { version: interrupted.dispatchVersion, outcome: "started" })).status).toBe(200);
+      status.mockResolvedValueOnce({ state: "printing", filename: "other.gcode" });
+      expect((await call(resolve, "POST", { version: interrupted.dispatchVersion, outcome: "started" })).status).toBe(409);
+      const legacy = { state: "printing" as const, filename: "enmesh-" + crypto.randomUUID() + ".gcode" };
+      status.mockResolvedValueOnce(legacy);
+      const checked = await (await call("/printers/" + printer.id + "/check")).json() as { checkedAt: string };
+      const decision = { version: interrupted.dispatchVersion, outcome: "started", checkedAt: checked.checkedAt };
+      status.mockResolvedValueOnce({ ...legacy, filename: "unrelated.gcode" });
+      expect((await call(resolve, "POST", decision)).status).toBe(409);
+      status.mockResolvedValueOnce(legacy);
+      expect((await call(resolve, "POST", decision)).status).toBe(200);
       expect(start).toHaveBeenCalledTimes(2);
       expect((await call(itemPath, "PATCH", { status: "done" })).status).toBe(200);
       expect((await call("/printers/" + printer.id, "DELETE")).status).toBe(200);
@@ -1623,7 +1800,9 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
       }).returning({ id: fileEntries.id }));
       const item = await add("/print-queue", { fileEntryId: file!.id, filamentId: local.id, quantity: 1 });
       await call(path, "DELETE");
-      expect(await items("/filaments")).toEqual(first);
+      expect(await items("/filaments")).toEqual(first.map(row => row.id === local.id ? {
+        ...row, reservations: [{ queueId: item, sourceId: file!.id, plateIndex: 0, grams: null }],
+      } : row));
       const reconnect = "/printers/" + await add("/printers", input);
       read.mockResolvedValueOnce({ spools: [] });
       expect((await call(reconnect + "/sync", "POST")).status).toBe(200);
@@ -1691,9 +1870,13 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
         relativePath: "spool.stl", format: "stl", category: "model",
       }).returning({ id: fileEntries.id }));
       const item = await add("/print-queue", { fileEntryId: file!.id, filamentId: local.id, quantity: 1 });
+      const reserved = await list();
+      expect(reserved).toEqual(first.map(row => row.id === local.id ? {
+        ...row, reservations: [{ queueId: item, sourceId: file!.id, plateIndex: 0, grams: null }],
+      } : row));
       read.mockResolvedValueOnce({ error: "incomplete" });
       expect((await call(path + "/sync", "POST")).status).toBe(502);
-      expect(await list()).toEqual(first);
+      expect(await list()).toEqual(reserved);
       await call(path, "DELETE");
       const reconnect = "/printers/" + await add("/printers", input);
       let release!: () => void;
@@ -2769,6 +2952,126 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     ]);
     expect((await submit(first, "Kitchen", 2, { matches: [] })).status).toBe(200);
     expect((await read()).builds[0]?.plan.matches).toEqual([]);
+  });
+
+  it("swaps spools mid-print and reconciles only actual use across a partial result, retry and two syncs", async () => {
+    const call = (path: string, data?: object, method = "POST", key = orgAFullKey) =>
+      app.request("/api/v1" + path, { method, headers: { "X-API-Key": key, "Content-Type": "application/json" },
+        body: data ? JSON.stringify(data) : undefined });
+    const post = async (path: string, data: object) => {
+      const response = await call(path, data);
+      expect(response.ok).toBe(true);
+      return (await response.json() as { id: string }).id;
+    };
+    const [machine, source] = await withOrgTx(orgAId, tx => tx.insert(workspacePrinters).values([
+      { orgId: orgAId, name: "Bench", kind: "moonraker", origin: "https://slot.invalid" },
+      { orgId: orgAId, name: "Shelf", kind: "filaman", origin: "https://stock.invalid" },
+    ]).returning());
+    const [file] = await withOrgTx(orgAId, tx => tx.insert(fileEntries).values({
+      orgId: orgAId, storageSourceId: orgARoSourceId, filename: "clips.stl", relativePath: "stock-clips.stl",
+      format: "stl", category: "model",
+    }).returning());
+    const fileId = file!.id;
+    const base = { material: "PLA", brand: "Test", storage: "Box B", tareGrams: 100, pricePerKg: 20, currency: "USD",
+      remainingGrams: 500, dried: ["2026-01-01"], lowStockGrams: 120, preset: "Fine", colorHex: "#bc4235" };
+    const spools = await Promise.all(["Rust", "Ice"].map(colorName => post("/filaments", { ...base, colorName })));
+    const a = spools.sort()[0]!, b = spools[1]!;
+    type Row = { id: string; stockVersion: string; remainingGrams: number; spoolmanId: number | null };
+    const list = async () => (await (await call("/filaments", undefined, "GET")).json() as { items: Row[] }).items;
+    const get = async (id: string) => (await list()).find(s => s.id === id)!;
+    const where = (slot: number) => ({ printerId: machine!.id, feeder: "Left", slot, tool: 0, backupFor: slot === 1 ? 0 : null });
+    const load = async (id: string, slot: number, key = orgAFullKey) => call("/filaments/" + id + "/move",
+      { expectedVersion: (await get(id)).stockVersion, location: where(slot) }, "POST", key);
+    const captured = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected network call"));
+    const trySync = (syncRevision: number) => inventory.applySpools({ ...source!, syncRevision }, [
+      { id: 9, remaining_weight: 260, filament: { material: "ABS", name: "Brick" } },
+    ]);
+    try {
+      expect((await load(a, 0, orgAReadKey)).status).toBe(403);
+      expect((await load(a, 0, orgBFullKey)).status).toBe(409);
+      expect((await load(a, 0)).status).toBe(200);
+      expect((await load(b, 0)).status).toBe(409);
+      expect((await load(b, 1)).status).toBe(200);
+      const model = await post("/model-sets", { name: "Swap", fileEntryIds: [fileId] });
+      const guide = "/model-sets/" + model + "/guide";
+      const build = crypto.randomUUID(), part = crypto.randomUUID(), root = guide + "/" + build;
+      const plan = { name: "Clips", baseline: 0, requirements: [{ name: "Clip", id: part, kind: "part", quantity: 2, fileId }] };
+      expect((await call(guide + "/builds", { id: build, revision: 0, plan }, "PUT")).status).toBe(201);
+      const start = async (quantity: number) => {
+        const id = crypto.randomUUID();
+        const res = await call(root + "/queue", { id, revision: 1, fileId, copies: 1, plate: "Clips", outputs: [{ part, quantity }] });
+        const { queueId } = await res.json() as { queueId: string };
+        expect((await call("/print-queue/" + queueId, { status: "printing" }, "PATCH")).status).toBe(200);
+        return { id, queueId };
+      };
+      const first = await start(2);
+      const swap = { expectedVersion: (await get(a)).stockVersion, location: where(1),
+        swap: { id: b, expectedVersion: (await get(b)).stockVersion } };
+      const change = () => call("/filaments/" + a + "/move", swap);
+      expect((await Promise.all([change(), change()])).map(r => r.status).sort()).toEqual([200, 409]);
+      expect(await get(a)).toMatchObject({ location: where(1), storage: null, remainingGrams: 500 });
+      expect(await get(b)).toMatchObject({ location: where(0), remainingGrams: 500 });
+      expect((await call(root + "/outcome", { attemptId: first.id, status: "partial", usable: [{ part, quantity: 1 }] })).status).toBe(200);
+      const used = (filamentId: string, grams: number, wasteGrams = 0) =>
+        ({ filamentId, grams, wasteGrams, pricePerKg: 20, source: "device" });
+      const record = (attemptId: string, lines: object[], expectedRevision?: string) =>
+        call(root + "/materials", { attemptId, spools: lines, currency: "USD", deductStock: true, expectedRevision });
+      expect((await record(first.id, [used(a, 10), used(b, 501)])).status).toBe(409);
+      expect((await get(a)).remainingGrams).toBe(500);
+      const save = () => record(first.id, [used(a, 20, 10), used(b, 21, 5)]);
+      const results = await Promise.all([save(), save()]);
+      expect(results.map(r => r.status)).toEqual([200, 200]);
+      const revision = (await results[0]!.json() as { materials: { revision: string } }).materials.revision;
+      const correction = () => record(first.id, [used(a, 20, 10), { ...used(b, 20, 5), source: "manual" }], revision);
+      expect((await correction()).status).toBe(200);
+      expect((await correction()).status).toBe(200);
+      expect((await get(b)).remainingGrams).toBe(480);
+      const retry = await start(1);
+      expect((await call("/print-queue/" + retry.queueId, { status: "done" }, "PATCH")).status).toBe(200);
+      await trySync(0);
+      const remote = (await list()).find(s => s.spoolmanId === 9)!;
+      expect((await record(retry.id, [used(remote.id, 10)])).status).toBe(409);
+      expect((await call("/filaments/" + remote.id, { storage: "Upper shelf", shopping: true }, "PATCH")).status).toBe(200);
+      const saved = await record(retry.id, [used(b, 10)]);
+      expect(saved.status).toBe(200);
+      const retryRevision = (await saved.json() as { materials: { revision: string } }).materials.revision;
+      await trySync(1);
+      expect((await list()).filter(s => s.spoolmanId === 9)).toMatchObject([
+        { id: remote.id, remainingGrams: 260, storage: "Upper shelf", shopping: true },
+      ]);
+      expect((await get(a)).remainingGrams).toBe(480);
+      expect((await get(b)).remainingGrams).toBe(470);
+      const { attempts } = await (await call(guide, undefined, "GET")).json() as import("@enmesh/shared").ProjectData;
+      const { materialTotals } = await import("@enmesh/shared");
+      expect(materialTotals(attempts)).toMatchObject({ usable: 2, grams: 50, wasteGrams: 15, cost: 1, perPart: 0.5 });
+      const old = (await get(b)).stockVersion;
+      const weigh = (grossGrams: number) => call("/filaments/" + b, { grossGrams, expectedVersion: old }, "PATCH");
+      expect((await weigh(99)).status).toBe(400);
+      expect((await weigh(560)).status).toBe(200);
+      expect((await weigh(565)).status).toBe(409);
+      expect((await record(retry.id, [used(b, 9)], retryRevision)).status).toBe(409);
+      expect((await get(b)).remainingGrams).toBe(460);
+      // A replacement controller invalidates the origin of a swap, even
+      // when the destination still reports an available slot.
+      await withOrgTx(orgAId, tx => tx.update(workspacePrinters).set({ connectionVersion: crypto.randomUUID() })
+        .where(eq(workspacePrinters.id, machine!.id)));
+      expect((await call("/filaments/" + a + "/move", { expectedVersion: (await get(a)).stockVersion, location: where(0),
+        swap: { id: b, expectedVersion: (await get(b)).stockVersion } })).status).toBe(409);
+      expect(await get(a)).toMatchObject({ location: where(1), stale: true });
+      await withOrgTx(orgAId, tx => tx.update(workspacePrinters).set({ disconnected: true }).where(eq(workspacePrinters.id, machine!.id)));
+      expect(await get(b)).toMatchObject({ stale: true });
+      expect((await call("/filaments/" + b + "/move", { location: null, storage: "Drawer", expectedVersion: (await get(b)).stockVersion })).status).toBe(200);
+      expect((await list()).filter(s => s.id === b)).toMatchObject([{ storage: "Drawer", location: null, stale: false }]);
+      expect(captured).not.toHaveBeenCalled();
+      for (const task of [first, retry]) await call("/print-queue/" + task.queueId, undefined, "DELETE");
+      spools.push(remote.id);
+    } finally {
+      captured.mockRestore();
+      await withOrgTx(orgAId, async tx => {
+        await tx.delete(filaments).where(inArray(filaments.id, spools));
+        await tx.delete(workspacePrinters).where(inArray(workspacePrinters.id, [machine!.id, source!.id]));
+      });
+    }
   });
 
   it("keeps spool snapshots across retries and never writes back to inventory", async () => {

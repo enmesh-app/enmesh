@@ -74,12 +74,12 @@ export function Report({ project, refresh, busy }: { busy?: boolean; project: Pr
   </>;
 }
 
-export function ProjectHandoff({ id, filename, target, close }: {
-  id: string; filename: string; target: ProjectSlicer; close: () => void;
+export function ProjectHandoff({ id, filename, target, initialPlate, close }: {
+  id: string; filename: string; target: ProjectSlicer; initialPlate?: number; close: () => void;
 }) {
   // Never reuse a spent desktop link when the dialog reopens.
   const session = useId();
-  const [plate, setPlate] = useState("all");
+  const [plate, setPlate] = useState(initialPlate === undefined ? "all" : String(initialPlate));
   const query = useQuery({
     queryKey: ["prepare-3mf", id, target, session, plate],
     queryFn: () => plate === "all" ? api.prepareProject(id, target) : api.prepareProject(id, target, Number(plate)),

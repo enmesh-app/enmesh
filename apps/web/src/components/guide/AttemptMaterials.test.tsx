@@ -36,12 +36,39 @@ it("records multiple manual spools, distinguishes zero from blank and refreshes 
   await user.type(second, "Support");
   await user.click(screen.getByText("Save material"));
   await waitFor(() => expect(refresh).toHaveBeenCalledWith({ queryKey: ["guide", "shop", "project"] }));
+  expect(refresh).toHaveBeenCalledWith({ queryKey: ["filaments", "shop"] });
+  expect(refresh).toHaveBeenCalledWith({ queryKey: ["plate-plans", "shop"] });
   expect(api.recordMaterials).toHaveBeenCalledWith("project", row.buildId, {
-    attemptId: row.id, currency: "EUR", spools: [
-      { filamentId: null, name: "Teal", grams: 15.5, pricePerKg: 0 },
-      { filamentId: null, name: "Support", grams: null, pricePerKg: null },
+    attemptId: row.id, currency: "EUR", deductStock: false, spools: [
+      { filamentId: null, name: "Teal", grams: 15.5, pricePerKg: 0, source: "manual", wasteGrams: null },
+      { filamentId: null, name: "Support", grams: null, pricePerKg: null, source: "manual", wasteGrams: null },
     ],
   });
+});
+
+it.each([null, crypto.randomUUID()])("keeps the opening revision %s through a guide refresh", async revision => {
+  const user = userEvent.setup();
+  const client = new QueryClient();
+  vi.mocked(api.listFilaments).mockResolvedValue({ items: [] });
+  vi.mocked(api.recordMaterials).mockRejectedValueOnce(new Error("Material record changed"));
+  const form = (version: string | null, grams: number) => {
+    const materials = { currency: null, revision: version ?? undefined,
+      spools: [{ filamentId: null, name: "PLA", grams, pricePerKg: null }] };
+    return <QueryClientProvider client={client}>
+      <AttemptMaterials row={{ ...row, materials }} model="project" orgId="shop" disabled={false} currency={null} />
+    </QueryClientProvider>;
+  };
+  const { rerender } = render(form(revision, 50));
+  await user.click(screen.getByText("Correct material record"));
+  rerender(form(crypto.randomUUID(), 60));
+  expect(screen.getByLabelText("Actual grams")).toHaveValue(50);
+  await user.click(screen.getByText("Save material"));
+  expect(await screen.findByText("Material record changed")).toBeVisible();
+  expect(api.recordMaterials).toHaveBeenLastCalledWith("project", row.buildId,
+    expect.objectContaining({ expectedRevision: revision }));
+  await user.click(screen.getByText("Cancel"));
+  await user.click(screen.getByText("Correct material record"));
+  expect(screen.getByLabelText("Actual grams")).toHaveValue(60);
 });
 
 it("shows the saved price to a viewer without loading current inventory", () => {

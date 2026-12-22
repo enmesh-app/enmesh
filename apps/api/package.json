@@ -1,6 +1,6 @@
 {
   "name": "@enmesh/api",
-  "version": "0.1.14",
+  "version": "0.1.17",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -24,6 +24,7 @@
     "mqtt-packet": "^10.0.0",
     "pg": "^8.14.0",
     "sharp": "0.35.6",
+    "web-push": "^4.0.0",
     "yauzl": "^3.2.0",
     "zod": "^4.6.6"
   },
@@ -31,6 +32,7 @@
     "@modelcontextprotocol/client": "^2.5.0",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.11.11",
+    "@types/web-push": "^3.6.4",
     "@types/yauzl": "^3.4.0",
     "drizzle-kit": "^0.31.11",
     "tsx": "^4.23.16",

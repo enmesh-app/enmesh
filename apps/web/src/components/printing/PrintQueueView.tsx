@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { PlateTimeline } from "./PlateTimeline.js";
+import { PreparePlate } from "./PreparePlate.js";
+import type { PlateRecord, SlicerId } from "@enmesh/shared";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -55,15 +58,20 @@ function BatchEditor({
 }
 
 export function PrintQueueView({
-  orgId, canWrite, onShowFilaments, onBack,
-}: { orgId: string; canWrite: boolean; onShowFilaments: () => void; onBack: () => void }) {
+  orgId, canWrite, onShowFilaments, onBack, onWorkshop, studio = null, defaultSlicer = "orcaslicer",
+}: { orgId: string; studio?: string | null; defaultSlicer?: SlicerId; canWrite: boolean; onShowFilaments: () => void; onBack: () => void; onWorkshop?: () => void }) {
   const client = useQueryClient();
   const queue = useQuery({
     queryKey: ["print-queue", orgId], queryFn: api.listPrintQueue, refetchOnMount: "always",
     refetchInterval: q => q.state.data?.items.some(item => item.dispatchState === "sending" && !item.dispatchRecoverable) ? 5000 : false,
   });
+  const [prepare, setPrepare] = useState<{ item: QueueItemDto; initial?: PlateRecord }>();
+  const board = useQuery({ queryKey: ["plate-plans", orgId], queryFn: api.plateBoard, refetchInterval: 30_000, refetchOnMount: "always" });
+  const workshop = useQuery({ queryKey: ["workshop", orgId], queryFn: api.workshop,
+    enabled: !!prepare || !!board.data?.items.length, refetchInterval: 30_000 });
   const directory = useQuery({ queryKey: ["printers", orgId], queryFn: api.listPrinters, refetchOnMount: "always" });
-  const printers = directory.isError ? [] : directory.data?.items.filter(item => item.dispatchOrigin) ?? [];
+  const printers = directory.isError ? [] : directory.data?.items.filter(item =>
+    item.dispatchOrigin && item.control?.allowed.includes("upload")) ?? [];
   const [dispatch, setDispatch] = useState<QueueItemDto | null>(null);
   const batches = useQuery({ queryKey: ["print-batches", orgId], queryFn: api.listPrintBatches });
   const [batchFilter, setBatchFilter] = useState("all");
@@ -139,12 +147,16 @@ export function PrintQueueView({
           <h1 className="text-xl font-semibold tracking-tight">Print Queue</h1>
         </div>
         <div className="flex flex-wrap gap-2">
+          {onWorkshop && <Button size="sm" variant="outline" onClick={onWorkshop}>Workshop</Button>}
           <Button size="sm" variant="outline" onClick={onShowFilaments}>Filament Library</Button>
           {canWrite && <Button size="sm" onClick={() => setEditor("new")}><Plus className="size-4" /> Add model</Button>}
         </div>
       </header>
 
       <PrinterFleet orgId={orgId} />
+      {board.isError && <p role="alert" className="mt-3 text-sm">Unable to refresh plate plans. Check your connection.</p>}
+      {board.data && <PlateTimeline orgId={orgId} canWrite={canWrite} rows={board.data.items} queue={queue.data?.items ?? []}
+        printers={workshop.data?.printers ?? []} open={(item, initial) => setPrepare({ item, initial })} />}
 
       <div className="flex flex-wrap items-center justify-between gap-3 py-4">
         <div className="flex flex-wrap items-center gap-2">
@@ -236,8 +248,10 @@ export function PrintQueueView({
                         <DispatchDetails item={item} canResolve={!!directory.data?.setup?.canResolveDispatch}
                           onResolve={() => setDispatch(item)} />
                         {canWrite && !isUnresolved(item) && <div className="flex flex-wrap items-center gap-1">
+                          {(item.fileEntryId || item.modelSetId) && <Button size="sm" variant="outline" disabled={!board.data}
+                            onClick={() => setPrepare({ item })}>Prepare</Button>}
                           {status === "queued" && item.dispatchSha256 && item.quantity === 1 && item.completedCount === 0 && printers.length > 0 &&
-                            <Button size="sm" onClick={() => setDispatch(item)}>Print now…</Button>}
+                            <Button size="sm" onClick={() => setDispatch(item)}>Send to printer…</Button>}
                           {PRINT_QUEUE_TRANSITIONS[status].map(next => (
                             <Button variant="outline" size="sm" key={next} disabled={move.isPending}
                               onClick={() => move.mutate({ item, status: next })}>{moveLabels[next]}</Button>
@@ -258,6 +272,9 @@ export function PrintQueueView({
         </div>
       )}
       {checklist}
+      {prepare && board.data && <PreparePlate orgId={orgId} studio={studio} defaultSlicer={defaultSlicer}
+        queue={queue.data?.items ?? []} item={queue.data?.items.find(q => q.id === prepare.item.id) ?? prepare.item}
+        board={board.data} initial={prepare.initial} printers={workshop.data?.printers ?? []} close={() => setPrepare(undefined)} />}
       {dispatch && <DispatchDialog key={orgId} item={dispatch} orgId={orgId} printers={printers} onClose={() => setDispatch(null)} />}
       {editor && <QueueItemDialog orgId={orgId} item={editor === "new" ? undefined : editor}
         initialBatchId={selectedBatch?.id} onClose={() => setEditor(null)} />}

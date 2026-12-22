@@ -128,9 +128,9 @@ jobs:
 
       - name: Install PDF text extraction tools
         run: |
-          if ! command -v pdftotext || ! command -v prlimit; then
+          if ! command -v pdftotext || ! command -v prlimit || ! command -v bsdtar; then
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends poppler-utils util-linux
+            sudo apt-get install -y --no-install-recommends poppler-utils util-linux libarchive-tools
           fi
 
       - name: Cache converter dependencies
@@ -143,6 +143,7 @@ jobs:
 
       - name: Run unit & PostgreSQL RLS integration tests
         env:
+          ENMESH_TEST_EXTERNAL_ARCHIVES: "1"
           DATABASE_URL: postgres://enmesh:enmesh_dev_password@localhost:5432/enmesh
           ENMESH_REQUIRE_DB_TESTS: "1"
           ENMESH_NAS_TEST_BIN: ${{ github.workspace }}/target/debug/enmesh-geometry-worker
@@ -168,6 +169,14 @@ jobs:
 
       - name: Run Rust unit tests
         run: cargo test --locked --manifest-path workers/geometry-rs/Cargo.toml
+
+      - name: Verify compressed RAR extraction with explicit opt-in
+        run: |
+          if ! command -v bsdtar; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libarchive-tools
+          fi
+          ENMESH_EXTERNAL_ARCHIVES=1 cargo test --locked -p enmesh-geometry-worker compressed_rar_helper_reads_a_test_only_model_member
 
   docs-lint:
     name: Docs Lint

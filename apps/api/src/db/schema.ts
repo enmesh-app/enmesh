@@ -9,15 +9,22 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   primaryKey,
+  real,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type {
+  AlertChannel, AlertKind, AlertSettings, PrinterStatus, TimelineKind, PrinterGrants, PrinterAction, PrinterActionRecord,
+  WorkshopEventKind, WorkshopTransferPreview, WorkshopJob, WorkshopPreferences, WorkshopProfile, PlatePlan, PlateSetup, PlateEvidence, SpoolLocation,
+} from "@enmesh/shared";
 import type { DimensionsMm, ExtractedMeta, InventoryKind, PrinterInput, WorkspaceKeyProvider } from "@enmesh/shared";
 
 const pgVector = customType<{ data: number[]; driverData: string; config: { dimensions: number } }>(
@@ -37,6 +44,8 @@ const pgVector = customType<{ data: number[]; driverData: string; config: { dime
     },
   },
 );
+
+const pgBytes = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 export const storageSourceKindEnum = pgEnum("storage_source_kind", ["s3", "local_ro", "local_rw"]);
 export const membershipRoleEnum = pgEnum("membership_role", ["owner", "admin", "member", "viewer"]);
@@ -87,6 +96,12 @@ export const workspacePrinters = pgTable("workspace_printers", {
   orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   kind: text("kind").$type<PrinterInput["kind"]>().notNull(),
+  disconnected: boolean("disconnected").notNull().default(false),
+  servicePaused: boolean("service_paused").notNull().default(false),
+  connectionVersion: uuid("connection_version").notNull().defaultRandom(),
+  controlGrants: jsonb("control_grants").$type<PrinterGrants>().notNull().default({ owner: [], admin: [] }),
+  inspection: jsonb("inspection").$type<{ userId: string; checkedAt: string; status: PrinterStatus; requestId?: string }>(),
+  workshop: jsonb("workshop").$type<WorkshopProfile>().notNull().default({}),
   username: text("username"),
   serial: text("serial"),
   syncRevision: integer("sync_revision").notNull().default(0),
@@ -94,8 +109,269 @@ export const workspacePrinters = pgTable("workspace_printers", {
   origin: text("origin").notNull(),
   encryptedKey: text("encrypted_key"),
 }, (t) => [
-  uniqueIndex("workspace_printers_origin").on(t.orgId, t.origin),
-  check("workspace_printers_kind_check", sql`${t.kind} IN ('moonraker', 'prusalink', 'bambu', 'spoolman', 'filaman')`),
+  uniqueIndex("workspace_printers_origin").on(t.orgId, t.origin).where(sql`NOT ${t.disconnected}`),
+  uniqueIndex("workspace_printers_org_id_id_key").on(t.orgId, t.id),
+  check("workspace_printers_kind_check", sql`${t.kind} IN ('moonraker', 'prusalink', 'bambu', 'octoprint', 'spoolman', 'filaman')`),
+]);
+
+export const printerActions = pgTable("printer_actions", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  printerId: uuid("printer_id").notNull(),
+  connectionVersion: uuid("connection_version").notNull(),
+  actorId: text("actor_id").notNull(),
+  action: text("action").$type<PrinterAction>().notNull(),
+  filename: text("filename"),
+  jobId: text("job_id"),
+  queueId: uuid("queue_id"),
+  requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  outcome: text("outcome").$type<Exclude<PrinterActionRecord["outcome"], "checked">>().notNull().default("pending"),
+  checkedAt: timestamp("checked_at", { withTimezone: true }),
+  checkedBy: text("checked_by"),
+}, t => [
+  foreignKey({ columns: [t.orgId, t.printerId], foreignColumns: [workspacePrinters.orgId, workspacePrinters.id] }).onDelete("cascade"),
+  index("printer_action_history").on(t.orgId, t.printerId, t.requestedAt.desc()),
+  uniqueIndex("one_unresolved_action").on(t.orgId, t.printerId)
+    .where(sql`${t.checkedAt} IS NULL AND ${t.outcome} IN ('pending','unknown')`),
+]);
+
+export const workshopPreferences = pgTable("workshop_preferences", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  preferences: jsonb("preferences").$type<WorkshopPreferences>().notNull(),
+}, t => [primaryKey({ columns: [t.orgId, t.userId] })]);
+
+export const workshopTransferRecords = pgTable("workshop_transfer_records", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  source: uuid("source").notNull(),
+  kind: text("kind").$type<"profile" | "spool" | "queue" | "run" | "history">().notNull(),
+  sourceId: uuid("source_id").notNull(),
+  targetId: uuid("target_id"),
+  payload: jsonb("payload"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  primaryKey({ columns: [t.orgId, t.source, t.kind, t.sourceId] }),
+  check("workshop_transfer_records_kind_check", sql`${t.kind} IN ('profile','spool','queue','run','history')`),
+]);
+
+export const workshopTransferPreviews = pgTable("workshop_transfer_previews", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  digest: text("digest").notNull(),
+  plan: jsonb("plan").$type<WorkshopTransferPreview>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [index("workshop_transfer_previews_org").on(t.orgId, t.createdAt)]);
+
+export const workshopRuleSettings = pgTable("workshop_rule_settings", {
+  orgId: uuid("org_id").primaryKey().references(() => organizations.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(false),
+  enabledAt: timestamp("enabled_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+});
+
+export const workshopRules = pgTable("workshop_rules", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  kind: text("kind").$type<WorkshopEventKind>().notNull(),
+  groupName: text("group_name"),
+  threshold: numeric("threshold").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  index("workshop_rules_org").on(t.orgId),
+  check("workshop_rules_kind_check", sql`${t.kind} IN ('bed-cooled','low-stock')`),
+  check("workshop_rules_threshold_check", sql`${t.threshold} > 0`),
+]);
+
+export const workshopRuleSamples = pgTable("workshop_rule_samples", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  ruleId: uuid("rule_id").notNull().references(() => workshopRules.id, { onDelete: "cascade" }),
+  targetId: uuid("target_id").notNull(),
+  value: numeric("value").notNull(),
+  sourceKey: text("source_key").notNull(),
+  sampleAt: timestamp("sample_at", { withTimezone: true }).notNull(),
+}, t => [primaryKey({ columns: [t.orgId, t.ruleId, t.targetId] })]);
+
+export const workshopRuleResults = pgTable("workshop_rule_results", {
+  seq: bigint("seq", { mode: "bigint" }).generatedAlwaysAsIdentity().primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  ruleId: uuid("rule_id").references(() => workshopRules.id, { onDelete: "set null" }),
+  kind: text("kind").$type<WorkshopEventKind>().notNull(),
+  targetId: uuid("target_id").notNull(),
+  targetName: text("target_name").notNull(),
+  name: text("name").notNull(),
+  status: text("status").$type<"open" | "done">().notNull().default("open"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  sampleAt: timestamp("sample_at", { withTimezone: true }).notNull(),
+  sourceKey: text("source_key").notNull(),
+}, t => [
+  unique("workshop_rule_results_org_id_rule_id_target_id_source_key_key").on(t.orgId, t.ruleId, t.targetId, t.sourceKey),
+  index("workshop_rule_results_org").on(t.orgId, t.seq.desc()),
+  check("workshop_rule_results_kind_check", sql`${t.kind} IN ('bed-cooled','low-stock')`),
+  check("workshop_rule_results_status_check", sql`${t.status} IN ('open','done')`),
+]);
+
+export const workshopWebhooks = pgTable("workshop_webhooks", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<WorkshopEventKind>().notNull(),
+  userId: text("user_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  lastSeq: bigint("last_seq", { mode: "bigint" }).notNull().default(0n),
+  delivery: text("delivery").$type<"attempted" | "sent" | "failed">(),
+  attemptedAt: timestamp("attempted_at", { withTimezone: true }),
+}, t => [
+  primaryKey({ columns: [t.orgId, t.kind] }),
+  foreignKey({ name: "workshop_webhooks_org_id_user_id_fkey", columns: [t.orgId, t.userId],
+    foreignColumns: [memberships.orgId, memberships.userId] }).onDelete("cascade"),
+  check("workshop_webhooks_kind_check", sql`${t.kind} IN ('bed-cooled','low-stock')`),
+  check("workshop_webhooks_delivery_check", sql`${t.delivery} IN ('attempted','sent','failed')`),
+]);
+
+export const printerObservations = pgTable("printer_observations", {
+  printerId: uuid("printer_id").primaryKey().references(() => workspacePrinters.id, { onDelete: "cascade" }),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  status: jsonb("status").$type<PrinterStatus>(),
+  polledAt: timestamp("polled_at", { withTimezone: true }),
+  lastGood: jsonb("last_good").$type<PrinterStatus>(),
+  lastGoodAt: timestamp("last_good_at", { withTimezone: true }),
+  activeJobId: uuid("active_job_id"),
+  nextPollAt: timestamp("next_poll_at", { withTimezone: true }).notNull().defaultNow(),
+  lease: uuid("lease"),
+}, t => [index("printer_observations_due_idx").on(t.orgId, t.nextPollAt)]);
+
+export const printerJobs = pgTable("printer_jobs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  printerId: uuid("printer_id").notNull().references(() => workspacePrinters.id, { onDelete: "cascade" }),
+  deviceKey: text("device_key").notNull(),
+  observedLive: boolean("observed_live").notNull().default(true),
+  filename: text("filename"),
+  state: text("state").$type<WorkshopJob["state"]>().notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull(),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+  setup: jsonb("setup").$type<WorkshopProfile>().notNull().default({}),
+  queueId: uuid("queue_id"),
+  confirmedPlan: jsonb("confirmed_plan").$type<PlatePlan>(),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  outcome: text("outcome").$type<NonNullable<WorkshopJob["outcome"]>>(),
+}, t => [
+  uniqueIndex("printer_jobs_identity_idx").on(t.orgId, t.printerId, t.deviceKey),
+  index("printer_jobs_recent_idx").on(t.orgId, t.printerId, t.startedAt.desc()),
+]);
+
+export const printerAlertSettings = pgTable("printer_alert_settings", {
+  orgId: uuid("org_id").primaryKey().references(() => organizations.id, { onDelete: "cascade" }),
+  settings: jsonb("settings").$type<AlertSettings>().notNull(),
+});
+
+export const printerIncidents = pgTable("printer_incidents", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<AlertKind>().notNull(),
+  openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+  acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+  mutedUntil: timestamp("muted_until", { withTimezone: true }),
+}, t => [
+  uniqueIndex("printer_incidents_org_id_id_key").on(t.orgId, t.id),
+  index("printer_incidents_open").on(t.orgId, t.openedAt.desc()).where(sql`${t.acknowledgedAt} IS NULL`),
+  check("printer_incidents_kind_check", sql`${t.kind} IN ('paused','runout','error','offline','complete')`),
+]);
+
+export const printerEvents = pgTable("printer_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  printerId: uuid("printer_id").notNull().references(() => workspacePrinters.id, { onDelete: "cascade" }),
+  jobId: uuid("job_id").references(() => printerJobs.id, { onDelete: "set null" }),
+  filename: text("filename"),
+  kind: text("kind").$type<TimelineKind>().notNull(),
+  happenedAt: timestamp("happened_at", { withTimezone: true }).notNull(),
+  pollOrder: integer("poll_order").notNull().default(0),
+  incidentId: uuid("incident_id"),
+  eventKey: text("event_key").notNull(),
+}, t => [
+  uniqueIndex("printer_events_org_printer_key").on(t.orgId, t.printerId, t.eventKey),
+  foreignKey({ columns: [t.orgId, t.incidentId],
+    foreignColumns: [printerIncidents.orgId, printerIncidents.id] }),
+  index("printer_events_timeline").on(t.orgId, t.printerId, t.happenedAt.desc()),
+  index("printer_events_incident").on(t.orgId, t.incidentId).where(sql`${t.incidentId} IS NOT NULL`),
+  check("printer_events_kind_check",
+    sql`${t.kind} IN ('paused','runout','error','offline','complete','started','resumed','reconnected','unknown')`),
+]);
+
+export const alertDeliveryPreferences = pgTable("alert_delivery_preferences", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  channels: jsonb("channels").$type<AlertChannel[]>().notNull().default([]),
+}, t => [primaryKey({ columns: [t.orgId, t.userId] })]);
+
+export const alertPushSubscriptions = pgTable("alert_push_subscriptions", {
+  id: uuid("id").defaultRandom().notNull(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  endpoint: text("endpoint").notNull(),
+  subscription: jsonb("subscription").$type<{ endpoint: string; keys: { p256dh: string; auth: string } }>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  primaryKey({ columns: [t.orgId, t.id] }),
+  uniqueIndex("alert_push_subscriptions_org_user_endpoint").on(t.orgId, t.userId, t.endpoint),
+]);
+
+export const alertDeliveryOutbox = pgTable("alert_delivery_outbox", {
+  id: uuid("id").defaultRandom().notNull(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  incidentId: uuid("incident_id").notNull(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  channel: text("channel").$type<AlertChannel>().notNull(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+  attemptedAt: timestamp("attempted_at", { withTimezone: true }),
+  state: text("state").$type<"pending" | "attempted" | "failed" | "suppressed">().notNull().default("pending"),
+}, t => [
+  primaryKey({ columns: [t.orgId, t.id] }),
+  uniqueIndex("alert_delivery_outbox_org_incident_user_channel").on(t.orgId, t.incidentId, t.userId, t.channel),
+  foreignKey({ columns: [t.orgId, t.incidentId],
+    foreignColumns: [printerIncidents.orgId, printerIncidents.id] }).onDelete("cascade"),
+  index("alert_delivery_due").on(t.orgId, t.dueAt).where(sql`${t.state} = 'pending'`),
+  check("alert_delivery_outbox_channel_check", sql`${t.channel} IN ('push','email','message','webhook')`),
+  check("alert_delivery_outbox_state_check", sql`${t.state} IN ('pending','attempted','failed','suppressed')`),
+]);
+
+export const workshopCameras = pgTable("workshop_cameras", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  printerId: uuid("printer_id").notNull(),
+  enabled: boolean("enabled").notNull().default(false),
+  record: boolean("record").notNull().default(false),
+  imageCheck: boolean("image_check").notNull().default(false),
+  membersCanView: boolean("members_can_view").notNull().default(false),
+  retentionHours: integer("retention_hours").notNull().default(24),
+}, t => [
+  primaryKey({ columns: [t.orgId, t.printerId] }),
+  foreignKey({ columns: [t.orgId, t.printerId],
+    foreignColumns: [workspacePrinters.orgId, workspacePrinters.id] }).onDelete("cascade"),
+  check("workshop_cameras_retention_hours_check", sql`${t.retentionHours} BETWEEN 1 AND 168`),
+]);
+
+export const workshopCameraFrames = pgTable("workshop_camera_frames", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull(),
+  printerId: uuid("printer_id").notNull(),
+  capturedAt: timestamp("captured_at", { withTimezone: true }).notNull().defaultNow(),
+  jobId: uuid("job_id").references(() => printerJobs.id, { onDelete: "set null" }),
+  progress: real("progress"),
+  layer: integer("layer"),
+  contentType: text("content_type").$type<"image/jpeg" | "image/png" | "image/webp">().notNull(),
+  bytes: pgBytes("bytes").notNull(),
+}, t => [
+  foreignKey({ columns: [t.orgId, t.printerId],
+    foreignColumns: [workshopCameras.orgId, workshopCameras.printerId] }).onDelete("cascade"),
+  index("workshop_camera_frames_recent").on(t.orgId, t.printerId, t.capturedAt.desc()),
+  check("workshop_camera_frames_content_type_check",
+    sql`${t.contentType} IN ('image/jpeg','image/png','image/webp')`),
+  check("workshop_camera_frames_bytes_check", sql`octet_length(${t.bytes}) <= 1048576`),
 ]);
 
 export const workspaceProviderKeys = pgTable("workspace_provider_keys", {
@@ -613,6 +889,19 @@ export const filaments = pgTable(
     colorName: text("color_name").notNull(),
     colorHex: text("color_hex").notNull(),
     remainingGrams: doublePrecision("remaining_grams"),
+    stockEpoch: uuid("stock_epoch").notNull().defaultRandom(),
+    stockVersion: uuid("stock_version").notNull().defaultRandom(),
+    kind: text("kind").$type<"spool" | "bulk">().notNull().default("spool"),
+    storage: text("storage"),
+    tareGrams: doublePrecision("tare_grams"),
+    pricePerKg: doublePrecision("price_per_kg"),
+    currency: text("currency"),
+    preset: text("preset"),
+    lowStockGrams: doublePrecision("low_stock_grams"),
+    shopping: boolean("shopping").notNull().default(false),
+    dried: jsonb("dried").$type<string[]>().notNull().default([]),
+    location: jsonb("location").$type<SpoolLocation>(),
+    locationVersion: uuid("location_version"),
     inventoryProvider: text("inventory_provider").$type<InventoryKind>(),
     spoolmanSource: text("spoolman_source"),
     spoolmanId: integer("spoolman_id"),
@@ -681,6 +970,39 @@ export const printQueueItems = pgTable(
     check("print_queue_items_dispatch_state_check", sql`${t.dispatchState} IN ('sending', 'unknown', 'started')`),
   ],
 );
+
+export const platePlans = pgTable("plate_plans", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  queueId: uuid("queue_id").notNull().references(() => printQueueItems.id, { onDelete: "cascade" }),
+  sourceId: uuid("source_id").notNull(),
+  plateIndex: integer("plate_index").notNull(),
+  position: integer("position").notNull(),
+  version: uuid("version").notNull().defaultRandom(),
+  plan: jsonb("plan").$type<PlatePlan>().notNull(),
+  evidence: jsonb("evidence").$type<PlateEvidence>(),
+}, t => [uniqueIndex("plate_plans_key").on(t.orgId, t.queueId, t.sourceId, t.plateIndex)]);
+
+export const platePresets = pgTable("plate_presets", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  setup: jsonb("setup").$type<PlateSetup>().notNull(),
+}, t => [primaryKey({ columns: [t.orgId, t.name] })]);
+
+export const runNotes = pgTable("run_notes", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  runKey: text("run_key").notNull(),
+  version: uuid("version").defaultRandom().notNull(),
+  note: jsonb("note").$type<import("@enmesh/shared").JournalNote>().notNull(),
+}, t => [primaryKey({ columns: [t.orgId, t.runKey] })]);
+
+export const runPhotos = pgTable("run_photos", {
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  runKey: text("run_key").notNull(),
+  id: uuid("id").primaryKey().defaultRandom(),
+  bytes: pgBytes("bytes").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [index("run_photos_source").on(t.orgId, t.runKey)]);
 
 export const printRuns = pgTable(
   "print_runs",

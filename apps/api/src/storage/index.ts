@@ -14,6 +14,15 @@ import { ReadOnlyStorageError, type StorageDriver } from "./types.js";
 const execFileAsync = promisify(execFile);
 const MAX_ARCHIVE_MEMBER_BYTES = 128 * 1024 * 1024;
 const MAX_GUNZIP_ARCHIVE_BYTES = 256 * 1024 * 1024;
+const MAX_EXTERNAL_ARCHIVE_BYTES = 256 * 1024 * 1024;
+
+function externalArchiveKind(filename: string, bytes: Buffer): "7z" | "rar" | null {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith(".7z") && bytes.subarray(0, 6).equals(Buffer.from("377abcaf271c", "hex"))) return "7z";
+  if (lower.endsWith(".rar") && bytes.subarray(0, 7).equals(Buffer.from("526172211a0700", "hex"))) return "rar";
+  if (lower.endsWith(".rar") && bytes.subarray(0, 8).equals(Buffer.from("526172211a070100", "hex"))) return "rar";
+  return null;
+}
 
 export * from "./local.js";
 export * from "./s3.js";
@@ -294,7 +303,7 @@ async function extractExternalArchiveMember(
 
     for (const bin of ["7z", "7zz"]) {
       try {
-        const { stdout } = await execFileAsync(bin, ["e", "-so", "-bd", tmpFile, "--", cleanTarget], {
+        const { stdout } = await execFileAsync(bin, ["e", "-so", "-bd", "-spd", "--", tmpFile, cleanTarget], {
           encoding: "buffer",
           maxBuffer: MAX_ARCHIVE_MEMBER_BYTES,
           timeout: 30_000,
@@ -345,6 +354,15 @@ export async function openArchiveMemberFromBuffer(
     return Readable.from([memberBytes]);
   }
   if (lower.endsWith(".7z") || lower.endsWith(".rar")) {
+    if (process.env.ENMESH_EXTERNAL_ARCHIVES !== "1") {
+      throw new Error("External 7z and RAR extraction is disabled. Set ENMESH_EXTERNAL_ARCHIVES=1 to enable it.");
+    }
+    if (archiveBuffer.length > MAX_EXTERNAL_ARCHIVE_BYTES) {
+      throw new Error(`External archive exceeds ${MAX_EXTERNAL_ARCHIVE_BYTES} byte safety limit`);
+    }
+    if (!externalArchiveKind(archiveFilename, archiveBuffer)) {
+      throw new Error("Archive contents do not match the 7z or RAR filename.");
+    }
     const memberBytes = await extractExternalArchiveMember(
       archiveFilename,
       archiveBuffer,

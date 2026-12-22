@@ -7,14 +7,16 @@ import type { PrinterConnection } from "./printers.js";
 export type StartResult = "started" | "not_started" | "unknown";
 
 export interface PrintDispatch {
-  upload(connection: PrinterConnection, bytes: Buffer, sha256: string, signal: AbortSignal): Promise<string | undefined>;
+  upload(connection: PrinterConnection, bytes: Buffer, sha256: string, signal: AbortSignal, attempt: string): Promise<string | undefined>;
   start(connection: PrinterConnection, name: string, signal: AbortSignal): Promise<StartResult>;
 }
 
 // Remote paths are generated here. Neither the catalog filename nor an upstream
 // response can choose a start URL or overwrite a user-named job.
-function remoteName() {
-  return "enmesh-" + randomUUID() + ".gcode";
+export function dispatchFilename(attempt: string) {
+  // The server commits this UUID before upload, so recovery can identify the
+  // exact transfer even after a restart or a lost start acknowledgment.
+  return "enmesh-" + z.uuid().parse(attempt) + ".gcode";
 }
 
 function keyHeaders({ apiKey }: PrinterConnection): Record<string, string> {
@@ -27,8 +29,8 @@ const uploaded = z.object({
 });
 
 export const moonrakerDispatch: PrintDispatch = {
-  async upload(connection, bytes, sha256, signal) {
-    const name = remoteName();
+  async upload(connection, bytes, sha256, signal, attempt) {
+    const name = dispatchFilename(attempt);
     const boundary = "enmesh-" + randomUUID();
     const fields = { root: "gcodes", checksum: sha256, print: "false" };
     const prefix = Object.entries(fields).map(([field, value]) =>
@@ -59,7 +61,7 @@ const storage = z.object({
 });
 
 export const prusaDispatch: PrintDispatch = {
-  async upload(connection, bytes, _sha256, signal) {
+  async upload(connection, bytes, _sha256, signal, attempt) {
     const response = await prusaGet(connection, "/api/v1/storage", signal);
     if (!response.ok) return;
     const result = storage.safeParse(response.body);
@@ -70,7 +72,7 @@ export const prusaDispatch: PrintDispatch = {
       .filter(s => s.available && !s.read_only && /^\/(usb|local)$/i.test(s.path));
     const target = targets[0];
     if (!target || targets.length !== 1 || (target.free_space != null && target.free_space < bytes.length)) return;
-    const path = "/api/v1/files" + target.path + "/" + remoteName();
+    const path = "/api/v1/files" + target.path + "/" + dispatchFilename(attempt);
     const headers = await prusaWriteHeaders(connection, "PUT", path, signal);
     if (!headers) return;
     const upload = await writePrinter(connection, "PUT", path, {

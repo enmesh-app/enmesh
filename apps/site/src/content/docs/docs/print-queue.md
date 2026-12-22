@@ -6,6 +6,127 @@ description: Plan a batch, export a checklist, and move 3MF projects between sli
 Print Queue tracks work in Hub.
 Adding a file or changing its status does not start a printer.
 
+## Find your place in the workshop
+
+Open **Workshop** from the Hub sidebar or Print Queue.
+The workshop shows printers, recent work, and items that need your attention.
+Use search to find a printer by name, location, nozzle, material, or project.
+Add a group or label to keep related machines together.
+Pin a printer for quick access, or save a view for a set of machines.
+
+Mark each printer as normal, experimental, under repair, off, or stored.
+The mode helps you tell an expected shutdown from a printer that stopped during a job.
+Open **Wall display** for a read-only view of the workshop.
+It uses your Hub sign-in.
+
+After Hub receives a reading, you can see the last contact and the last good reading.
+A last good reading has a time. If Hub loses contact, that reading becomes stale.
+An idle printer does not prove that a print finished.
+Hub leaves the result open until you review what happened.
+Some printers report an estimate of the time left.
+
+### Review an observed job
+
+Choose **History** or **Review jobs** on a printer.
+Find the job and choose **Review result**.
+Compare the current machine setup with its saved setup.
+You can open a linked build to check its choices and progress.
+If a job belongs to a queue item, choose that item and select **Succeeded** or **Failed**.
+Choose **Save review** to record your result.
+Hub does not match jobs by filename alone.
+If the match is unclear, leave the job open until you know what happened.
+Reviewing a job does not start another print.
+
+Workshop uses the [printer connections](/docs/integrations/#printer-and-inventory-compatibility) already in Hub.
+Moonraker history includes up to 20 recent jobs.
+For other printer types, Hub shows jobs it observed while running.
+The workshop works without AI.
+Printer tests use simulators. Test your physical machine before relying on its readings.
+
+### Check an alert
+
+A print pauses while you are away. Open **Workshop** and choose **Open print** on the alert.
+Hub opens the attempt that triggered the alert. Two prints can share the same filename.
+If several printers lose contact in one minute, choose a printer in the shared alert.
+Open **History** or **Review jobs** for the printer timeline.
+Hub records changes while your browser is closed.
+
+Choose **Mute 1h** to silence repeats for that print for an hour.
+Choose **Acknowledge** to clear an alert for the workspace.
+Neither action records a result. Review the part separately.
+
+Owners and admins can set **Alert rules** for the workshop, a group or one printer.
+A printer rule takes priority over a group rule. A group rule takes priority over the defaults.
+Machines in storage, under repair or off stay quiet.
+Choose **My delivery** to opt in to channels that your server and workspace allow.
+During quiet hours, check Workshop for new alerts. Hub skips outside notices during that time.
+
+### View a private camera
+
+Ask the server operator to [connect a camera](/docs/integrations/#set-up-workshop-alerts-and-cameras).
+Open the printer history. An owner or admin can turn on **Allow live viewing**.
+Only owners and admins can see images until they share viewing with members.
+A link alone gives no access.
+
+To record a time-lapse, choose **Save stills during active prints**.
+Use **Play saved stills** to watch recent frames in order.
+Hub keeps stills for 24 hours by default. Choose a limit from 1 to 168 hours.
+Turning off live viewing or recording deletes the saved stills.
+
+To check for a frozen camera or a sudden change in the scene, enable **Allow advisory image checks**.
+Choose **Check recent views** during a print.
+Hub compares the images locally and explains what changed.
+A lighting change can trigger a warning. Inspect the print before you act.
+These checks cannot establish a print failure or control a printer.
+Alerts and print history work without a camera or AI.
+
+## Compare prints and reuse a setup
+
+Open **Workshop** and choose **Print history**.
+Search for a file, revision, printer, material, setting, tag or note.
+Use the dates and outcome to narrow the list. Dates include both days in UTC.
+
+1. Open a print. Hub compares it with the last successful print on that printer.
+2. Choose another print to compare two setups. Check the nozzle, firmware and slicer profile.
+3. Record the failure, what fixed it and any tags. Add up to four photos.
+4. Enter the energy in kWh. Choose a reading or an estimate and save the notes.
+5. On a successful print, name the setup and choose **Save as plate setup**.
+   Check the printer and spools before you use the preset. Saving it sends no printer command.
+
+Hub saves the setup at the start of each print. The record stays after a rebuild or disconnect.
+If several plates match, Hub leaves the plate unknown.
+Older prints can lack a saved setup. A matching printer name alone does not link a print.
+
+### Read the totals
+
+Hub counts each print once. Each retry counts as a separate print.
+The success rate counts full successes out of full, partial and failed prints.
+Hub leaves cancelled and unknown results out of the totals.
+Reported time and weight appear separately from estimates. A blank reading means unknown.
+Material cost includes waste and failed prints. Hub divides that cost by the number of usable parts.
+You need prices in one currency and a part count for each print.
+
+Choose **Export visible history** to save the filtered records and setups as a CSV file.
+The file includes the number of photos. The images stay in Hub.
+
+## Schedule printer service
+
+Open **Workshop**, choose **Service** and select a printer.
+Owners and admins can record a change to a nozzle, firmware or tuning.
+Add the date and notes for a modification or calibration print.
+
+1. Name the reminder. Choose an interval in days, print hours or grams, or select a device warning.
+2. Add a checklist, parts and supplies. Choose **Add reminder**.
+3. Choose **Pause new assignments** before service. This leaves the current print alone.
+   If a start request is pending, check its result first.
+4. Choose **Log service**, complete the checklist, add notes and choose **Save entry**.
+5. When the printer is ready, choose **Resume assignments**.
+
+Each schedule groups all the reasons into one reminder.
+If you mute an alert, Hub still counts the device warning for service.
+After a print finishes, Hub counts reported hours and grams. It skips missing readings and estimates.
+Removing a reminder keeps the dated entries in the machine log.
+
 ## Plan a batch
 
 1. In Hub, open Print Queue.
@@ -22,6 +143,131 @@ For a paper or PDF checklist, select Print / Save PDF.
 
 Use Mark printing, Mark done, or Mark failed to record progress.
 Select Requeue to try a job again.
+
+## Find, weigh and move filament
+
+In **Filament Library**, select **Add filament**. Choose **Individual spool** to track one roll.
+Choose **Total by weight** for a supply that you keep in one container.
+Enter the brand, material and color. Leave an unknown weight blank.
+You can add a shelf, a preset, the empty container weight, a drying date and a price per kilogram.
+
+Set **Low stock at** to choose the weight for a reminder.
+Hub counts known reservations against the available stock.
+Use the cart next to a material to add it to **Shopping**. Select the cart again to remove it.
+You can search by material, color, preset, printer, feeder or shelf.
+
+1. Select **Label** to print a QR code and a barcode. You can also write the spool ID to an open NFC tag.
+2. At your bench, select **Scan a spool**. Use the camera, a scanner or a compatible NFC reader.
+   You can also paste the code. Camera and NFC support depend on the browser and device.
+3. Select **Weigh or move**. Enter the total from the scale and the empty weight.
+   Check the net weight and select **Save weight**. For a direct reading, use **Edit** and enter the net weight.
+4. To record a move, choose storage or a printer. For a printer, enter the feeder, slot and tool.
+   You can name a slot that this spool backs up. Check both locations before you select **Swap spools**.
+
+Hub records your move. Change the filament at the printer.
+If you disconnect a machine or change its controller, check the last location before use.
+Hub keeps one record for each spool.
+For FilaMan and Spoolman, use **Sync now** to refresh weights.
+Hub keeps your local locations and shopping list. It never writes to either source.
+
+## Move workshop records
+
+Open **Workshop → Move records** as an owner or admin.
+Choose **Export workshop** to save a JSON copy of supported records.
+Keep the copy in your backup store.
+The export includes file names and checksums, printer profile details, individual local spools, idle queue cards, manual prints, and finished print history.
+Bulk inventory stays in the original workspace. Keep a separate record of it.
+It does not include file contents, printer connections, passwords, access grants, active jobs, or start commands.
+The saved history includes known values and results. Missing facts stay unknown.
+Hub can export one archive up to 9 MB. A larger workshop needs another backup method until exports can be split.
+
+To recover records in another workspace, first upload or scan the original files there.
+Hub matches each file by checksum.
+Then choose the JSON file, select **Preview import**, and read each decision.
+The preview lists local file matches, records ready to add, records already present, and blocked records.
+A file with no match or several matches needs your review.
+The preview also names unsupported fields. Remove them from the export before you try again.
+Choose **Import ready records** only after checking the list.
+If the destination changes, Hub asks for a fresh preview.
+Importing the same archive twice adds no duplicate records.
+
+Hub saves imported printer profiles as templates with no connection.
+Read them under **Saved printer profiles** and **Imported print history** on the same page.
+Queued cards return without a printer assignment.
+Imported finished controller and build history stays in the archive list.
+Later exports keep these records and saved printer profiles with their original identifiers.
+Manual print records keep their dates and any saved file names, revisions and materials.
+If the old file is gone, Hub keeps the print record without a file link.
+Check spools and files before you use a restored queue card.
+This import does not restore a full server or database backup.
+
+## Make workshop reminders
+
+Open **Workshop → Rules** as an owner or admin.
+Rules start off.
+Name a rule, choose **Printer bed cools** or **Spool stock is low**, and enter a threshold.
+For a bed rule, choose all available printers or a saved group.
+Hub can use bed temperatures from Moonraker, PrusaLink and Bambu LAN.
+Hub excludes OctoPrint because its job report has no bed temperature.
+Choose **Add rule**, then **Test rule**.
+The test lists affected and excluded printers or spools without saving a result.
+It names machines that are stored, under repair, off, disconnected, or paused for service.
+Check the group and exclusions before you choose **Turn on rules**.
+
+A fresh idle bed reading must cross from above the threshold to that temperature or lower. Hub then adds a reminder.
+A known spool weight must cross from above its threshold to that weight or lower. Hub then adds a task.
+The first reading sets a starting point. It does not make a task.
+Old and repeated readings do not make another result.
+After a lost connection or a gap of more than two minutes, the next bed reading sets a new starting point.
+Choose **Complete** beside a result to mark it done.
+Choose **Turn off all rules** to stop new results for the workspace.
+Turning rules on again starts from current readings.
+The **Recent results** list keeps earlier results.
+Rules do not send printer commands.
+
+For home dashboards and other connections, see [workshop event feeds and webhooks](/docs/integrations/#workshop-event-feeds-and-webhooks).
+
+## Prepare and review a plate
+
+Open **Print Queue** and choose **Prepare** on a queued item.
+Choose a source version and plate. A Model Set can hold several files and plates.
+In **Setup**, compare the printer facts before you choose a machine.
+Check the bed, nozzle, firmware, material, file format, and spool slots.
+Map each slot to a spool. Enter the estimated grams for each slot on a plate with several colors.
+Hub shows the amount you need and the weight left after other reservations.
+An unknown amount stays unknown. Check the actual spools and colors at the printer.
+You can save a named setup or repeat one from a successful print.
+
+For STL and supported 3MF files, use **Layout** to move, rotate, scale, or copy parts.
+Check the bed and overlap warnings.
+You can also arrange the parts automatically.
+To slice the new layout, download a separate STL.
+Or choose **Save copy to Inbox for slicer** and then **Open layout in slicer**.
+The source link in **Slice** still opens the original.
+The copy holds geometry only. Review colors, supports, and slicer presets again.
+Your source file stays in the library. If a project cannot be converted, download the original and open it in its own slicer.
+
+In **Slice**, choose your slicer or open Studio.
+Studio opens separately. To bring the source into Studio, download it.
+You can open a supported project in a desktop slicer or download a copy.
+After slicing, upload the returned G-code and choose the matching plate.
+If you edited the layout, compare the parts and their positions with the preview.
+Check that the G-code matches the edited layout. Hub cannot check that match for an external slicer.
+Review its layers, time, material estimate, cost, and changes from the last successful run.
+Wait for Hub to finish reading the G-code before you save a review.
+To return later, use **Save draft**. After checking the slice, printer, and loaded material, use **Save review**.
+Unknown printer facts still need your judgment.
+
+In **Timing**, choose a start window, a prerequisite, or a hold.
+The **Plate timeline** shows the order and an estimated finish for each printer.
+The estimate uses the remaining quantity and the print time per plate.
+Move a plate up or down to change the order. Use **Review** to reopen its plan.
+If a nozzle, source, quantity, or selected spool changes, Hub asks you to review the affected plan again.
+A plan and start window cannot start a printer. Preparing plates works with AI off.
+
+When you review a successful print in **Workshop**, choose the queue item and the setup you used.
+Hub can then compare that exact setup with the next plan.
+If you are unsure, leave the setup blank.
 
 ## Inspect a slice
 
@@ -141,8 +387,13 @@ These actions never start a print.
 
 ## Connect a printer
 
-Hub reads status from Moonraker, PrusaLink, and Bambu LAN.
-Bambu LAN supports status only.
+Hub reads status from Moonraker, PrusaLink, Bambu LAN, and OctoPrint.
+Bambu LAN and OctoPrint only report status.
+Select **Test printer connection** before saving a printer.
+Select **Controls and history** to see supported actions and recent requests.
+Only a workspace owner can allow individual actions for owners and administrators.
+Select **Send to printer** to upload a file. Choose **Upload and start print** only after you check the bed.
+For a replacement controller, select **Edit connection** on the original printer to keep its notes and jobs.
 Direct printing requires separate [setup and explicit approval](/docs/integrations/#9-start-a-print-from-print-queue) for Moonraker or PrusaLink.
 Sending G-code to Printbuddy does not start a print.
 
@@ -185,13 +436,17 @@ For a failed print, include the material that you lost.
 3. Enter the actual grams for all copies, including waste and supports.
 4. If you know the price, enter the price per kilogram and the currency code.
 5. For each additional spool, select Add spool.
-6. Review the amounts before you select Save material.
+6. Record waste as part of the total. Select the source of the reading.
+7. To update manual stock, select **Deduct the actual grams from manual inventory**.
+8. Review the amounts before you select **Save material**.
 
 Leave an unknown amount blank.
 Enter zero only for a known zero.
-You cannot edit the record after you save it.
+Use **Correct material record** to fix a reading. Hub applies only the difference to stock.
+A new weight from the scale sets a new starting point. Hub blocks changes to earlier deductions after that.
 If you remove the spool, Hub keeps its name and price.
-Hub does not deduct material from inventory or send changes to Spoolman or FilaMan.
+Estimates reserve material. To change manual stock, select the deduction option.
+Hub never sends changes to Spoolman or FilaMan.
 
 Hub divides the material cost of all finished attempts in the named build by the total number of usable parts.
 A failed print adds cost and yields no parts.

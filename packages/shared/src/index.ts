@@ -6,6 +6,8 @@ export * from "./search.js";
 export * from "./slicers.js";
 
 export * from "./printing.js";
+export * from "./workshop.js";
+export * from "./workshop-alerts.js";
 export * from "./license-review.js";
 export * from "./nas-sync.js";
 export * from "./guide-source.js";
@@ -23,3 +25,11 @@ export * from "./printventory-workshop.js";
 
 export * from "./relink.js";
 export * from "./hardware.js";
+export * from "./plate-layout.js";
+export * from "./plate-plan.js";
+export * from "./printer-fit.js";
+export * from "./run-journal.js";
+export * from "./maintenance.js";
+export * from "./workshop-events.js";
+export * from "./workshop-transfer.js";
+export * from "./workshop-rules.js";

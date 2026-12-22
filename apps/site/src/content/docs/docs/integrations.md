@@ -7,9 +7,65 @@ In Settings, open Integrations to connect a service.
 To give an application access to Hub, open API Keys and select the permissions it needs.
 Hub does not follow redirects during connection tests, so credentials stay on the host you choose.
 
+## Workshop event feeds and webhooks
+
+Open **Workshop → Connections** as an owner or admin.
+Choose an event type, name the connection, and choose **Create read key**.
+Hub shows the key once. Save it in your home automation system's secret store.
+Each key reads only bed cooled reminders or only low stock tasks from its workspace.
+The key cannot read printer controls or change a queue card.
+Use **Revoke** beside the connection to stop it.
+
+A home dashboard, Home Assistant script, or other local service can request the feed with its key.
+For example, set the key in your local environment and make this request from the service.
+Replace the Hub address with your own.
+
+```sh
+curl -fsS -H "Authorization: Bearer $ENMESH_WORKSHOP_EVENT_KEY" \
+  "https://your-hub.example/api/v1/workshop-events?after=0"
+```
+
+The response contains up to 100 events and an `after` value.
+Store that value after your service handles the page, then use it on the next request.
+If your service stops, use its saved `after` value when it starts again.
+Event IDs are decimal strings. Keep them as strings.
+Polling the same value returns the same events. Revoke the key in Hub to stop access.
+The feed contains the event kind, target ID, target name and time.
+It does not start a printer.
+
+For outgoing webhooks, the Hub operator must first set up the HTTPS alert relay.
+Then an owner or admin can turn on **Bed cooled** or **Low stock** under **Send a webhook**.
+Hub sends each new open result to the operator's relay.
+The JSON keeps the relay's `channel`, `recipient`, `title`, `body`, and `url` fields.
+It also adds `topic: "workshop"`, the workspace ID, and an `event` with its ID, kind, target ID, target name and time.
+The recipient is the account email of the person who enabled the webhook.
+The relay chooses where to forward it. Hub does not accept a destination URL from a rule.
+Hub claims a result before sending so a timeout does not trigger a second physical action.
+A failed or uncertain send can be lost. Use the event feed to recover missed notices.
+Turning off the webhook or all rules blocks later claims.
+A network request that has already started can finish after you turn it off.
+
+The desktop slicer handoffs below remain available.
+Assistant integrations use their existing Hub permissions.
+Neither a subscription nor a rule grants printer access.
+
 ## Printer and inventory compatibility
 
-Automated tests use simulated Moonraker, PrusaLink, Bambu LAN, and Spoolman services.
+Hub starts each printer in read-only mode.
+Open **Print Queue → Controls and history** on a printer to see the controls for your role.
+
+| Connection | Monitor | Upload only | Upload and start | Pause | Resume | Cancel |
+| --- | --- | --- | --- | --- | --- | --- |
+| Moonraker | Yes | Optional | Optional | No | No | No |
+| PrusaLink | Yes | Optional | Optional | By job ID | By job ID | By job ID |
+| Bambu LAN | Yes | No | No | No | No | No |
+| OctoPrint | Yes | No | No | No | No | No |
+
+Use the printer controls for object exclusion, filament changes, and bed checks.
+Hub cannot set temperatures, fans, lights, or power. It cannot move axes, extrude, level the bed, or run macros.
+A queue change or an alert never sends a command.
+
+Automated tests use simulated Moonraker, PrusaLink, Bambu LAN, OctoPrint, and Spoolman services.
 These tests do not establish compatibility with a specific printer or a live Spoolman installation.
 After you connect a printer, compare its status in Hub with the display on the printer.
 
@@ -132,9 +188,22 @@ To check which files changed, [compare two revisions with Codex CLI or Antigravi
 A workspace owner or administrator can connect a Klipper printer through Moonraker.
 Hub keeps printer connections off by default.
 Everyone in the workspace can see the printer status, active filename, and progress.
-Hub reads status every 15 seconds while the Print Queue tab is visible.
+Print Queue checks status every 15 seconds while the tab is visible.
+Hub also checks connected printers in the background, even after you close the browser.
+Open [Workshop](/docs/print-queue/#find-your-place-in-the-workshop) to review readings and jobs.
 Status reads do not send print commands or change queue items. See section 9 for optional direct printing.
 You can still use the manual queue and Printbuddy without a connection.
+
+### Set up workshop alerts and cameras
+
+Hub records print events with no extra services.
+After you close the browser during a print, you can still [review an alert in Workshop](/docs/print-queue/#check-an-alert).
+
+- For runout alerts, set `ENMESH_FILAMENT_SENSORS` on the server. Use the exact sensor name from Klipper. A pause alone does not indicate runout.
+- For a private camera, set `ENMESH_CAMERA_SOURCES` on the server. Use a snapshot address on your private network. Keep that address out of shared links.
+- For browser push, configure Web Push keys. For email, messaging or webhooks, connect your own HTTPS relay. Each user chooses whether to receive alerts.
+
+See the [server setup guide](https://github.com/enmesh-app/enmesh/blob/main/docs/workshop-alerts.md) for examples and limits.
 
 ### Approve a printer on the Hub server
 
@@ -172,9 +241,19 @@ For Docker Compose, recreate the `app` service.
 3. If Moonraker requires an API key, enter it.
 4. Select Connect printer.
 
-To replace a key, disconnect the printer and connect it again.
-Disconnect removes the saved key from Hub.
-It leaves the printer and queue unchanged.
+Select **Test printer connection** to read the status without saving a key.
+If the device rejects access, check its key or account. If Hub blocks the address, check the workspace list on the server.
+If the device is offline, check power and the network from the Hub server.
+
+### Keep a printer through a rebuild
+
+Use **Edit connection** for a new address, key, name, or controller.
+Enter the new details and identify the physical printer before you save.
+Two printers of the same model need separate records.
+A new connection turns off controls and camera access. Set them up again after you check the device.
+**Disconnect** removes the saved credentials. Select **Reconnect** on the same card to keep the printer setup and jobs.
+Hub leaves any interrupted job open for review.
+For a temporary shutdown, mark the printer **Off** in Workshop.
 
 ## 7. Read PrusaLink and Bambu LAN status
 
@@ -195,6 +274,17 @@ Only workspace owners and administrators can manage connections.
 
 Hub reads the printer state and job progress from `/api/v1/status`.
 If the active filename is absent, Hub requests `/api/v1/job`.
+
+### OctoPrint
+
+1. Add the OctoPrint address to `ENMESH_PRINTER_ORIGINS` as described in section 6.
+2. Open Print Queue and select **Connect printer**.
+3. Select **OctoPrint**, enter a name, and choose the approved address.
+4. Enter a key with permission to read the job. Select **Test printer connection**.
+5. Compare the state with the printer. Select **Connect printer**.
+
+Hub reads the current job through [OctoPrint's job API](https://docs.octoprint.org/en/main/api/job.html).
+Hub does not use a filename as a job ID.
 
 ### Bambu LAN
 
@@ -300,7 +390,7 @@ Reconnect to the same address to refresh the original records.
 ## 9. Start a print from Print Queue
 
 Direct printing starts off. It supports Moonraker and PrusaLink.
-Bambu LAN only reports status.
+Bambu LAN and OctoPrint only report status.
 Manual queue changes and Printbuddy handoffs never start a direct print.
 
 ### Allow a printer
@@ -315,7 +405,12 @@ ENMESH_DISPATCH_ORIGINS=ba759108-e102-4d17-9732-805ab765f9c0=https://printer.lan
 ```
 
 4. Restart the Hub API. For Docker Compose, recreate the `app` service.
-5. In Print Queue, make sure that the printer shows Direct printing enabled.
+5. As the workspace owner, open **Controls and history** on the printer.
+6. Open **Allow controls by role**. Choose each action for owners and administrators separately.
+7. Select **Save controls**. Members and viewers can only read the status.
+
+After an upgrade, previous connections also need these permissions.
+Start requires permission to upload. Upload alone cannot start a print.
 
 Both lists must contain the same workspace and address.
 To disable direct printing, remove the pair from `ENMESH_DISPATCH_ORIGINS` and restart the API.
@@ -334,9 +429,9 @@ PrusaLink needs one writable USB or local volume.
 1. Inspect the G-code and make sure that it matches the printer and material.
 2. Clear the build plate.
 3. Add the file to Print Queue with a quantity of one.
-4. Select Print now.
-5. Select the printer and review the address and file.
-6. To start the physical print, select Start print.
+4. Select **Send to printer**. Check the printer address and file.
+5. To transfer the file without starting, select **Upload file only** and then **Upload file**. The job stays in the queue.
+6. To start the physical print, select **Upload and start print**. Check the bed again and select **Start print**.
 
 Hub compares the file contents with the catalog digest.
 It uploads the file under a unique name and requests a start only after another printer status read.
@@ -345,16 +440,30 @@ Hub moves the item to Printing after the printer accepts the start.
 Mark printing and drag operations only change the queue.
 To release the printer in Hub after the job ends, mark the item done or failed.
 
+### Check a running job
+
+On a PrusaLink printer, open **Controls and history** and select **Check current job**.
+Check the printer name, file, state, and job ID before you select **Pause**, **Resume**, or **Cancel**.
+Hub reads the job again before sending the command. If the job changes or the check expires, check again.
+The [PrusaLink API](https://github.com/prusa3d/Prusa-Link-Web/blob/master/spec/openapi.yaml) accepts a job ID for each command.
+[Moonraker](https://moonraker.readthedocs.io/en/stable/external_api/printer/) uses the current job for these commands. Use its own controls.
+
 ### Resolve a lost response
+
+For an upload or job command, inspect the printer and select **Check current job**.
+Compare the current job with the request. Only clear the request after you know what happened.
+If a different job is active, wait until the printer is idle before you clear the earlier request.
+Hub reads the printer again before it allows another command. It never repeats a command automatically.
 
 If the printer does not acknowledge a start, Hub keeps the request open.
 Hub never retries the start automatically.
 After a Hub interruption, recovery can take two minutes.
 
 1. Inspect the printer and its job history.
-2. Select Resolve request.
-3. If the printer started the job, select Print started.
-4. If the printer did not start the job, select Did not start.
+2. Select **Resolve request**, then **Check current job**.
+3. Compare the job name and ID with the printer. If the job is running or paused, select **Print started**.
+4. If you cancelled the job or the printer did not start it, select **Stopped or did not start**.
 
 Neither answer sends a printer command.
+Hub checks the unique upload name for new requests. For older requests, Hub checks that the job still matches the one you inspected.
 If you cannot determine the outcome, leave the request open.

@@ -6,6 +6,41 @@ description: Follow work on Hub, Capture, and Studio. Find the releases and guid
 The [Enmesh Suite Roadmap](https://github.com/orgs/enmesh-app/projects/1) shows planned work, work in progress, and completed issues.
 For a specific feature, open its issue to see the scope and follow the discussion.
 
+## Run a personal workshop
+
+[M6](https://github.com/enmesh-app/enmesh/issues/222) brings a personal workshop into Hub.
+[Hub v0.1.16](https://github.com/enmesh-app/enmesh/releases/tag/v0.1.16) includes printer controls, filament tracking and print history.
+[Hub v0.1.17](https://github.com/enmesh-app/enmesh/releases/tag/v0.1.17) adds [workshop recovery](/docs/print-queue/#move-workshop-records), [optional reminders](/docs/print-queue/#make-workshop-reminders) and [event feeds](/docs/integrations/#workshop-event-feeds-and-webhooks).
+
+You own two printers of the same model. One has a larger nozzle. The other is halfway through a rebuild.
+Which one printed your last good part, and what changed since then?
+
+Hub tracks [print attempts](/docs/print-queue/) and [build progress](/docs/capture/#resume-a-build).
+Open the [Workshop view](/docs/print-queue/#find-your-place-in-the-workshop) to see the printer, plate and build together.
+After a break, see the last known result, what remains uncertain and the next action.
+If a printer loses contact mid-print, Hub keeps the result open until you review it.
+
+### First, see what needs attention
+
+- [Find a printer](https://github.com/enmesh-app/enmesh/issues/223) by location, nozzle, material or project. Save views for active builds, experiments and repairs.
+- [Choose your alerts](https://github.com/enmesh-app/enmesh/issues/224) by printer or group. Open the affected print from a [shared outage alert](/docs/print-queue/#check-an-alert). Private cameras and time-lapse playback are optional.
+
+### Prepare and run the next print
+
+- [Prepare a plate](/docs/print-queue/#prepare-and-review-a-plate) from a file or saved build. Compare printers, review slices, save setups, and check the plate timeline.
+- [Choose printer controls](/docs/integrations/#printer-and-inventory-compatibility) for each machine. Check which commands each printer supports before you turn them on.
+- [Check loaded spools](/docs/print-queue/#find-weigh-and-move-filament) against the whole plate. Account for color changes, waste and retries.
+
+### Keep the workshop ready
+
+- [Schedule service](/docs/print-queue/#schedule-printer-service) and [compare test prints](/docs/print-queue/#compare-prints-and-reuse-a-setup) before and after a change.
+- [Restore workshop records](/docs/print-queue/#move-workshop-records). Check file matches and skipped records before you import.
+- [Test a reminder](/docs/print-queue/#make-workshop-reminders) for a cool bed or low stock. Send selected events to a [home dashboard](/docs/integrations/#workshop-event-feeds-and-webhooks).
+
+One person can manage a large collection without a team account or a production schedule.
+Core tasks work with AI off. Printer control stays optional. Reminders cannot start a print.
+[Shared facilities, print farms and commercial tools](https://github.com/enmesh-app/enmesh/issues/230) come last, outside M6.
+
 ## Find features in your version
 
 A change can reach the main branch before it appears in a release.
@@ -56,11 +91,11 @@ The same release fixes how Capture reads model titles, creators and licenses on 
 The [Hub trial](https://github.com/enmesh-app/enmesh/issues/188) checked file IDs, dimensions and a question about fit.
 You can keep workspace AI off.
 
-## Next phase · From library to repeatable builds
+## M5 · From library to repeatable builds
 
 You left a 20-plate build halfway through plate 10.
 A month later, you want to finish it and start a second version.
-M5 focuses on reusing the plan without losing your decisions or counting the same parts twice.
+M5 lets you reuse the plan and keep your decisions. Hub counts each part once.
 The guides below cover changes on the main branch. Look for the controls in your installed version.
 
 ### Turn a file list into a plan

@@ -200,7 +200,15 @@ Print attempts stay in the imported history.
 Open a ZIP file in Hub to inspect its contents without extracting the entire archive.
 The preview shows up to four models from the archive.
 When you open or download a file, Hub streams only that entry.
-For local libraries, Hub also reads RAR, 7Z, TAR, and TGZ archives.
+Hub also reads TAR and TGZ files.
+The worker can scan 7z files and read uncompressed RAR entries with its own readers.
+Hub needs optional tools to open a member of a 7z or RAR file.
+The worker needs those tools for compressed RAR entries.
+
+For a single archive, extract it yourself into a new folder and add the folder to Hub.
+For frequent use, see [how to build images with archive tools](https://github.com/enmesh-app/enmesh/blob/main/docs/archive-tools.md).
+The standard images omit those tools.
+PDF text and 3D previews work without them.
 
 ## Sync a remote NAS catalog
 

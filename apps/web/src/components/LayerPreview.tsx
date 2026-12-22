@@ -140,8 +140,11 @@ function Plate({ plate }: { plate: GcodePlate }) {
   </>;
 }
 
-export function LayerPreview({ file }: { file: FileEntryDto }) {
-  const [plate, setPlate] = useState("0");
+export function LayerPreview({ file, plateIndex, onPlateChange }: {
+  file: FileEntryDto; plateIndex?: number | null; onPlateChange?: (index: number) => void;
+}) {
+  const [localPlate, setLocalPlate] = useState("0");
+  const plate = plateIndex === undefined ? localPlate : plateIndex === null ? "none" : String(plateIndex);
   const ready = !!file.sha256 && file.extractedMetaJson.gcode?.sha256 === file.sha256;
   const query = useQuery({
     queryKey: ["gcode-preview", file.orgId, file.id, file.sha256],
@@ -151,16 +154,30 @@ export function LayerPreview({ file }: { file: FileEntryDto }) {
     gcTime: 0,
   });
   const data = query.data;
-  const selected = data?.plates[Number(plate)];
+  const selectedIndex = plateIndex === null && data?.plates.length === 1 ? 0 : Number(plate);
+  const selected = plate === "none" && data?.plates.length !== 1 ? undefined : data?.plates[selectedIndex];
+  if (data && plateIndex === null && data.plates.length > 1) return <section aria-label="Layer preview" className="space-y-2 text-sm">
+    <Select value={plate} onValueChange={value => onPlateChange?.(Number(value))}>
+      <SelectTrigger aria-label="Slice plate"><SelectValue placeholder="Choose the matching slice plate" /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="none" disabled>Choose the matching slice plate</SelectItem>
+        {data.plates.map((p, i) => <SelectItem key={i} value={String(i)}>{p.name}</SelectItem>)}
+      </SelectContent>
+    </Select>
+    <p role="status">Choose the plate that matches this plan before reviewing its layers and estimates.</p>
+  </section>;
   if (!data || !selected) return <p role="status" className="text-sm text-muted-foreground">
     {query.isLoading ? "Loading layers…" : "No preview available. Check the processing job or download the file."}
   </p>;
   return <section aria-label="Layer preview" className="grid min-w-0 shrink-0 gap-2 text-sm">
-    {data.plates.length > 1 && <Select value={plate} onValueChange={setPlate}>
+    {data.plates.length > 1 && <Select value={plate} onValueChange={value => {
+      if (plateIndex === undefined) setLocalPlate(value);
+      else onPlateChange?.(Number(value));
+    }}>
       <SelectTrigger aria-label="Plate"><SelectValue /></SelectTrigger>
       <SelectContent>{data.plates.map((p, i) => <SelectItem key={i} value={String(i)}>{p.name}</SelectItem>)}</SelectContent>
     </Select>}
-    <Plate key={plate} plate={selected} />
+    <Plate key={selectedIndex} plate={selected} />
     {data.simplified && <p className="text-xs text-muted-foreground">Approximate preview. Hub samples long paths and draws arcs as straight lines.</p>}
   </section>;
 }

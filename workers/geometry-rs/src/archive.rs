@@ -1,6 +1,7 @@
 use std::io::{Cursor, Read};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use flate2::read::{DeflateDecoder, GzDecoder};
@@ -413,6 +414,10 @@ pub fn read_7z_member_bytes(bytes: &[u8], target: &str) -> Result<Vec<u8>> {
 const RAR4_SIG: &[u8] = b"Rar!\x1a\x07\x00";
 const RAR5_SIG: &[u8] = b"Rar!\x1a\x07\x01\x00";
 
+pub(crate) fn external_archive_enabled(value: Option<&str>) -> bool {
+    value == Some("1")
+}
+
 #[derive(Debug, Clone)]
 struct RarEntrySpan {
     info: ArchiveMemberInfo,
@@ -764,7 +769,12 @@ pub fn read_rar_member(archive_path: &Path, inner_path: &str) -> Result<Vec<u8>>
         return Ok(bytes[span.data_offset..end].to_vec());
     }
 
-    // Compressed RAR fallback via bsdtar or 7z (read-only stdout streaming, never writes to source)
+    if !external_archive_enabled(std::env::var("ENMESH_EXTERNAL_ARCHIVES").ok().as_deref()) {
+        bail!("compressed RAR requires ENMESH_EXTERNAL_ARCHIVES=1");
+    }
+
+    // The helper sees a single validated member. Bound both its output and
+    // lifetime so a malformed archive cannot hold the worker indefinitely.
     for (bin, args) in [
         (
             "bsdtar",
@@ -781,18 +791,51 @@ pub fn read_rar_member(archive_path: &Path, inner_path: &str) -> Result<Vec<u8>>
                 "e".to_string(),
                 "-so".to_string(),
                 "-bd".to_string(),
+                "-spd".to_string(),
+                "--".to_string(),
                 archive_path.to_string_lossy().to_string(),
                 target.clone(),
             ],
         ),
     ] {
-        if let Ok(output) = Command::new(bin).args(&args).output() {
-            if output.status.success() {
-                if output.stdout.len() as u64 > MAX_MEMBER_UNCOMPRESSED_BYTES {
-                    bail!("RAR member '{target}' exceeded maximum allowed size");
-                }
-                return Ok(output.stdout);
+        let Ok(mut child) = Command::new(bin)
+            .args(&args)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()
+        else {
+            continue;
+        };
+        let stdout = child.stdout.take().expect("piped output");
+        let reader = std::thread::spawn(move || {
+            let mut data = Vec::new();
+            let result = stdout
+                .take(MAX_MEMBER_UNCOMPRESSED_BYTES + 1)
+                .read_to_end(&mut data);
+            (result, data)
+        });
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break Some(status);
             }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let (read, data) = reader
+            .join()
+            .map_err(|_| anyhow!("RAR helper output reader failed"))?;
+        read?;
+        if data.len() as u64 > MAX_MEMBER_UNCOMPRESSED_BYTES {
+            bail!("RAR member '{target}' exceeded maximum allowed size");
+        }
+        if status.is_some_and(|s| s.success()) {
+            return Ok(data);
         }
     }
 

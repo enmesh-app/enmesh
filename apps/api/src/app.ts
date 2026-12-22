@@ -22,12 +22,20 @@ import { orgRoutes } from "./routes/orgs.js";
 import { printerRoutes } from "./routes/printers.js";
 import { printventoryRoutes } from "./routes/printventory.js";
 import { printHistoryRoutes } from "./routes/print-history.js";
+import { journal } from "./routes/run-journal.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { setupRoutes } from "./routes/setup.js";
 import { storageRoutes } from "./routes/storage.js";
 import { hardwareRoutes } from "./routes/hardware.js";
 import { relinkRoutes } from "./routes/relink.js";
+import { plateRoutes } from "./routes/plate-plans.js";
+import { ruleRoutes } from "./routes/workshop-rules.js";
+import { transferRoutes } from "./routes/workshop-transfer.js";
+import { workshopEvents } from "./routes/workshop-events.js";
 import { workshopRoutes } from "./routes/workshop.js";
+import { workshopMonitor } from "./routes/workshop-monitor.js";
+import { cameraRoutes } from "./routes/workshop-cameras.js";
+import { deliveryRoutes } from "./routes/alert-delivery.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -89,6 +97,9 @@ export function createApp(): Hono {
   app.route(NAS_SYNC_PATH, nasRoutes);
   app.route("/api/v1/mcp", mcpRoutes);
   app.route("/api/v1", orgRoutes);
+  app.route("/api/v1/workshop-events", workshopEvents);
+  app.route("/api/v1/workshop-rules", ruleRoutes);
+  app.route("/api/v1/workshop-transfer", transferRoutes);
   app.route("/api/v1", settingsRoutes);
   app.route("/api/v1/storage-sources", storageRoutes);
   app.route("/api/v1/hardware", hardwareRoutes);
@@ -101,10 +112,15 @@ export function createApp(): Hono {
   // Printbuddy -> Enmesh Library browse & print-history callback alias (architecture.md §6.4)
   app.route("/api/v1/models", modelSetRoutes);
   app.route("/api/v1", catalogRoutes);
+  app.route("/api/v1/plate-plans", plateRoutes);
   app.route("/api/v1", workshopRoutes);
+  app.route("/api/v1/workshop", workshopMonitor);
+  app.route("/api/v1/workshop-cameras", cameraRoutes);
+  app.route("/api/v1/alert-delivery", deliveryRoutes);
   app.route("/api/v1/printers", printerRoutes);
   app.route("/api/v1/printventory", printventoryRoutes);
   app.route("/api/v1/print-runs", printHistoryRoutes);
+  app.route("/api/v1/run-journal", journal);
 
   // Manyfold v0 compatibility shim (/upload, /upload/:id, /models/:id)
   app.route("/", manyfoldRoutes);

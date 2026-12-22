@@ -263,7 +263,9 @@ describe("App catalog search and three-part rights badges", () => {
     renderApp();
     const toggle = await screen.findByRole("button", { name: "Hub navigation" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await user.click(toggle);
+    // A pointer click in WebKit need not focus the button.
+    act(() => toggle.click());
+    expect(toggle).toHaveFocus();
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     await user.keyboard("{Escape}");
     expect(toggle).toHaveFocus();

@@ -128,6 +128,14 @@ printHistoryRoutes.patch("/:id", async (c) => {
     if (!(await printTargetsExist(tx, orgId, parsed.data))) return undefined;
     const [row] = await tx.update(printRuns).set(parsed.data)
       .where(and(eq(printRuns.orgId, orgId), eq(printRuns.id, id.data))).returning();
+    // Only an explicit correction replaces the recorded material. Removing a
+    // spool from inventory must leave the old print and its file revision intact.
+    if (row && parsed.data.filamentId !== undefined) {
+      await tx.execute(sql`UPDATE print_runs SET run_snapshot = coalesce(run_snapshot, '{}'::jsonb)
+        || jsonb_build_object('material', (SELECT material FROM filaments
+          WHERE org_id = ${orgId} AND id = ${row.filamentId}::uuid))
+        WHERE org_id = ${orgId} AND id = ${row.id}`);
+    }
     return row;
   });
   if (!updated) return c.json({ error: "Print run or filament not found." }, 404);

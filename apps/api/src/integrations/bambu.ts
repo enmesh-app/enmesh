@@ -16,6 +16,11 @@ const report = z.object({
     mc_percent: z.number().min(0).max(100).nullish(),
     subtask_name: z.string().nullish(),
     gcode_file: z.string().nullish(),
+    layer_num: z.number().int().min(0).nullish(),
+    total_layer_num: z.number().int().min(0).nullish(),
+    nozzle_temper: z.number().finite().nullish(),
+    bed_temper: z.number().finite().nullish(),
+    mc_remaining_time: z.number().finite().min(0).nullish(),
   }),
 });
 
@@ -25,12 +30,18 @@ function readReport(payload: string, key: string): PrinterStatus | undefined {
   const data = parsed.data.print;
   if (!Object.hasOwn(states, data.gcode_state)) return;
   const state = states[data.gcode_state as keyof typeof states];
-  if (state !== "printing" && state !== "paused") return { state };
+  const bedReading = data.bed_temper != null ? { bedC: data.bed_temper } : {};
+  if (state !== "printing" && state !== "paused") return { state, ...bedReading };
   const name = data.subtask_name || data.gcode_file;
   return {
     state,
     filename: name?.includes(key) ? undefined : name?.split(/[\\/]/).pop()?.slice(0, 160),
     progress: data.mc_percent == null ? undefined : data.mc_percent / 100,
+    ...(data.layer_num != null ? { layer: data.layer_num } : {}),
+    ...(data.total_layer_num != null ? { totalLayers: data.total_layer_num } : {}),
+    ...(data.nozzle_temper != null ? { nozzleC: data.nozzle_temper } : {}),
+    ...bedReading,
+    ...(data.mc_remaining_time != null ? { remainingSeconds: data.mc_remaining_time * 60 } : {}),
   };
 }
 

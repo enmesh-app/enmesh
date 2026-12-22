@@ -40,6 +40,7 @@ import {
   FolderOpen,
   HardDrive,
   KeyRound,
+  LayoutDashboard,
   Layers,
   LogOut,
   Menu,
@@ -73,6 +74,7 @@ import { PrintQueueView } from "./components/printing/PrintQueueView.js";
 import { QueueItemDialog, type QueueSource } from "./components/printing/QueueItemDialog.js";
 import { SliceHistory } from "./components/SliceRevisions.js";
 import { ProjectGuide } from "./components/ProjectGuide.js";
+import { Workshop } from "./components/printing/Workshop.js";
 import { ReviewHandoff } from "./components/guide/ReviewHandoff.js";
 import { reviewRequestId } from "./components/guide/studio-transfer.js";
 import { PackRolesDialog } from "./components/PackRolesDialog.js";
@@ -88,7 +90,7 @@ import {
   type FileEntryDto,
 } from "./lib/api.js";
 
-type ActiveTab = "duplicates" | "files" | "model-sets" | "settings" | "print-queue" | "filaments";
+type ActiveTab = "duplicates" | "files" | "model-sets" | "settings" | "print-queue" | "filaments" | "workshop";
 
 const FORMAT_FILTERS = ["stl", "3mf", "obj", "glb", "ply", "zip"] as const;
 const DEFAULT_PREFS: UserPreferences = UserPreferencesSchema.parse({});
@@ -104,7 +106,7 @@ function getInitialTab(): ActiveTab {
   const params = new URLSearchParams(window.location.search);
   const requestedTab = params.get("tab");
   if (requestedTab === "duplicates" || requestedTab === "model-sets" || requestedTab === "settings" ||
-    requestedTab === "files" || requestedTab === "print-queue" || requestedTab === "filaments") {
+    requestedTab === "files" || requestedTab === "print-queue" || requestedTab === "filaments" || requestedTab === "workshop") {
     return requestedTab;
   }
   if (/^\/models\/[0-9a-f-]+$/i.test(window.location.pathname)) {
@@ -142,6 +144,7 @@ export function App() {
   const [queueSource, setQueueSource] = useState<QueueSource | null>(null);
   const [sliceTarget, setSliceTarget] = useState<{ id: string; name: string } | null>(null);
   const [guide, setGuide] = useState<{ id: string; name: string; orgId: string; buildId?: string }>();
+  const [wall, setWall] = useState(false);
   const [reviewRequest, setReviewRequest] = useState(reviewRequestId);
   const [packTarget, setPackTarget] = useState<{ id: string; name: string } | null>(null);
   const [lastEvent, setLastEvent] = useState<LiveEvent | null>(null);
@@ -479,6 +482,7 @@ export function App() {
     <div className="h-dvh flex max-md:flex-col bg-background text-foreground overflow-hidden">
       {/* Left Sidebar */}
       <aside className="w-full max-md:max-h-[75dvh] md:w-64 shrink-0 md:border-r border-border bg-card flex flex-col"
+        style={tab === "workshop" && wall ? { display: "none" } : undefined}
         onKeyDown={(event) => {
           if (event.key === "Escape" && navigationOpen && !event.defaultPrevented) {
             setNavigationOpen(false);
@@ -505,7 +509,11 @@ export function App() {
             </Button>
             <Button ref={navigationToggle} variant="ghost" size="icon" className="md:hidden"
               aria-label="Hub navigation" aria-expanded={navigationOpen} aria-controls="hub-navigation"
-              onClick={() => setNavigationOpen(open => !open)}>
+              onClick={(event) => {
+                // Keep Escape inside the sidebar even when a click leaves focus elsewhere.
+                event.currentTarget.focus({ preventScroll: true });
+                setNavigationOpen(open => !open);
+              }}>
               {navigationOpen ? <X className="size-4" aria-hidden="true" /> : <Menu className="size-4" aria-hidden="true" />}
             </Button>
           </div>
@@ -610,6 +618,10 @@ export function App() {
               <Scale className="size-3.5" aria-hidden="true" /> Duplicate Review
             </button>
 
+            <button type="button" onClick={() => setTab("workshop")}
+              className={`flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring ${tab === "workshop" ? "text-primary bg-primary/12" : "text-muted-foreground"}`}>
+              <LayoutDashboard className="size-3.5" aria-hidden="true" /> Workshop
+            </button>
             <button type="button" onClick={() => setTab("print-queue")}
               className={`flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring ${tab === "print-queue" ? "text-primary bg-primary/12" : "text-muted-foreground"}`}>
               <Printer className="size-3.5" aria-hidden="true" /> Print Queue
@@ -855,8 +867,14 @@ export function App() {
       {tab === "duplicates" ? (
         <DuplicateReview key={activeOrg?.id} orgId={activeOrg?.id ?? me.activeOrgId}
           canWrite={activeOrg?.role !== "viewer"} onBack={() => setTab("files")} />
+      ) : tab === "workshop" ? (
+        <Workshop key={me.activeOrgId} orgId={me.activeOrgId} wall={wall} setWall={setWall}
+          canWrite={!!activeOrg && activeOrg.role !== "viewer"} onBack={() => setTab("files")} onQueue={() => setTab("print-queue")}
+          onBuild={(id, buildId, name) => setGuide({ id, buildId, name, orgId: me.activeOrgId })} />
       ) : tab === "print-queue" ? (
         <PrintQueueView key={activeOrg?.id} orgId={activeOrg?.id ?? me.activeOrgId}
+          studio={me.companionUrls.studio ?? null} defaultSlicer={preferences.defaultSlicer}
+          onWorkshop={() => setTab("workshop")}
           canWrite={activeOrg?.role !== "viewer"} onBack={() => setTab("files")} onShowFilaments={() => setTab("filaments")} />
       ) : tab === "filaments" ? (
         <FilamentLibrary key={activeOrg?.id} orgId={activeOrg?.id ?? me.activeOrgId}

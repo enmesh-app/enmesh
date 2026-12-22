@@ -6,6 +6,16 @@ const spool = { filamentId: null, name: "PLA", grams: 50, pricePerKg: 20 };
 const materials = { currency: "USD", spools: [spool] };
 const failed = { status: "failed" as const, outputs: [{ name: "Clip", part, quantity: 2 }], copies: 2, usable: [], materials };
 
+it("keeps waste unknown for a blank reading, including mixed-spool attempts", () => {
+  const blank = { ...spool, grams: null, wasteGrams: null };
+  const zero = { ...spool, wasteGrams: 0 };
+  const total = (spools: (typeof blank | typeof zero)[]) =>
+    materialTotals([{ ...failed, materials: { ...materials, spools } }]).wasteGrams;
+  expect(total([blank])).toBeNull();
+  expect(total([{ ...spool, wasteGrams: 5 }, blank])).toBeNull();
+  expect(total([zero])).toBe(0);
+});
+
 it("charges failed material to the usable parts from a retry without counting failed output", () => {
   expect(materialTotals([failed])).toMatchObject({ grams: 50, cost: 1, usable: 0, perPart: null });
   const retry = { ...failed, status: "done" as const, materials: { ...materials,
@@ -39,4 +49,12 @@ it("rejects duplicates, invalid quantities and prices without currency", () => {
   expect(parse({ spools: [{ ...spool, pricePerKg: 1.001 }] })).toBe(true);
   const linked = { ...spool, name: undefined, filamentId: crypto.randomUUID() };
   expect(parse({ spools: [linked, { ...linked, filamentId: linked.filamentId.toUpperCase() }] })).toBe(false);
+});
+
+it("tracks waste separately and rejects waste above total use", () => {
+  const used = { ...spool, wasteGrams: 12.5, source: "device" as const };
+  const done = { ...failed, status: "done" as const, materials: { ...materials, spools: [used] } };
+  expect(materialTotals([done])).toMatchObject({ grams: 50, wasteGrams: 12.5, cost: 1 });
+  expect(RecordMaterialsSchema.safeParse({ ...materials, attemptId: crypto.randomUUID(),
+    spools: [{ ...used, wasteGrams: 51 }] }).success).toBe(false);
 });

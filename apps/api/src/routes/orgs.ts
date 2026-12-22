@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import { CAPTURE_PROJECTS_SCOPE, CAPTURE_SCOPE, CreateOrganizationSchema, NAS_SYNC_SCOPE } from "@enmesh/shared";
+import { CAPTURE_PROJECTS_SCOPE, CAPTURE_SCOPE, CreateOrganizationSchema, NAS_SYNC_SCOPE, eventKind } from "@enmesh/shared";
 import { z } from "zod";
 import { generateApiKey } from "../auth/better-auth.js";
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
@@ -136,6 +136,13 @@ orgRoutes.post("/api-keys", async (c) => {
   }
 
   const scopes = parsed.data.scopes;
+  if (scopes.some(scope => scope.startsWith("workshop-events:"))) {
+    if (principal.authMethod === "api_key" || !["owner", "admin"].includes(principal.orgRole)) {
+      return c.json({ error: "Sign in as a workspace administrator to subscribe." }, 403);
+    }
+    if (!eventKind(scopes)) return c.json({ error: "Choose one event type per key." }, 400);
+    c.header("Cache-Control", "private, no-store");
+  }
   if (scopes.includes(CAPTURE_SCOPE) || scopes.includes(CAPTURE_PROJECTS_SCOPE)) {
     if (!scopes.includes(CAPTURE_SCOPE) || new Set(scopes).size !== scopes.length ||
         scopes.some(scope => scope !== CAPTURE_SCOPE && scope !== CAPTURE_PROJECTS_SCOPE)) {
@@ -186,13 +193,16 @@ orgRoutes.post("/api-keys", async (c) => {
 });
 
 orgRoutes.delete("/api-keys/:id", async (c) => {
-  const { orgId } = c.get("principal");
+  const principal = c.get("principal");
+  const { orgId } = principal;
   const id = c.req.param("id");
+  const mayRevokeEvents = principal.authMethod !== "api_key" && ["owner", "admin"].includes(principal.orgRole);
   const updated = await withOrgTx(orgId, (tx) =>
     tx
       .update(apiKeys)
       .set({ revokedAt: new Date() })
-      .where(and(eq(apiKeys.id, id), eq(apiKeys.orgId, orgId)))
+      .where(and(eq(apiKeys.id, id), eq(apiKeys.orgId, orgId),
+        mayRevokeEvents ? undefined : sql`NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(${apiKeys.scopes}) s WHERE s LIKE 'workshop-events:%')`))
       .returning({ id: apiKeys.id }),
   );
 

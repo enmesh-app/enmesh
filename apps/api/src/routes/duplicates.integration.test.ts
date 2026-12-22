@@ -37,7 +37,7 @@ async function canConnectToPostgres(): Promise<boolean> {
   }
 }
 
-const dbReady = await canConnectToPostgres();
+const dbReady = !!process.env.DATABASE_URL?.trim() && await canConnectToPostgres();
 if (REQUIRE_DB_TESTS && !dbReady) {
   throw new Error(
     "ENMESH_REQUIRE_DB_TESTS=1 is set, but PostgreSQL is unreachable for dedup RLS integration tests.",

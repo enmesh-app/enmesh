@@ -18,6 +18,30 @@ ENMESH_NAS_GID=$(id -g)
 export ENMESH_NAS_UID ENMESH_NAS_GID
 export ENMESH_NAS_HUB_ORIGIN=http://127.0.0.1:3000 ENMESH_HOST_LIBRARY_DIR="$work/library"
 docker compose -f nas.compose.yaml config -q
+if [[ "$mode" == enmesh-app || "$mode" == enmesh-geometry-worker ]]; then
+  # The standard image has no external archive helper. Keep PDF and native
+  # mesh paths available and exercise them through their production commands.
+  docker run --rm -i --network none --entrypoint sh "ghcr.io/enmesh-app/$mode:0.0.0" -eu <<'CHECK'
+for tool in bsdtar 7z 7zz; do
+  if command -v "$tool" >/dev/null; then exit 1; fi
+done
+enmesh-geometry-worker self-test
+if command -v node >/dev/null; then
+  cd /app/apps/api
+  test -f dist/index.js
+  test -f drizzle/0040_plate_plans.sql
+  test -z "$(find node_modules -name esbuild -print -quit)"
+  for tool in npm npx corepack yarn; do
+    if command -v "$tool" >/dev/null; then exit 1; fi
+  done
+  pdftotext -v
+  node scripts/verify-runtime.mjs
+else
+  solidcraft-cli --version
+  enmesh-geometry-worker self-test --cad
+fi
+CHECK
+fi
 if [[ "$mode" == enmesh-geometry-worker ]]; then
   trap 'docker compose -f nas.compose.yaml down' EXIT
   docker compose -f nas.compose.yaml run --rm --entrypoint sh nas -c 'test -x /usr/local/bin/enmesh-nas-service' 2>missing.log && exit 1
@@ -33,6 +57,7 @@ if [[ "$mode" == release ]]; then
 else
   docker compose up -d --wait --wait-timeout 120 app
 fi
+curl -fsS http://localhost:3000/ | grep -q 'id="root"'
 curl -fsS http://localhost:3000/api/v1/health | jq -e '.database == "connected"'
 curl -fsS http://localhost:3000/api/v1/setup/status | jq -e '.initialized == false'
 docker compose exec -T app sh -c '! touch /library/forbidden'

@@ -1,4 +1,6 @@
 import type {
+  PlateBoard, PlatePlan, PlateSuccess, LayoutMatch, PlateEvidence, PlateSetup,
+  EditPrinters, WorkshopJob, WorkshopBuild, WorkshopPreferences, WorkshopSnapshot, ReviewPrinterJob,
   HardwareChange, HardwareDirectory, InventoryKind,
   RelinkChoice, RelinkHistory, RelinkMapping, RelinkPage,
   WorkshopDirectory, WorkshopSelection,
@@ -8,7 +10,7 @@ import type {
   GcodePreview,
   GcodeRevision,
   LinkGcode,
-  DispatchPrint,
+  DispatchPrint, JobCommand, PrinterCheck, PrinterGrants,
   ResolveDispatch,
   PrinterDirectory,
   PrinterInput,
@@ -16,7 +18,7 @@ import type {
   PrinterSummary,
   CreatePrintQueueItem,
   CreatePrintRun,
-  FilamentInput,
+  FilamentInput, MoveSpool, UpdateFilament, SpoolLocation, StockReservation,
   PrintBatchInput,
   PrintQueueStatus,
   PrintStats,
@@ -85,7 +87,7 @@ export class ApiError extends Error {
   }
 }
 
-async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (activeOrgId && !headers.has("X-Enmesh-Org-Id")) {
     headers.set("X-Enmesh-Org-Id", activeOrgId);
@@ -273,6 +275,11 @@ export type PrintTarget = { fileEntryId: string; modelSetId?: never } |
   { modelSetId: string; fileEntryId?: never };
 export interface PrintBatchDto { id: string; name: string }
 export interface FilamentDto extends Omit<FilamentInput, "remainingGrams"> {
+  stockVersion?: string;
+  location?: SpoolLocation | null;
+  printerName?: string | null;
+  stale?: boolean;
+  reservations?: StockReservation[];
   inventoryProvider?: InventoryKind | null;
   spoolmanId?: number | null;
   spoolmanMissing?: boolean;
@@ -280,6 +287,7 @@ export interface FilamentDto extends Omit<FilamentInput, "remainingGrams"> {
   remainingGrams: number | null;
 }
 export interface QueueItemDto {
+  build?: WorkshopBuild;
   partial?: string | null;
   dispatchVersion: string;
   dispatchRecoverable: boolean;
@@ -520,10 +528,33 @@ export const api = {
   },
 
   dispatchPrint: (printerId: string, input: DispatchPrint) =>
-    apiFetch<{ started: true }>(`/api/v1/printers/${printerId}/dispatch`, { method: "POST", body: JSON.stringify(input) }),
+    apiFetch<{ started: true } | { uploaded: true }>(`/api/v1/printers/${printerId}/dispatch`, { method: "POST", body: JSON.stringify(input) }),
   resolveDispatch: (itemId: string, input: ResolveDispatch) =>
     apiFetch<{ id: string }>(`/api/v1/printers/dispatch/${itemId}/resolve`, { method: "POST", body: JSON.stringify(input) }),
   listPrinters: () => apiFetch<PrinterDirectory>("/api/v1/printers"),
+  testPrinter: (input: PrinterInput) => apiFetch<PrinterStatus>("/api/v1/printers/test", {
+    method: "POST", body: JSON.stringify(input),
+  }),
+  reconnectPrinter: (id: string, input: { version: string; confirmSamePrinter: true; connection: PrinterInput }) =>
+    apiFetch<{ version: string }>(`/api/v1/printers/${id}/reconnect`, { method: "POST", body: JSON.stringify(input) }),
+  setPrinterGrants: (id: string, input: { version: string; grants: PrinterGrants }) =>
+    apiFetch<{ version: string }>(`/api/v1/printers/${id}/grants`, { method: "POST", body: JSON.stringify(input) }),
+  checkPrinter: (id: string) => apiFetch<PrinterCheck>(`/api/v1/printers/${id}/check`),
+  controlPrinter: (id: string, input: JobCommand) =>
+    apiFetch<{ id: string }>(`/api/v1/printers/${id}/control`, { method: "POST", body: JSON.stringify(input) }),
+  reconcilePrinter: (id: string, input: { requestId: string; version: string; checkedAt: string; confirm: true }) =>
+    apiFetch<{ id: string }>(`/api/v1/printers/${id}/reconcile`, { method: "POST", body: JSON.stringify(input) }),
+  workshop: () => apiFetch<WorkshopSnapshot>("/api/v1/workshop"),
+  editPrinters: (input: EditPrinters) => apiFetch<{ updated: number }>("/api/v1/workshop/printers", {
+    method: "PATCH", body: JSON.stringify(input),
+  }),
+  saveWorkshopViews: (input: WorkshopPreferences) => apiFetch<WorkshopPreferences>("/api/v1/workshop/views", {
+    method: "PUT", body: JSON.stringify(input),
+  }),
+  printerJobs: (printerId: string, offset = 0) =>
+    apiFetch<{ items: WorkshopJob[]; hasMore: boolean }>(`/api/v1/workshop/printers/${printerId}/jobs?offset=${offset}`),
+  reviewPrinterJob: (jobId: string, input: ReviewPrinterJob) => apiFetch<{ id: string }>(
+    `/api/v1/workshop/jobs/${jobId}/review`, { method: "POST", body: JSON.stringify(input) }),
   addPrinter: (input: PrinterInput) => apiFetch<PrinterSummary>("/api/v1/printers", {
     method: "POST", body: JSON.stringify(input),
   }),
@@ -536,6 +567,15 @@ export const api = {
   removePrinter: (id: string) => apiFetch<{ id: string }>(`/api/v1/printers/${id}`, { method: "DELETE" }),
   printerStatus: (id: string, signal: AbortSignal) =>
     apiFetch<PrinterStatus>(`/api/v1/printers/${id}/status`, { signal }),
+  plateBoard: () => apiFetch<PlateBoard>("/api/v1/plate-plans"),
+  lastPlate: (sourceId: string, index: number) =>
+    apiFetch<{ last: PlateSuccess | null }>(`/api/v1/plate-plans/last/${sourceId}/${index}`),
+  savePlate: (queueId: string, version: string | null, plan: PlatePlan, review: PlateEvidence | null, layoutMatch?: LayoutMatch) =>
+    apiFetch("/api/v1/plate-plans", { method: "PUT", body: JSON.stringify({ queueId, version, plan, review, layoutMatch }) }),
+  changePlate: (id: string, version: string, action: "up" | "down" | "hold" | "resume" | "delete") =>
+    apiFetch("/api/v1/plate-plans/order", { method: "POST", body: JSON.stringify({ id, version, action }) }),
+  platePreset: (name: string, setup: PlateSetup | null) =>
+    apiFetch("/api/v1/plate-plans/presets", { method: "PUT", body: JSON.stringify({ name, setup }) }),
   listPrintQueue: () => apiFetch<{ items: QueueItemDto[] }>("/api/v1/print-queue"),
   printQueueCsvUrl: (orgId: string, batch: string) => {
     const params = new URLSearchParams({ org_id: orgId });
@@ -553,7 +593,8 @@ export const api = {
   deletePrintBatch: (id: string) => workshopWrite(`print-batches/${id}`, "DELETE"),
   listFilaments: () => apiFetch<{ items: FilamentDto[] }>("/api/v1/filaments"),
   createFilament: (input: FilamentInput) => workshopWrite("filaments", "POST", input),
-  updateFilament: (id: string, input: FilamentInput) => workshopWrite(`filaments/${id}`, "PATCH", input),
+  updateFilament: (id: string, input: UpdateFilament) => workshopWrite(`filaments/${id}`, "PATCH", input),
+  moveSpool: (id: string, input: MoveSpool) => workshopWrite(`filaments/${id}/move`, "POST", input),
   deleteFilament: (id: string) => workshopWrite(`filaments/${id}`, "DELETE"),
   listPlateFilaments: (fileId: string) =>
     apiFetch<{ items: PlateFilamentDto[] }>(`/api/v1/plate-filaments/${fileId}`),

@@ -39,14 +39,41 @@ export const UpdatePrintQueueItemSchema = z.object({
 export type CreatePrintQueueItem = z.infer<typeof CreatePrintQueueItemSchema>;
 export type UpdatePrintQueueItem = z.infer<typeof UpdatePrintQueueItemSchema>;
 
-export const FilamentSchema = z.object({
+const slot = z.int().min(0).max(999);
+const label = z.string().trim().min(1).max(100).nullable().optional();
+export const SpoolLocationSchema = z.strictObject({
+  printerId: z.uuid().toLowerCase(), feeder: z.string().trim().min(1).max(50),
+  slot, tool: slot, backupFor: slot.nullable(),
+}).refine(s => s.slot !== s.backupFor);
+export type SpoolLocation = z.infer<typeof SpoolLocationSchema>;
+
+const stock = z.strictObject({
   brand: z.string().trim().min(1).max(100),
   material: z.string().trim().min(1).max(50),
   colorName: z.string().trim().min(1).max(100),
   colorHex: z.string().regex(/^#[0-9a-f]{6}$/i),
   remainingGrams: weight,
-}).strict();
-export const UpdateFilamentSchema = FilamentSchema.partial().refine(input => Object.keys(input).length > 0);
+  kind: z.enum(["spool", "bulk"]).optional(), storage: label, preset: label, tareGrams: weight,
+  pricePerKg: z.number().min(0).max(1_000_000).nullable().optional(),
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).nullable().optional(),
+  lowStockGrams: weight, shopping: z.boolean().optional(),
+  dried: z.array(z.iso.date()).max(500).optional(),
+});
+const hasCurrency = (s: { pricePerKg?: number | null; currency?: string | null }) =>
+  (s.pricePerKg == null) === (s.currency == null);
+export const FilamentSchema = stock.refine(hasCurrency);
+export const UpdateFilamentSchema = stock.partial().extend({
+  expectedVersion: id.optional(),
+  grossGrams: z.number().nonnegative().max(200_000).optional(),
+}).refine(hasCurrency).refine(s => Object.keys(s).some(key => key !== "expectedVersion"))
+  .refine(s => s.grossGrams === undefined || s.remainingGrams === undefined)
+  .refine(s => (s.pricePerKg === undefined) === (s.currency === undefined));
+export const MoveSpoolSchema = z.strictObject({
+  expectedVersion: id, location: SpoolLocationSchema.nullable(), storage: label,
+  swap: z.strictObject({ id, expectedVersion: id }).optional(),
+}).refine(s => s.location ? !s.storage : !s.swap);
+export type MoveSpool = z.infer<typeof MoveSpoolSchema>;
+export type UpdateFilament = z.infer<typeof UpdateFilamentSchema>;
 export type FilamentInput = z.infer<typeof FilamentSchema>;
 export const PlateFilamentSlotSchema = z.object({
   fileEntryId: id,
@@ -91,7 +118,7 @@ export function isInventoryKind(kind: string): kind is InventoryKind {
 
 export const PrinterInputSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  kind: z.enum(["moonraker", "prusalink", "bambu", ...inventoryKinds]),
+  kind: z.enum(["moonraker", "prusalink", "bambu", "octoprint", ...inventoryKinds]),
   serial: z.string().regex(/^[a-zA-Z0-9]{6,32}$/).optional(),
   username: z.string().regex(/^[a-zA-Z0-9._@-]{1,80}$/).optional(),
   origin: z.string().max(300).url(),
@@ -103,21 +130,47 @@ export const PrinterInputSchema = z.object({
   return !input.serial;
 });
 export type PrinterInput = z.infer<typeof PrinterInputSchema>;
+const jobAction = z.enum(["pause", "resume", "cancel"]);
+const roleActions = z.array(z.enum(["upload", "start", ...jobAction.options])).max(5)
+  .refine(actions => new Set(actions).size === actions.length && (!actions.includes("start") || actions.includes("upload")));
+export const PrinterGrantsSchema = z.strictObject({ owner: roleActions, admin: roleActions });
+export type PrinterGrants = z.infer<typeof PrinterGrantsSchema>;
+export type PrinterAction = PrinterGrants["owner"][number];
+export const JobCommandSchema = z.strictObject({
+  version: id, action: jobAction, checkedAt: z.iso.datetime(), jobId: z.string().regex(/^(0|[1-9]\d{0,9})$/),
+  state: z.enum(["printing", "paused"]), confirm: z.literal(true),
+}).refine(({ action, state }) => action === "cancel" || (action === "pause" ? state === "printing" : state === "paused"));
+export type JobCommand = z.infer<typeof JobCommandSchema>;
+export type PrinterActionRecord = {
+  id: string; action: PrinterAction; jobId: string | null; filename: string | null;
+  requestedAt: string; finishedAt: string | null; recoverable: boolean;
+  outcome: "pending" | "acknowledged" | "rejected" | "unknown" | "checked";
+};
+export type PrinterCheck = { status: PrinterStatus; checkedAt: string; version: string; history: PrinterActionRecord[] };
 export type PrinterSummary = Pick<PrinterInput, "name" | "kind"> & {
   id: string; dispatchOrigin?: string; lastSyncedAt?: string | null;
+  control?: {
+    version: string; disconnected: boolean; supported: PrinterAction[]; allowed: PrinterAction[];
+    enabled: boolean; grants?: PrinterGrants; origin?: string;
+  };
 };
 
-export const DispatchPrintSchema = z.object({
+const dispatchTarget = z.strictObject({
   queueItemId: id,
   version: id,
+  printerVersion: id,
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  confirmStart: z.literal(true),
-}).strict();
+});
+export const DispatchPrintSchema = z.discriminatedUnion("confirmStart", [
+  dispatchTarget.extend({ confirmStart: z.literal(true), bedReady: z.literal(true) }),
+  dispatchTarget.extend({ confirmStart: z.literal(false), confirmUpload: z.literal(true) }),
+]);
 export type DispatchPrint = z.infer<typeof DispatchPrintSchema>;
 
 export const ResolveDispatchSchema = z.object({
   version: id,
   outcome: z.enum(["started", "not_started"]),
+  checkedAt: z.iso.datetime().optional(),
 }).strict();
 export type ResolveDispatch = z.infer<typeof ResolveDispatchSchema>;
 
@@ -138,4 +191,19 @@ export type PrinterStatus = {
     | "starting" | "offline" | "blocked" | "unauthorized" | "unavailable" | "key_unreadable";
   filename?: string;
   progress?: number;
+  layer?: number;
+  totalLayers?: number;
+  nozzleC?: number;
+  bedC?: number;
+  remainingSeconds?: number;
+  jobId?: string;
+  runout?: boolean;
+};
+
+export type PrinterHistoryEntry = {
+  jobId: string;
+  filename: string;
+  state: "printing" | "paused" | "complete" | "cancelled" | "error" | "interrupted";
+  startedAt: string;
+  endedAt?: string;
 };

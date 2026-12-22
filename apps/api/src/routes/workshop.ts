@@ -6,14 +6,18 @@ import { z } from "zod";
 import {
   CreatePrintQueueItemSchema, DISPATCH_RECOVERY_MS, FilamentSchema, PlateFilamentInputSchema, PlateFilamentSlotSchema,
   PRINT_QUEUE_TRANSITIONS, PrintBatchSchema, PrintQueueStatusSchema,
-  UpdateFilamentSchema, UpdatePrintQueueItemSchema,
+  MoveSpoolSchema, UpdateFilamentSchema, UpdatePrintQueueItemSchema,
 } from "@enmesh/shared";
 import { hasRequiredScopes, requireAuth, type AppVariables } from "../auth/middleware.js";
 import {
-  buildAttempts, fileEntries, filaments, modelSets, plateFilaments, printBatches, printQueueItems, withOrgTx,
+  buildAttempts, fileEntries, filaments, modelSets, plateFilaments, platePlans, printBatches, printQueueItems,
+  withOrgTx, workspacePrinters,
 } from "../db/index.js";
 import { dispatchDigest, clearDispatch } from "./dispatch.js";
 import { printTargetsExist } from "./print-history.js";
+import { queueBuild } from "./workshop-monitor.js";
+import { editStock, moveSpool, stockRows } from "./filament-stock.js";
+import { getReservations } from "./reservations.js";
 
 type OrgTx = Parameters<Parameters<typeof withOrgTx>[1]>[0];
 const uuid = z.string().uuid();
@@ -40,6 +44,7 @@ async function batchExists(tx: OrgTx, orgId: string, batchId?: string | null) {
 async function listQueue(orgId: string, batchId?: string) {
   const rows = await withOrgTx(orgId, (tx) => tx.select({
     item: printQueueItems,
+    build: queueBuild(printQueueItems),
     partial: sql<string | null>`(SELECT string_agg((part->>'name') || ' × ' || (good->>'quantity'), ', ')
       FROM ${buildAttempts} a, jsonb_array_elements(a.outputs) part, jsonb_array_elements(a.usable) good
       WHERE a.org_id = ${printQueueItems.orgId} AND a.queue_id = ${printQueueItems.id} AND a.status = 'partial'
@@ -65,8 +70,8 @@ async function listQueue(orgId: string, batchId?: string) {
       eq(printQueueItems.orgId, orgId),
       batchId === "none" ? isNull(printQueueItems.batchId) : batchId ? eq(printQueueItems.batchId, batchId) : undefined,
     )).orderBy(asc(printQueueItems.createdAt), asc(printQueueItems.id)));
-  return rows.map(({ item, candidate, ...labels }) => ({
-    ...item, ...labels, dispatchSha256: candidate && !candidate.nasSeenIn ? dispatchDigest(candidate) : null,
+  return rows.map(({ item, candidate, build, ...labels }) => ({
+    ...item, ...labels, build: build ?? undefined, dispatchSha256: candidate && !candidate.nasSeenIn ? dispatchDigest(candidate) : null,
     dispatchRecoverable: item.dispatchState === "unknown" || (item.dispatchState === "sending" &&
       item.dispatchAt !== null && item.dispatchAt.getTime() < Date.now() - DISPATCH_RECOVERY_MS),
   }));
@@ -130,8 +135,22 @@ workshopRoutes.patch("/print-queue/:id", async (c) => {
       !(await printTargetsExist(tx, orgId, input))) {
       return { message: "Batch or filament not found.", status: 404 } as const;
     }
+    // Take the same board lock as a plate edit before looking up its assignments.
+    // Lock printers before the queue row, as dispatch does.
+    let paused = false;
+    if (input.status === "printing") {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${orgId}, 225))`);
+      const machines = await tx.select({ paused: workspacePrinters.servicePaused }).from(workspacePrinters)
+        .innerJoin(platePlans, and(eq(platePlans.orgId, orgId), eq(platePlans.queueId, id.data),
+          sql`${platePlans.plan}->>'printerId' = ${workspacePrinters.id}::text`))
+        .where(eq(workspacePrinters.orgId, orgId)).orderBy(workspacePrinters.id).for("share", { of: workspacePrinters });
+      paused = machines.some(p => p.paused);
+    }
     const [item] = await tx.select().from(printQueueItems).where(where).for("update");
     if (!item) return { message: "Queue item not found.", status: 404 } as const;
+    if (paused && item.status !== "printing") {
+      return { message: "New assignments are paused for maintenance.", status: 409 } as const;
+    }
     if (item.dispatchState === "sending" || item.dispatchState === "unknown") {
       return { message: "Resolve the printer request before editing this item.", status: 409 } as const;
     }
@@ -218,10 +237,12 @@ workshopRoutes.delete("/print-batches/:id", async (c) => {
 
 workshopRoutes.get("/filaments", async (c) => {
   const { orgId } = c.get("principal");
-  const items = await withOrgTx(orgId, (tx) => tx.select().from(filaments)
-    .where(eq(filaments.orgId, orgId))
-    .orderBy(asc(filaments.material), asc(filaments.brand), asc(filaments.colorName), asc(filaments.id)));
-  return c.json({ items: items.map(({ spoolmanSource: _, ...spool }) => spool) });
+  const items = await withOrgTx(orgId, async tx => {
+    const rows = await stockRows(tx, orgId);
+    const reserved = await getReservations(tx, orgId);
+    return rows.map(r => ({ ...r, reservations: reserved.get(r.id) ?? [] }));
+  });
+  return c.json({ items });
 });
 
 workshopRoutes.post("/filaments", async (c) => {
@@ -237,9 +258,21 @@ workshopRoutes.patch("/filaments/:id", async (c) => {
   const id = uuid.safeParse(c.req.param("id"));
   const parsed = UpdateFilamentSchema.safeParse(await c.req.json().catch(() => null));
   if (!id.success || !parsed.success) return c.json({ error: "Invalid filament update." }, 400);
-  const [row] = await withOrgTx(orgId, (tx) => tx.update(filaments).set(parsed.data)
-    .where(and(eq(filaments.orgId, orgId), eq(filaments.id, id.data), isNull(filaments.spoolmanId))).returning());
-  return row ? c.json(row) : c.json({ error: "Filament not found." }, 404);
+  const result = await withOrgTx(orgId, tx => editStock(tx, orgId, id.data, parsed.data));
+  if (result === "missing") return c.json({ error: "No editable filament found." }, 404);
+  if (result === "changed") return c.json({ error: "Stock changed. Refresh and check the new weight." }, 409);
+  if (result === "loaded") return c.json({ error: "Move this spool off the printer first." }, 409);
+  if (result === "tare") return c.json({ error: "Check the total weight and the empty container weight." }, 400);
+  return c.json(result);
+});
+
+workshopRoutes.post("/filaments/:id/move", async c => {
+  const { orgId } = c.get("principal");
+  const id = uuid.safeParse(c.req.param("id"));
+  const input = MoveSpoolSchema.safeParse(await c.req.json().catch(() => null));
+  if (!id.success || !input.success) return c.json({ error: "Check the spool and target slot." }, 400);
+  const moved = await withOrgTx(orgId, tx => moveSpool(tx, orgId, id.data, input.data));
+  return moved ? c.json({ id: id.data }) : c.json({ error: "Check the printer and refresh both spool locations." }, 409);
 });
 
 workshopRoutes.delete("/filaments/:id", async (c) => {
