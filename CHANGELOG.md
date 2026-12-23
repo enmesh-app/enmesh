@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.19](https://github.com/enmesh-app/enmesh/compare/v0.1.18...v0.1.19) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deploy:** run Hub and geometry on hardened Wolfi images ([#252](https://github.com/enmesh-app/enmesh/issues/252)) ([4f2ce5b](https://github.com/enmesh-app/enmesh/commit/4f2ce5bb6659e44beefde8766ed2760f66bccf12))
+
 ## [0.1.18](https://github.com/enmesh-app/enmesh/compare/v0.1.17...v0.1.18) (2026-12-23)
 
 
