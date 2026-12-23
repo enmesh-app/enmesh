@@ -52,6 +52,7 @@ describe("Studio revision ingest helpers", () => {
     expect(shouldEnqueueGeometryJob("stl", "mesh")).toBe(true);
     expect(shouldEnqueueGeometryJob("sc", "cad")).toBe(true);
     expect(shouldEnqueueGeometryJob("step", "cad")).toBe(true);
+    expect(shouldEnqueueGeometryJob("fcstd", "cad")).toBe(false);
     expect(shouldEnqueueGeometryJob("zip", "archive")).toBe(true);
     expect(shouldEnqueueGeometryJob("json", "document")).toBe(false);
     expect(shouldEnqueueGeometryJob("gcode", "gcode")).toBe(true);

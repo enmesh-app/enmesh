@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { createAdaptorServer } from "@hono/node-server";
+import { StudioRevisionIngestResponseSchema } from "@enmesh/shared";
 import { eq, inArray } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -590,6 +591,57 @@ describe.skipIf(!dbAvailable)("Studio ingest & Manyfold v0 PostgreSQL/RLS integr
     });
     expect(headA.status).toBe(200);
     expect(headB.status).toBe(200);
+  });
+
+  it("keeps FreeCAD sources with the project and queues only the companion preview", async () => {
+    const projectId = crypto.randomUUID();
+    const files = [
+      { filename: "base.FCStd", bytes: Buffer.from([80, 75, 3, 4, 0, 255]) },
+      { filename: "lid.fcstd", bytes: Buffer.from([80, 75, 3, 4, 255, 0]) },
+      { filename: "program.json", bytes: Buffer.from('{"size":12}') },
+      { filename: "preview.stl", bytes: Buffer.from(
+        "solid part\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 10 0 0\nvertex 0 10 0\nendloop\nendfacet\nendsolid part\n",
+      ) },
+    ];
+    const save = () => app.request("/api/v1/ingest/revisions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-Key": orgAReadWriteKey,
+        "Idempotency-Key": `enmesh-rev:${projectId}:v1`,
+      },
+      body: JSON.stringify({
+        projectId, projectName: "Box", revisionId: "v1", cadEngine: "freecad",
+        usageRights: "unverified",
+        files: files.map(({ filename, bytes }) => ({ filename, contentBase64: bytes.toString("base64") })),
+      }),
+    });
+    const response = await save();
+    expect(response.status).toBe(201);
+    const created = StudioRevisionIngestResponseSchema.parse(await response.json());
+    expect(created.files.map(f => f.role)).toEqual(["cad_source", "cad_source", "program", "preview_mesh"]);
+    expect(created.jobIds).toHaveLength(1);
+    expect(created.files.map(f => f.jobId)).toEqual([null, null, null, created.jobIds[0]]);
+    const replay = await save();
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual({ ...created, replayed: true });
+
+    const headers = { "X-API-Key": orgAReadKey };
+    const project = await app.request(`/api/v1/model-sets/${created.modelSetId}`, { headers });
+    expect(await project.json()).toMatchObject({
+      usageRights: "unverified",
+      files: created.files.map(f => ({ id: f.fileEntryId, role: f.role, usageRights: "unverified" })),
+    });
+    for (const [i, file] of created.files.entries()) {
+      const download = await app.request(`/api/v1/files/${file.fileEntryId}/download`, { headers });
+      expect(download.status).toBe(200);
+      expect(Buffer.from(await download.arrayBuffer())).toEqual(files[i]!.bytes);
+    }
+    const queued = await withOrgTx(orgAId, tx => tx.select().from(jobs).where(eq(jobs.orgId, orgAId)));
+    const ids = created.files.map(f => f.fileEntryId);
+    expect(queued.filter(job => ids.includes(String(job.payloadJson.fileEntryId)))).toMatchObject([
+      { id: created.jobIds[0], jobType: "process_geometry", payloadJson: { fileEntryId: ids[3] } },
+    ]);
   });
 
   it("serializes concurrent conflicting ingests under the same Idempotency-Key without corrupting winner bytes", async () => {

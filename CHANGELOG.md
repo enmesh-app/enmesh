@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.18](https://github.com/enmesh-app/enmesh/compare/v0.1.17...v0.1.18) (2026-12-23)
+
+
+### Bug Fixes
+
+* **api:** require catalog write permission to edit project details
+* **api:** keep FreeCAD revision files as downloadable sources and render companion meshes separately
+
+### Features
+
+* **web:** switch between Hub and Studio from the header ([#221](https://github.com/enmesh-app/enmesh/issues/221)) ([0daa370](https://github.com/enmesh-app/enmesh/commit/0daa370dd2a01c9e2a75caaaedb1e1bf2c33cd79)), refs [#220](https://github.com/enmesh-app/enmesh/issues/220)
+
 ## [0.1.17](https://github.com/enmesh-app/enmesh/compare/v0.1.16...v0.1.17) (2026-12-21)
 
 

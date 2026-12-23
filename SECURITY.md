@@ -30,6 +30,8 @@ Include these details in your report:
 - Triage and severity rating: within 7 calendar days.
 - Fix release: target 14 to 30 days by severity, with reporter credit unless anonymity is requested.
 
+Maintainers can follow the [security release guide](docs/security-release.md) to coordinate a fix and notify users.
+
 ## Official Release Images
 
 Release images on GitHub Container Registry (`ghcr.io/enmesh-app/enmesh-app` and `ghcr.io/enmesh-app/enmesh-geometry-worker`) include SLSA provenance attestations signed with GitHub OIDC.
