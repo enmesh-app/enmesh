@@ -818,6 +818,45 @@ describe.skipIf(!dbAvailable)("Core API, Setup Wizard, Storage, Model Sets & Pos
     await withOrgTx(orgAId, (tx) => tx.delete(jobs).where(eq(jobs.orgId, orgAId)));
   });
 
+  it("uses catalog write permissions for project metadata", async () => {
+    const [project] = await withOrgTx(orgAId, tx =>
+      tx.insert(modelSets).values({ orgId: orgAId, name: "Test assembly", notes: "Original" }).returning(),
+    );
+    const path = `/api/v1/model-sets/${project!.id}`;
+    const edit = (headers: Record<string, string>, notes: string) => app.request(path, {
+      method: "PATCH",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ notes }),
+    });
+    const previous = config.trustedProxyHeaders;
+    config.trustedProxyHeaders = true;
+    try {
+      const people = (["viewer", "member", "admin", "owner"] as const).map(role => ({
+        id: crypto.randomUUID(), role, email: `${role}-${project!.id}@example.test`,
+      }));
+      createdUserIds.push(...people.map(p => p.id));
+      await db.insert(users).values(people.map(({ id, email }) => ({ id, name: "Maker", email })));
+      await withOrgTx(orgAId, tx => tx.insert(memberships).values(
+        people.map(({ id, role }) => ({ userId: id, orgId: orgAId, role })),
+      ));
+      expect((await edit({ "X-API-Key": orgAReadKey }, "Read only")).status).toBe(403);
+      for (const { email, role } of people) {
+        const headers = {
+          [config.trustedProxyUserHeader]: email,
+          "X-Enmesh-Org-Id": orgAId,
+          "X-Enmesh-Proxy-Secret": config.trustedProxySecret ?? "",
+        };
+        const response = await edit(headers, role);
+        expect(response.status).toBe(role === "viewer" ? 403 : 200);
+        const result = await app.request(path, { headers });
+        expect(result.status).toBe(200);
+        expect(await result.json()).toMatchObject({ notes: role === "viewer" ? "Original" : role });
+      }
+    } finally {
+      config.trustedProxyHeaders = previous;
+    }
+  });
+
   it("supports Model Set CRUD with three-part rights and strict cross-workspace isolation", async () => {
     const createRes = await app.request("/api/v1/model-sets", {
       method: "POST",

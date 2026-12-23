@@ -157,6 +157,8 @@ export function inferArtifactRole(filename: string): StudioRevisionFileRole {
 }
 
 export function shouldEnqueueGeometryJob(format: string, category: string): boolean {
+  // FCStd is a source attachment. Its companion mesh gets its own preview job.
+  if (format === "fcstd") return false;
   return category === "gcode" || category === "mesh" || category === "cad" || format === "zip";
 }
 

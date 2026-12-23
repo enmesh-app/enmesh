@@ -353,7 +353,11 @@ modelSetRoutes.get("/:id", async (c) => {
 });
 
 modelSetRoutes.patch("/:id", async (c) => {
-  const { orgId } = c.get("principal");
+  const principal = c.get("principal");
+  if (!hasRequiredScopes(principal, ["write", "catalog:write"], "any")) {
+    return c.json({ error: "Catalog write permission required." }, 403);
+  }
+  const { orgId } = principal;
   const id = c.req.param("id");
   const body = await c.req.json().catch(() => null);
   const parsed = UpdateModelSetSchema.safeParse(body);

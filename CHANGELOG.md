@@ -1,7 +1,12 @@
 # Changelog
 
-## [0.1.18](https://github.com/enmesh-app/enmesh/compare/v0.1.17...v0.1.18) (2026-12-22)
+## [0.1.18](https://github.com/enmesh-app/enmesh/compare/v0.1.17...v0.1.18) (2026-12-23)
 
+
+### Bug Fixes
+
+* **api:** require catalog write permission to edit project details
+* **api:** keep FreeCAD revision files as downloadable sources and render companion meshes separately
 
 ### Features
 
