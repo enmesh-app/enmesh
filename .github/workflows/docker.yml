@@ -8,6 +8,7 @@ on:
       - ".dockerignore"
       - "workers/geometry-rs/nas-service.sh"
       - ".github/workflows/compose.yml"
+      - ".github/workflows/release.yml"
       - "package.json"
       - "pnpm-workspace.yaml"
       - "pnpm-lock.yaml"
@@ -25,8 +26,8 @@ concurrency:
 
 jobs:
   docker-build:
-    name: Validate ${{ matrix.name }} (${{ matrix.variant }})
-    runs-on: ubuntu-latest
+    name: Validate ${{ matrix.name }} (${{ matrix.variant }})${{ matrix.suffix }}
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
@@ -35,21 +36,39 @@ jobs:
             dockerfile: deploy/Dockerfile.app
             variant: default
             helpers: "0"
+            runner: ubuntu-latest
           - name: enmesh-geometry-worker
             dockerfile: deploy/Dockerfile.worker
             variant: default
             helpers: "0"
+            runner: ubuntu-latest
           - name: enmesh-app
             dockerfile: deploy/Dockerfile.app
             variant: external-archives
             helpers: "1"
+            runner: ubuntu-latest
           - name: enmesh-geometry-worker
             dockerfile: deploy/Dockerfile.worker
             variant: external-archives
             helpers: "1"
+            runner: ubuntu-latest
+          - name: enmesh-app
+            dockerfile: deploy/Dockerfile.app
+            variant: default
+            helpers: "0"
+            runner: ubuntu-24.04-arm
+            suffix: " ARM64"
+          - name: enmesh-geometry-worker
+            dockerfile: deploy/Dockerfile.worker
+            variant: default
+            helpers: "0"
+            runner: ubuntu-24.04-arm
+            suffix: " ARM64"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -63,8 +82,11 @@ jobs:
           push: false
           load: true
           tags: ghcr.io/enmesh-app/${{ matrix.name }}:0.0.0-${{ matrix.variant }}
-          cache-from: type=gha,scope=docker-${{ matrix.name }}-${{ matrix.variant }}
-          cache-to: type=gha,mode=max,scope=docker-${{ matrix.name }}-${{ matrix.variant }}
+          cache-from: type=gha,scope=docker-${{ runner.arch }}-${{ matrix.name }}-${{ matrix.variant }}
+          cache-to: type=gha,mode=max,scope=docker-${{ runner.arch }}-${{ matrix.name }}-${{ matrix.variant }}
+
+      - name: Scan the native image
+        run: bash deploy/scan-image.sh ghcr.io/enmesh-app/${{ matrix.name }}:0.0.0-${{ matrix.variant }}
 
       - name: Test the Compose archive with this image
         if: matrix.variant == 'default'
@@ -77,6 +99,6 @@ jobs:
       - name: Test optional archive helpers
         if: matrix.variant == 'external-archives'
         run: |
-          docker run --rm --network none -e ENMESH_EXTERNAL_ARCHIVES=1 \
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,nodev,size=512m -e ENMESH_EXTERNAL_ARCHIVES=1 \
             --entrypoint sh ghcr.io/enmesh-app/${{ matrix.name }}:0.0.0-external-archives \
             -ec 'command -v bsdtar; command -v 7z; enmesh-geometry-worker self-test; if command -v node; then node apps/api/scripts/verify-runtime.mjs --external; fi'

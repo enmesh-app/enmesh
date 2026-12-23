@@ -1,5 +1,5 @@
 # =============================================================================
-# Enmesh 3-Container Self-Hosted Stack (Zero Redis)
+# Enmesh Self-Hosted Stack (Zero Redis)
 # Services: app (API + static Vite SPA), geometry-worker (Rust), postgres (pgvector)
 # =============================================================================
 
@@ -22,14 +22,34 @@ services:
       timeout: 5s
       retries: 10
 
+  prepare-data:
+    image: &hub-image enmesh-app:local
+    pull_policy: never
+    user: "0:0"
+    command: ["sh", "/usr/local/bin/prepare-data"]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - enmesh_data:/data
+
   app:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.app
-    image: enmesh-app:local
+    image: *hub-image
     container_name: enmesh-app
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=512m
     restart: unless-stopped
     depends_on:
+      prepare-data:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
     environment:
@@ -83,6 +103,11 @@ services:
       retries: 5
 
   geometry-worker:
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=512m
     build:
       context: ..
       dockerfile: deploy/Dockerfile.worker
