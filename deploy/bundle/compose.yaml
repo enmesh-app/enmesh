@@ -14,10 +14,29 @@ services:
       timeout: 5s
       retries: 10
 
+  prepare-data:
+    image: &hub-image ghcr.io/enmesh-app/enmesh-app:@HUB@
+    user: "0:0"
+    command: ["sh", "/usr/local/bin/prepare-data"]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - enmesh_data:/data
+
   app:
-    image: ghcr.io/enmesh-app/enmesh-app:@HUB@
+    image: *hub-image
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=512m
     restart: unless-stopped
     depends_on:
+      prepare-data:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
     environment:
@@ -77,6 +96,11 @@ services:
       retries: 5
 
   geometry-worker:
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=512m
     image: ghcr.io/enmesh-app/enmesh-geometry-worker:@HUB@
     restart: unless-stopped
     depends_on:

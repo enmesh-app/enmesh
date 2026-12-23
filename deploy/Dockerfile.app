@@ -5,7 +5,7 @@ FROM rust:1-bookworm AS converter
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY workers/geometry-rs ./workers/geometry-rs
-RUN cargo build --locked --release -p enmesh-geometry-worker
+RUN cargo build --locked --release --manifest-path workers/geometry-rs/Cargo.toml
 
 FROM node:22-bookworm-slim AS base
 ENV PNPM_HOME="/pnpm"
@@ -37,34 +37,30 @@ RUN pnpm --filter @enmesh/api deploy --prod --legacy /runtime \
  && cd /runtime \
  && rm -rf src scripts drizzle.config.ts tsconfig.json vitest.config.ts node_modules/@enmesh/shared/src \
  && find dist node_modules/@enmesh/shared/dist -type f -name '*.test.*' -delete \
- && node --input-type=module -e "await import('@enmesh/shared'); await import('./dist/app.js')"
+ && mkdir -p scripts \
+ && cp /app/apps/api/scripts/verify-runtime.mjs scripts/ \
+ && chmod -R a+rX /runtime /app/apps/web/dist
 
-FROM node:22-trixie-slim AS runtime
+FROM cgr.dev/chainguard/wolfi-base@sha256:0832f44406b8c9adac5783a829e2cae1daa7a7f32f56e61135f13151995385fc AS packages
 ARG ENMESH_EXTERNAL_ARCHIVE_HELPERS=0
-ENV NODE_ENV=production
-ENV PORT=3000
-ENV SERVE_WEB_DIST=true
+RUN --mount=type=bind,source=deploy/wolfi.sh,target=/wolfi.sh sh /wolfi.sh hub
+
+FROM scratch AS runtime
+COPY --from=packages /wolfi/ /
+COPY LICENSE /usr/share/doc/enmesh/LICENSE
 WORKDIR /app
-
-RUN apt-get update \
- && apt-get upgrade -y --no-install-recommends \
- && apt-get install -y --no-install-recommends poppler-utils util-linux \
- && case "$ENMESH_EXTERNAL_ARCHIVE_HELPERS" in \
-      0) ;; \
-      1) apt-get install -y --no-install-recommends libarchive-tools p7zip-full ;; \
-      *) echo "ENMESH_EXTERNAL_ARCHIVE_HELPERS must be 0 or 1" >&2; exit 1 ;; \
-    esac \
- && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
- && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg \
- && rm -rf /var/lib/apt/lists/*
-
+ENV NODE_ENV=production PORT=3000 SERVE_WEB_DIST=true
+COPY --from=base /usr/local/bin/node /usr/local/bin/node
+COPY --from=base /usr/local/LICENSE /usr/share/doc/node/LICENSE
+COPY --chmod=755 deploy/prepare-data.sh /usr/local/bin/prepare-data
 COPY --from=converter /app/target/release/enmesh-geometry-worker /usr/local/bin/enmesh-geometry-worker
 COPY --from=production /runtime ./apps/api
-COPY --from=build /app/apps/api/scripts/verify-runtime.mjs ./apps/api/scripts/verify-runtime.mjs
 COPY --from=build /app/apps/web/dist ./apps/web/dist
 
+USER 65532:65532
 RUN --network=none node apps/api/scripts/verify-runtime.mjs \
-    && mkdir -p /data/inbox /data/derivatives /library
+ && cd apps/api \
+ && node --input-type=module -e "await import('@enmesh/shared'); await import('./dist/app.js')"
 
 EXPOSE 3000
 CMD ["node", "apps/api/dist/index.js"]

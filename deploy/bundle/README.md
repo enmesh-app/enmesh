@@ -20,6 +20,17 @@ PostgreSQL has no host port. Keep .env private. Setup preserves existing secrets
 For a model folder, set ENMESH_HOST_LIBRARY_DIR to its absolute path in .env.
 Run Compose again and attach /library in Hub. Both services mount it for reading only.
 
+## File access
+
+Hub and its worker run as user and group 65532. Give this user permission to read your library
+and enter its folders. Keep the library mount read-only. Do not change library ownership.
+If your host maps container user IDs, use the mapped ID for file access.
+
+At startup, Compose runs `prepare-data` once as root without network access.
+It checks the managed Inbox and preview folders. On an upgrade from root, it changes
+their owner to 65532 before Hub starts. It cannot access your library or database.
+A large Inbox can take time. To check progress, run `docker compose logs prepare-data`.
+
 ## Add Studio
 
 Run `docker compose --profile studio up -d --wait` to start both tools.
@@ -71,3 +82,13 @@ docker compose --profile studio up -d --wait
 
 For Hub alone, skip both Studio steps and run `docker compose up -d --wait`.
 Restore the database and files from the same backup. Do not run older code on a newer database.
+
+
+## Image licenses and source
+
+Each Wolfi package keeps its own license.
+See `/var/lib/db/sbom` for the package records and `/usr/share/doc` for notices.
+The [release](https://github.com/enmesh-app/enmesh/releases/tag/v@HUB@) includes Wolfi source archives and checksums.
+Choose the image and CPU type that match your server.
+Each archive lists the installed packages in `packages.txt` and includes source for the copyleft packages.
+You can install Enmesh without these archives.
