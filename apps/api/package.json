@@ -36,7 +36,7 @@
     "@types/yauzl": "^3.4.0",
     "drizzle-kit": "^0.31.11",
     "tsx": "^4.23.16",
-    "typescript": "^5.8.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }
 }
